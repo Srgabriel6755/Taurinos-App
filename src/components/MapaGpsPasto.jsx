@@ -1,118 +1,313 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import {
-  calcularAreaPoligono,
-  calcularPastoELotacao,
+  calcularAreaEPerimetro,
+  calcularDivisaoPiquetes,
+  calcularTaxaLotacao,
 } from "../utils/geometriaMapa";
 
-export default function MapaGpsPasto({ onAtualizarResumo }) {
+// Corrige ícones padrão do Leaflet no Vite
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+});
+
+export default function MapaGpsPasto({ onResumoChange }) {
   const [pontos, setPontos] = useState([]);
   const [posicaoAtual, setPosicaoAtual] = useState(null);
   const [erroGps, setErroGps] = useState("");
-  const [carregandoGps, setCarregandoGps] = useState(false);
+  const [capturando, setCapturando] = useState(false);
+  const [camadaSatelite, setCamadaSatelite] = useState(true);
 
   const [numPiquetes, setNumPiquetes] = useState(4);
   const [numAnimais, setNumAnimais] = useState(20);
   const [pesoMedioKg, setPesoMedioKg] = useState(450);
 
-  const metricasArea = useMemo(() => calcularAreaPoligono(pontos), [pontos]);
+  const mapContainerRef = useRef(null);
+  const mapRef = useRef(null);
+  const camadaRuaRef = useRef(null);
+  const camadaSateliteRef = useRef(null);
+  const layerPoligonoRef = useRef(null);
+  const marcadorUsuarioRef = useRef(null);
 
-  const metricasPasto = useMemo(() => {
-    const res = calcularPastoELotacao({
-      areaHa: metricasArea.areaHa,
-      numPiquetes,
-      numAnimais,
-      pesoMedioKg,
+  // Inicializa o mapa Leaflet
+  useEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) return;
+
+    const centroInicial = [-20.510555, -54.635762];
+    const map = L.map(mapContainerRef.current, {
+      center: centroInicial,
+      zoom: 17,
     });
-    if (typeof onAtualizarResumo === "function") {
-      onAtualizarResumo({ ...metricasArea, ...res, totalPontos: pontos.length });
+
+    const rua = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 20,
+    });
+
+    const satelite = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      {
+        attribution: "&copy; Esri Satélite",
+        maxZoom: 20,
+      }
+    );
+
+    satelite.addTo(map);
+    camadaRuaRef.current = rua;
+    camadaSateliteRef.current = satelite;
+
+    layerPoligonoRef.current = L.layerGroup().addTo(map);
+
+    // Tocar no mapa adiciona um vértice do pasto
+    map.on("click", (e) => {
+      const novoPonto = {
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        precisao: 0,
+        origem: "Toque no mapa",
+        hora: new Date().toLocaleTimeString("pt-BR"),
+      };
+      setPontos((prev) => [...prev, novoPonto]);
+    });
+
+    mapRef.current = map;
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Alterna entre Satélite e Mapa de Ruas
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !camadaRuaRef.current || !camadaSateliteRef.current) return;
+
+    if (camadaSatelite) {
+      if (map.hasLayer(camadaRuaRef.current)) map.removeLayer(camadaRuaRef.current);
+      if (!map.hasLayer(camadaSateliteRef.current)) camadaSateliteRef.current.addTo(map);
+    } else {
+      if (map.hasLayer(camadaSateliteRef.current)) map.removeLayer(camadaSateliteRef.current);
+      if (!map.hasLayer(camadaRuaRef.current)) camadaRuaRef.current.addTo(map);
     }
-    return res;
-  }, [metricasArea, numPiquetes, numAnimais, pesoMedioKg, pontos.length, onAtualizarResumo]);
+  }, [camadaSatelite]);
 
-  function capturarPontoGps() {
-    setErroGps("");
-
-    if (!navigator.geolocation) {
-      setErroGps("Geolocalização não suportada neste navegador.");
+  // Acompanha a localização real em tempo real
+  useEffect(() => {
+    if (!("geolocation" in navigator)) {
+      setErroGps("GPS não suportado neste navegador.");
       return;
     }
 
-    setCarregandoGps(true);
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          precisao: Math.round(pos.coords.accuracy || 0),
+        };
+        setPosicaoAtual(coords);
+        setErroGps("");
+
+        if (mapRef.current) {
+          if (!marcadorUsuarioRef.current) {
+            marcadorUsuarioRef.current = L.circleMarker([coords.lat, coords.lng], {
+              radius: 9,
+              color: "#ffffff",
+              weight: 2,
+              fillColor: "#2563eb",
+              fillOpacity: 1,
+            })
+              .addTo(mapRef.current)
+              .bindPopup("Você está aqui");
+            mapRef.current.setView([coords.lat, coords.lng], 18);
+          } else {
+            marcadorUsuarioRef.current.setLatLng([coords.lat, coords.lng]);
+          }
+        }
+      },
+      (err) => {
+        setErroGps(`Aviso GPS: ${err.message}`);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, []);
+
+  // Desenha os vértices, linhas e polígono do pasto no mapa
+  useEffect(() => {
+    const layer = layerPoligonoRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    if (pontos.length === 0) return;
+
+    const latLngs = pontos.map((p) => [p.lat, p.lng]);
+
+    pontos.forEach((p, idx) => {
+      L.marker([p.lat, p.lng])
+        .bindTooltip(`P${idx + 1}`, { permanent: true, direction: "top" })
+        .addTo(layer);
+    });
+
+    if (pontos.length === 2) {
+      L.polyline(latLngs, { color: "#16a34a", weight: 3 }).addTo(layer);
+    } else if (pontos.length >= 3) {
+      L.polygon(latLngs, {
+        color: "#16a34a",
+        weight: 3,
+        fillColor: "#22c55e",
+        fillOpacity: 0.25,
+      }).addTo(layer);
+    }
+  }, [pontos]);
+
+  const capturarPontoGps = () => {
+    if (!("geolocation" in navigator)) {
+      setErroGps("GPS não disponível neste dispositivo.");
+      return;
+    }
+    setCapturando(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const novoPonto = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-          precisaoM: Math.round(pos.coords.accuracy || 0),
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          precisao: Math.round(pos.coords.accuracy || 0),
+          origem: "GPS",
           hora: new Date().toLocaleTimeString("pt-BR"),
         };
-        setPosicaoAtual(novoPonto);
         setPontos((prev) => [...prev, novoPonto]);
-        setCarregandoGps(false);
+        if (mapRef.current) {
+          mapRef.current.setView([novoPonto.lat, novoPonto.lng], 18);
+        }
+        setCapturando(false);
+        setErroGps("");
       },
       (err) => {
-        setErroGps(`Não foi possível obter GPS: ${err.message}`);
-        setCarregandoGps(false);
+        setErroGps(`Erro ao capturar GPS: ${err.message}`);
+        setCapturando(false);
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
-  }
+  };
 
-  function adicionarPontoManualTeste() {
-    const base = posicaoAtual || { lat: -20.4697, lng: -54.6201 };
-    const deslocamento = pontos.length * 0.0004;
-    const angulo = pontos.length * 1.4;
-    const novo = {
-      lat: Number((base.lat + Math.sin(angulo) * deslocamento).toFixed(6)),
-      lng: Number((base.lng + Math.cos(angulo) * deslocamento).toFixed(6)),
-      precisaoM: 5,
-      hora: new Date().toLocaleTimeString("pt-BR"),
-    };
-    setPosicaoAtual(novo);
-    setPontos((prev) => [...prev, novo]);
-  }
+  const centralizarEmMim = () => {
+    if (posicaoAtual && mapRef.current) {
+      mapRef.current.setView([posicaoAtual.lat, posicaoAtual.lng], 18);
+    } else {
+      capturarPontoGps();
+    }
+  };
 
-  function desfazerUltimoPonto() {
-    setPontos((prev) => prev.slice(0, -1));
-  }
+  const desfazerUltimo = () => setPontos((prev) => prev.slice(0, -1));
+  const limparPontos = () => setPontos([]);
 
-  function limparPontos() {
-    setPontos([]);
-    setErroGps("");
-  }
+  const geometria = useMemo(() => calcularAreaEPerimetro(pontos), [pontos]);
+  const divisao = useMemo(
+    () => calcularDivisaoPiquetes(geometria.areaHectares, numPiquetes),
+    [geometria.areaHectares, numPiquetes]
+  );
+  const lotacao = useMemo(
+    () => calcularTaxaLotacao(numAnimais, pesoMedioKg, geometria.areaHectares),
+    [numAnimais, pesoMedioKg, geometria.areaHectares]
+  );
+
+  useEffect(() => {
+    if (typeof onResumoChange === "function") {
+      onResumoChange({
+        totalPontos: pontos.length,
+        areaHectares: geometria.areaHectares,
+        perimetroMetros: geometria.perimetroMetros,
+        taxaLotacaoUAHa: lotacao.taxaLotacaoUAHa,
+      });
+    }
+  }, [pontos.length, geometria, lotacao, onResumoChange]);
 
   return (
-    <section style={{ display: "grid", gap: "1rem" }}>
-      <div
+    <div style={{ display: "grid", gap: "16px" }}>
+      <section
         style={{
-          border: "1px solid #cbd5e1",
-          borderRadius: "10px",
-          padding: "1rem",
-          background: "#f8fafc",
+          border: "1px solid #d1d5db",
+          borderRadius: "12px",
+          padding: "14px",
+          background: "#fff",
         }}
       >
-        <h2 style={{ marginTop: 0 }}>GPS e Perímetro do Pasto</h2>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "8px",
+            marginBottom: "10px",
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: "1.15rem" }}>Mapa e Demarcação do Pasto</h2>
+          <div style={{ display: "flex", gap: "6px" }}>
+            <button
+              type="button"
+              onClick={() => setCamadaSatelite((prev) => !prev)}
+              style={{ padding: "6px 10px", borderRadius: "8px", border: "1px solid #9ca3af" }}
+            >
+              {camadaSatelite ? "Ver Mapa Rua" : "Ver Satélite"}
+            </button>
+            <button
+              type="button"
+              onClick={centralizarEmMim}
+              style={{ padding: "6px 10px", borderRadius: "8px", border: "1px solid #9ca3af" }}
+            >
+              Minha Posição
+            </button>
+          </div>
+        </div>
+
+        <p style={{ margin: "0 0 8px", fontSize: "0.85rem", color: "#4b5563" }}>
+          Toque diretamente no mapa para marcar os cantos da cerca ou use o GPS caminhando no pasto.
+        </p>
+
+        <div
+          ref={mapContainerRef}
+          style={{
+            width: "100%",
+            height: "340px",
+            borderRadius: "10px",
+            overflow: "hidden",
+            border: "1px solid #9ca3af",
+          }}
+        />
+
+        {erroGps && (
+          <p style={{ color: "#b91c1c", fontSize: "0.85rem", marginTop: "8px" }}>{erroGps}</p>
+        )}
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
           <button
             type="button"
             onClick={capturarPontoGps}
-            disabled={carregandoGps}
-            style={{ padding: "0.6rem 1rem", cursor: "pointer" }}
+            disabled={capturando}
+            style={{
+              padding: "10px 14px",
+              borderRadius: "8px",
+              border: "none",
+              background: "#15803d",
+              color: "#fff",
+              fontWeight: "bold",
+            }}
           >
-            {carregandoGps ? "A ler GPS..." : "Capturar Ponto GPS"}
+            {capturando ? "Obtendo GPS..." : "Capturar Ponto GPS"}
           </button>
           <button
             type="button"
-            onClick={adicionarPontoManualTeste}
-            style={{ padding: "0.6rem 1rem", cursor: "pointer" }}
-          >
-            + Ponto Teste
-          </button>
-          <button
-            type="button"
-            onClick={desfazerUltimoPonto}
+            onClick={desfazerUltimo}
             disabled={pontos.length === 0}
-            style={{ padding: "0.6rem 1rem", cursor: "pointer" }}
+            style={{ padding: "10px 14px", borderRadius: "8px", border: "1px solid #9ca3af" }}
           >
             Desfazer
           </button>
@@ -120,106 +315,93 @@ export default function MapaGpsPasto({ onAtualizarResumo }) {
             type="button"
             onClick={limparPontos}
             disabled={pontos.length === 0}
-            style={{ padding: "0.6rem 1rem", cursor: "pointer" }}
+            style={{ padding: "10px 14px", borderRadius: "8px", border: "1px solid #9ca3af" }}
           >
             Limpar
           </button>
         </div>
 
-        {erroGps && (
-          <p style={{ color: "#b91c1c", marginTop: "0.75rem" }}>{erroGps}</p>
-        )}
-
-        <p style={{ marginTop: "0.75rem", marginBottom: "0.25rem" }}>
-          <strong>Pontos registados:</strong> {pontos.length} (mínimo 3 para área)
+        <p style={{ marginTop: "10px", marginBottom: "6px", fontWeight: "bold" }}>
+          Pontos registados: {pontos.length} (mínimo 3 para fechar área)
         </p>
 
         {pontos.length > 0 && (
-          <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.25rem" }}>
-            {pontos.map((p, idx) => (
-              <li key={`${p.hora}-${idx}`}>
-                P{idx + 1}: {p.lat}, {p.lng} (±{p.precisaoM}m) — {p.hora}
+          <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "0.85rem", maxHeight: "130px", overflowY: "auto" }}>
+            {pontos.map((p, i) => (
+              <li key={`${p.lat}-${p.lng}-${i}`}>
+                P{i + 1} ({p.origem}): {p.lat.toFixed(6)}, {p.lng.toFixed(6)}
+                {p.precisao > 0 ? ` (±${p.precisao}m)` : ""} — {p.hora}
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </section>
 
-      <div
+      <section
         style={{
-          border: "1px solid #cbd5e1",
-          borderRadius: "10px",
-          padding: "1rem",
-          background: "#ffffff",
+          border: "1px solid #d1d5db",
+          borderRadius: "12px",
+          padding: "14px",
+          background: "#fff",
         }}
       >
-        <h2 style={{ marginTop: 0 }}>Geometria e Cálculo de Lotação</h2>
+        <h2 style={{ marginTop: 0, fontSize: "1.15rem" }}>Geometria e Cálculo de Lotação</h2>
 
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-            gap: "0.75rem",
-            marginBottom: "1rem",
-          }}
-        >
-          <label style={{ display: "grid", gap: "0.25rem" }}>
+        <div style={{ display: "grid", gap: "10px", marginBottom: "14px" }}>
+          <label style={{ display: "grid", gap: "4px" }}>
             <span>Nº de piquetes</span>
             <input
               type="number"
               min="1"
               value={numPiquetes}
-              onChange={(e) => setNumPiquetes(Number(e.target.value))}
-              style={{ padding: "0.45rem" }}
+              onChange={(e) => setNumPiquetes(Math.max(1, Number(e.target.value) || 1))}
+              style={{ padding: "8px", borderRadius: "6px", border: "1px solid #9ca3af" }}
             />
           </label>
 
-          <label style={{ display: "grid", gap: "0.25rem" }}>
+          <label style={{ display: "grid", gap: "4px" }}>
             <span>Nº de animais</span>
             <input
               type="number"
               min="0"
               value={numAnimais}
-              onChange={(e) => setNumAnimais(Number(e.target.value))}
-              style={{ padding: "0.45rem" }}
+              onChange={(e) => setNumAnimais(Math.max(0, Number(e.target.value) || 0))}
+              style={{ padding: "8px", borderRadius: "6px", border: "1px solid #9ca3af" }}
             />
           </label>
 
-          <label style={{ display: "grid", gap: "0.25rem" }}>
+          <label style={{ display: "grid", gap: "4px" }}>
             <span>Peso médio (kg)</span>
             <input
               type="number"
               min="1"
               value={pesoMedioKg}
-              onChange={(e) => setPesoMedioKg(Number(e.target.value))}
-              style={{ padding: "0.45rem" }}
+              onChange={(e) => setPesoMedioKg(Math.max(1, Number(e.target.value) || 1))}
+              style={{ padding: "8px", borderRadius: "6px", border: "1px solid #9ca3af" }}
             />
           </label>
         </div>
 
-        <div style={{ display: "grid", gap: "0.35rem" }}>
+        <div style={{ display: "grid", gap: "6px", fontSize: "0.95rem" }}>
           <div>
-            <strong>Área total:</strong> {metricasArea.areaHa.toFixed(4)} ha (
-            {metricasArea.areaM2.toFixed(1)} m²)
+            <strong>Área total:</strong> {geometria.areaHectares.toFixed(4)} ha (
+            {geometria.areaMetrosQuadrados.toFixed(1)} m²)
           </div>
           <div>
-            <strong>Perímetro:</strong> {metricasArea.perimetroM.toFixed(1)} m
+            <strong>Perímetro:</strong> {geometria.perimetroMetros.toFixed(1)} m
           </div>
           <div>
-            <strong>Área por piquete:</strong>{" "}
-            {metricasPasto.areaPorPiqueteHa.toFixed(4)} ha
+            <strong>Área por piquete:</strong> {divisao.areaPorPiqueteHa.toFixed(4)} ha
           </div>
           <div>
-            <strong>Carga animal total:</strong> {metricasPasto.totalUA.toFixed(2)}{" "}
-            UA
+            <strong>Carga animal total:</strong> {lotacao.totalUA.toFixed(2)} UA
           </div>
           <div>
-            <strong>Lotação instantânea:</strong>{" "}
-            {metricasPasto.taxaLotacaoUAHa.toFixed(2)} UA/ha
+            <strong>Lotação instantânea:</strong> {lotacao.taxaLotacaoUAHa.toFixed(2)} UA/ha
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 
