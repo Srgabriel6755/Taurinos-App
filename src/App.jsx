@@ -1,7 +1,10 @@
-// Taurinos v23 arquivo unico com conexao ao MapaGpsPasto.jsx
+// Taurinos v23 arquivo unico com conexao ao MapaGpsPasto.jsx e envio Drive + Planilha + PDF/WhatsApp
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
+
+const GOOGLE_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '';
+const ONEDRIVE_CLIENT_ID = import.meta.env?.VITE_ONEDRIVE_CLIENT_ID || '';
 
 const zCL = {
   bovinos: [
@@ -59,6 +62,214 @@ function zU(pts) {
   return { x: (Math.max(...xs) + Math.min(...xs)) / 2 - w / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 - h / 2, w, h };
 }
 const brl = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+
+function escaparCsv(v) {
+  const s = String(v ?? '');
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function gerarPlanilhaRebanhoCsv(rebanho) {
+  const cabecalho = [
+    'Brinco',
+    'Especie',
+    'Raca',
+    'Sexo',
+    'Lote/Piquete',
+    'Peso Atual (kg)',
+    'GMD (kg/dia)',
+    'Vacinou',
+    'Ultima Vacina',
+    'Data Vacina',
+    'Diagnostico/Postura',
+    'Observacoes',
+  ];
+  const linhas = (rebanho || []).map((a) => {
+    const g = gmd(a.pesagens || []);
+    const vacs = Array.isArray(a.vacinacoes) ? a.vacinacoes : [];
+    const ultVac = vacs.length ? vacs[vacs.length - 1] : null;
+    return [
+      a.brinco,
+      a.especie === 'ovinos' ? 'Ovino' : 'Bovino',
+      a.raca || '',
+      a.sexo || '',
+      a.lote || 'Sem lote',
+      a.peso ?? '',
+      g ? (g.g / 1000).toFixed(2) : '',
+      a.vacinou || vacs.length > 0 ? 'Sim' : 'Nao',
+      ultVac ? ultVac.nome : (a.vacinaNome || ''),
+      ultVac ? ultVac.data : '',
+      a.diagnosticoSaude || '',
+      a.observacoes || '',
+    ].map(escaparCsv).join(';');
+  });
+  return '\uFEFF' + [cabecalho.map(escaparCsv).join(';'), ...linhas].join('\r\n');
+}
+
+function gerarRelatorioTexto(rebanho, nomeProdutor, cfg) {
+  const totalBov = rebanho.filter((a) => a.especie === 'bovinos').length;
+  const totalOv = rebanho.filter((a) => a.especie === 'ovinos').length;
+  const pesoTotal = rebanho.reduce((s, a) => s + (Number(a.peso) || 0), 0);
+  const linhasAnimais = rebanho.map((a) => {
+    const g = gmd(a.pesagens || []);
+    const gmdTxt = g ? `${(g.g / 1000).toFixed(2)} kg/dia` : '—';
+    return `- ${a.brinco} (${a.especie === 'ovinos' ? 'Ovino' : 'Bovino'}, ${a.raca || '-'}): ${a.peso} kg | Lote: ${a.lote || 'Sem lote'} | GMD: ${gmdTxt}`;
+  });
+  return [
+    `RELATÓRIO COMPLETO DO REBANHO — TAURINOS APP`,
+    `Data: ${hoje()} | Produtor: ${nomeProdutor || 'Produtor'}`,
+    `Destino: ${cfg.drive || 'Local'} | Pasta: ${cfg.pasta || 'Relatorios Taurinos'} | Conta: ${cfg.email || 'Não informada'}`,
+    `Total de animais: ${rebanho.length} (${totalBov} bovinos, ${totalOv} ovinos) | Peso vivo somado: ${pesoTotal.toFixed(1)} kg`,
+    ``,
+    `Detalhamento do rebanho:`,
+    ...linhasAnimais,
+  ].join('\n');
+}
+
+function baixarArquivo(conteudo, nomeArquivo, mimeType) {
+  const blob = new Blob([conteudo], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nomeArquivo;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function solicitarTokenGoogle(clientId) {
+  return new Promise((resolve, reject) => {
+    const iniciar = () => {
+      if (!window.google?.accounts?.oauth2) {
+        reject(new Error('Google Identity Services indisponível'));
+        return;
+      }
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        callback: (resp) => {
+          if (resp.error) reject(new Error(resp.error));
+          else resolve(resp.access_token);
+        },
+      });
+      client.requestAccessToken({ prompt: '' });
+    };
+    if (window.google?.accounts?.oauth2) {
+      iniciar();
+    } else {
+      const sc = document.createElement('script');
+      sc.src = 'https://accounts.google.com/gsi/client';
+      sc.onload = iniciar;
+      sc.onerror = () => reject(new Error('Falha ao carregar script do Google'));
+      document.head.appendChild(sc);
+    }
+  });
+}
+
+async function obterOuCriarPastaGoogleDrive(token, nomePasta) {
+  const q = encodeURIComponent(`name='${nomePasta.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const resBusca = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!resBusca.ok) throw new Error('Falha ao buscar pasta no Google Drive');
+  const dados = await resBusca.json();
+  if (dados.files && dados.files.length > 0) return dados.files[0].id;
+
+  const resCria = await fetch('https://www.googleapis.com/drive/v3/files', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: nomePasta,
+      mimeType: 'application/vnd.google-apps.folder',
+    }),
+  });
+  if (!resCria.ok) throw new Error('Falha ao criar pasta no Google Drive');
+  const criada = await resCria.json();
+  return criada.id;
+}
+
+async function uploadArquivoGoogleDrive(token, folderId, fileName, content, mimeType) {
+  const boundary = '-------TaurinosBoundary7MA4YWxkTrZu0gW';
+  const meta = JSON.stringify({
+    name: fileName,
+    parents: folderId ? [folderId] : [],
+  });
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
+    `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n${content}\r\n` +
+    `--${boundary}--`;
+  const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+  if (!res.ok) throw new Error(`Falha ao enviar ${fileName} para o Google Drive`);
+  return res.json();
+}
+
+function autenticarOneDrive(clientId) {
+  return new Promise((resolve, reject) => {
+    const redirectUri = `${window.location.origin}${window.location.pathname}`;
+    const scope = encodeURIComponent('Files.ReadWrite offline_access');
+    const authUrl =
+      `https://login.microsoftonline.com/common/oauth2/v2.0/authorize` +
+      `?client_id=${encodeURIComponent(clientId)}` +
+      `&response_type=token` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&scope=${scope}` +
+      `&response_mode=fragment`;
+
+    const popup = window.open(authUrl, 'OneDriveAuth', 'width=520,height=640');
+    if (!popup) {
+      reject(new Error('Popup bloqueado pelo navegador'));
+      return;
+    }
+
+    const timer = setInterval(() => {
+      try {
+        if (popup.closed) {
+          clearInterval(timer);
+          reject(new Error('Login do OneDrive cancelado'));
+          return;
+        }
+        if (popup.location.origin === window.location.origin) {
+          const hash = popup.location.hash || '';
+          const params = new URLSearchParams(hash.replace(/^#/, ''));
+          const token = params.get('access_token');
+          const erro = params.get('error_description') || params.get('error');
+          popup.close();
+          clearInterval(timer);
+          if (token) resolve(token);
+          else reject(new Error(erro || 'Token do OneDrive não retornado'));
+        }
+      } catch {
+        // Aguarda redirecionamento para a mesma origem
+      }
+    }, 300);
+  });
+}
+
+async function uploadArquivoOneDrive(token, pasta, nomeArquivo, conteudo, mimeType) {
+  const caminhoPasta = encodeURIComponent(pasta.replace(/^\/+|\/+$/g, '') || 'Relatorios Taurinos');
+  const arquivoCod = encodeURIComponent(nomeArquivo);
+  const url = `https://graph.microsoft.com/v1.0/me/drive/root:/${caminhoPasta}/${arquivoCod}:/content`;
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': mimeType,
+    },
+    body: conteudo,
+  });
+  if (!res.ok) throw new Error(`Falha ao enviar ${nomeArquivo} para o OneDrive`);
+  return res.json();
+}
 
 function comprimirImagemParaDataUrl(origem, maxLargura = 800, qualidade = 0.78) {
   return new Promise((resolve, reject) => {
@@ -867,7 +1078,7 @@ function Relatorio({ rebanho, mapa, pasto, especie, nome, cfg, tol, onClose }) {
           <p><strong>{cfg.drive}</strong> · pasta <strong>{cfg.pasta}</strong>{cfg.email ? ' · conta ' + cfg.email : ''}</p>
           {zCT
             ? <div className="ok">✅ Relatório enviado para o {cfg.drive}.</div>
-            : <div className="alert">Simulação: nada foi enviado (a conexão real com o Drive ainda não está ligada). Salve o PDF e envie pelo app do Drive.</div>}
+            : <div className="alert">Use a aba Perfil para criar a pasta, informar o e-mail da conta e enviar o relatório + planilha do rebanho (com fallback local offline).</div>}
         </div>
         <div className="card">
           <h3>RELATÓRIO TÉCNICO EXECUTIVO · {nome}</h3>
@@ -912,7 +1123,18 @@ export default function App() {
   const [aba, zDT] = useState('Inicio');
   const [zV, zR] = useState(true);
   const [zBN, zCH] = useState(null);
-  const [zE, zT] = zO('taurinos:relcfg', { drive: '', email: '', pasta: 'Relatorios Taurinos' });
+  const [zE, zT] = zO('taurinos:relcfg', {
+    drive: '',
+    email: '',
+    pasta: 'Relatorios Taurinos',
+    pastaCriada: false,
+    googleClientId: GOOGLE_CLIENT_ID,
+    onedriveClientId: ONEDRIVE_CLIENT_ID,
+  });
+  const [janelaEmailAberta, setJanelaEmailAberta] = useState(false);
+  const [enviadoDriveOk, setEnviadoDriveOk] = useState(null);
+  const [enviandoDrive, setEnviandoDrive] = useState(false);
+
   const [zDJ, zAH] = useState(false);
   const [diag, zDB] = useState(null);
   const [zDC, zCI] = zO('taurinos:alertas_off', []);
@@ -921,7 +1143,7 @@ export default function App() {
 
   const notificar = (texto, erro = false) => {
     zCH({ texto, erro });
-    setTimeout(() => zCH(null), 3000);
+    setTimeout(() => zCH(null), 3500);
   };
 
   const [especie, setEspecie] = zO('taurinos:especie2', 'bovinos');
@@ -956,11 +1178,104 @@ export default function App() {
     zBM(true);
   };
 
-  const zDW = () => {
-    if (!zE.drive) return notificar('Escolha o Drive.', true);
-    if (!zE.pasta.trim()) return notificar('Digite o nome da pasta.', true);
-    zAH(true);
+  const escolherDriveFluxo = (nomeDrive) => {
+    setEnviadoDriveOk(null);
+    setJanelaEmailAberta(false);
+    zT({ ...zE, drive: nomeDrive, pastaCriada: false });
   };
+
+  const criarPastaFluxo = () => {
+    if (!zE.drive) return notificar('Escolha primeiro Google Drive ou OneDrive.', true);
+    const nomePasta = (zE.pasta || '').trim();
+    if (!nomePasta) return notificar('Digite o nome da pasta para criar.', true);
+    zT({ ...zE, pasta: nomePasta, pastaCriada: true });
+    setJanelaEmailAberta(true);
+    setEnviadoDriveOk(null);
+    notificar(`Pasta "${nomePasta}" pronta. Informe o e-mail conectado ao ${zE.drive}.`);
+  };
+
+  const baixarPlanilhaRebanhoAgora = () => {
+    const csv = gerarPlanilhaRebanhoCsv(rebanho);
+    const dataArq = hoje().replace(/\//g, '-');
+    baixarArquivo(csv, `planilha-rebanho-taurinos-${dataArq}.csv`, 'text/csv;charset=utf-8;');
+    notificar('Planilha do rebanho gerada e baixada.');
+  };
+
+  const enviarRelatorioEPlanilhaDrive = async () => {
+    if (!zE.drive) return notificar('Escolha Google Drive ou OneDrive.', true);
+    const nomePasta = (zE.pasta || '').trim() || 'Relatorios Taurinos';
+    const emailConta = (zE.email || '').trim();
+    if (!emailConta || !emailConta.includes('@')) {
+      setJanelaEmailAberta(true);
+      return notificar('Informe o e-mail conectado à conta do Drive.', true);
+    }
+
+    setEnviandoDrive(true);
+    const dataArq = hoje().replace(/\//g, '-');
+    const csvConteudo = gerarPlanilhaRebanhoCsv(rebanho);
+    const relConteudo = gerarRelatorioTexto(rebanho, zM, { ...zE, pasta: nomePasta, email: emailConta });
+    const nomeCsv = `planilha-rebanho-${dataArq}.csv`;
+    const nomeRel = `relatorio-rebanho-${dataArq}.txt`;
+
+    let enviadoNuvem = false;
+    let avisoFallback = '';
+
+    try {
+      if (!navigator.onLine) {
+        avisoFallback = 'Sem internet no momento: relatório e planilha salvos localmente como fallback seguro.';
+      } else if (zE.drive === 'Google Drive') {
+        const gId = (zE.googleClientId || GOOGLE_CLIENT_ID || '').trim();
+        if (!gId) {
+          avisoFallback = 'Client ID do Google Drive não configurado: arquivos salvos localmente como fallback seguro.';
+        } else {
+          const token = await solicitarTokenGoogle(gId);
+          const folderId = await obterOuCriarPastaGoogleDrive(token, nomePasta);
+          await uploadArquivoGoogleDrive(token, folderId, nomeRel, relConteudo, 'text/plain;charset=utf-8');
+          await uploadArquivoGoogleDrive(token, folderId, nomeCsv, csvConteudo, 'text/csv;charset=utf-8');
+          enviadoNuvem = true;
+        }
+      } else if (zE.drive === 'OneDrive') {
+        const mId = (zE.onedriveClientId || ONEDRIVE_CLIENT_ID || '').trim();
+        if (!mId) {
+          avisoFallback = 'Client ID do OneDrive não configurado: arquivos salvos localmente como fallback seguro.';
+        } else {
+          const token = await autenticarOneDrive(mId);
+          await uploadArquivoOneDrive(token, nomePasta, nomeRel, relConteudo, 'text/plain;charset=utf-8');
+          await uploadArquivoOneDrive(token, nomePasta, nomeCsv, csvConteudo, 'text/csv;charset=utf-8');
+          enviadoNuvem = true;
+        }
+      }
+    } catch (err) {
+      avisoFallback = `${err?.message || 'Falha no envio online'}: arquivos salvos localmente como fallback seguro.`;
+    }
+
+    // Fallback local seguro: sempre garante que relatório e planilha fiquem salvos localmente
+    baixarArquivo(relConteudo, nomeRel, 'text/plain;charset=utf-8;');
+    baixarArquivo(csvConteudo, nomeCsv, 'text/csv;charset=utf-8;');
+
+    setEnviandoDrive(false);
+    setEnviadoDriveOk({
+      drive: zE.drive,
+      pasta: nomePasta,
+      email: emailConta,
+      enviadoNuvem,
+      avisoFallback,
+      resumoTexto: relConteudo,
+    });
+
+    if (enviadoNuvem) {
+      notificar(`Relatório e planilha já estão no ${zE.drive} (pasta "${nomePasta}")!`);
+    } else {
+      notificar('Relatório e planilha salvos localmente (fallback offline/local seguro).');
+    }
+  };
+
+  const compartilharNoWhatsApp = () => {
+    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioTexto(rebanho, zM, zE);
+    const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
   const zCK = async () => {
     const pop = window.open('', '_blank', 'width=1,height=1');
     if (pop) pop.close();
@@ -1282,21 +1597,139 @@ export default function App() {
                 <p><strong>Região:</strong> Mato Grosso do Sul · Senar MS</p>
                 <button className="btn red" style={{ marginTop: 12 }} onClick={() => zBM(false)}>Sair da Conta</button>
               </div>
+
               <div className="card">
-                <h3>📄 Relatório técnico</h3>
-                <label>1. Onde guardar o relatório?</label>
-                <div className="row" style={{ marginBottom: 8 }}>
-                  <button className={`btn sel ${zE.drive === 'Google Drive' ? 'on' : ''}`} onClick={() => zT({ ...zE, drive: 'Google Drive' })}>☁️ Google Drive</button>
-                  <button className={`btn sel ${zE.drive === 'OneDrive' ? 'on' : ''}`} onClick={() => zT({ ...zE, drive: 'OneDrive' })}>☁️ OneDrive</button>
+                <h3>☁️ Relatório + Planilha do Rebanho (Google Drive / OneDrive)</h3>
+
+                <label>1. Escolha qual Drive vai receber o relatório e a planilha:</label>
+                <div className="row" style={{ marginBottom: 10 }}>
+                  <button
+                    type="button"
+                    className={`btn sel ${zE.drive === 'Google Drive' ? 'on' : ''}`}
+                    onClick={() => escolherDriveFluxo('Google Drive')}
+                  >
+                    ☁️ Google Drive
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn sel ${zE.drive === 'OneDrive' ? 'on' : ''}`}
+                    onClick={() => escolherDriveFluxo('OneDrive')}
+                  >
+                    ☁️ OneDrive
+                  </button>
                 </div>
-                <label>2. E-mail da conta do Drive:</label>
-                <input type="email" value={zE.email} onChange={(e) => zT({ ...zE, email: e.target.value })} placeholder="nome@email.com" />
-                <label style={mt8}>3. Nome da pasta:</label>
-                <input value={zE.pasta} onChange={(e) => zT({ ...zE, pasta: e.target.value })} />
-                <button className="btn" style={{ marginTop: 10 }} onClick={zDW}>📄 Gerar relatório e enviar</button>
-                <button className="btn sel" style={mt8} onClick={zCK}>🔧 Testar conexão com o Drive</button>
+
+                {zE.drive && (
+                  <div className="box" style={{ marginBottom: 10 }}>
+                    <label>2. Criar pasta no {zE.drive}:</label>
+                    <div className="row" style={{ marginTop: 6 }}>
+                      <input
+                        value={zE.pasta}
+                        onChange={(e) => zT({ ...zE, pasta: e.target.value, pastaCriada: false })}
+                        placeholder="Nome da pasta (Ex: Relatorios Taurinos)"
+                      />
+                      <button type="button" className="btn sm green" onClick={criarPastaFluxo}>
+                        Criar pasta
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {janelaEmailAberta && (
+                  <div className="box blue" style={{ marginBottom: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong>3. E-mail conectado ao {zE.drive}</strong>
+                      <button type="button" className="btn sm" onClick={() => setJanelaEmailAberta(false)}>✕</button>
+                    </div>
+                    <p className="muted" style={{ margin: '6px 0' }}>
+                      Pasta: <strong>{zE.pasta}</strong>
+                    </p>
+                    <label>E-mail da conta do {zE.drive}:</label>
+                    <input
+                      type="email"
+                      value={zE.email}
+                      onChange={(e) => zT({ ...zE, email: e.target.value })}
+                      placeholder="seu-email@gmail.com ou outlook.com"
+                    />
+                  </div>
+                )}
+
+                {!janelaEmailAberta && zE.drive && (
+                  <div style={{ marginBottom: 10 }}>
+                    <label>E-mail conectado ao {zE.drive}:</label>
+                    <input
+                      type="email"
+                      value={zE.email}
+                      onChange={(e) => zT({ ...zE, email: e.target.value })}
+                      placeholder="Informe o e-mail da conta"
+                    />
+                  </div>
+                )}
+
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn green"
+                    disabled={enviandoDrive}
+                    onClick={enviarRelatorioEPlanilhaDrive}
+                  >
+                    {enviandoDrive ? 'Enviando...' : '🚀 Enviar Relatório + Planilha'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sel"
+                    onClick={baixarPlanilhaRebanhoAgora}
+                  >
+                    📊 Baixar Planilha (.CSV)
+                  </button>
+                </div>
+
+                {enviadoDriveOk && (
+                  <div className="ok" style={{ marginTop: 12 }}>
+                    <div>
+                      <strong>
+                        {enviadoDriveOk.enviadoNuvem
+                          ? `✅ Relatório e planilha já estão no ${enviadoDriveOk.drive}!`
+                          : `✅ Relatório e planilha salvos localmente (fallback offline/local seguro)!`}
+                      </strong>
+                    </div>
+                    <small>
+                      Conta: {enviadoDriveOk.email} · Pasta: {enviadoDriveOk.pasta}
+                    </small>
+                    {enviadoDriveOk.avisoFallback && (
+                      <div className="muted" style={{ marginTop: 4 }}>{enviadoDriveOk.avisoFallback}</div>
+                    )}
+
+                    <div className="row" style={{ marginTop: 10 }}>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => zAH(true)}
+                      >
+                        📄 PDF (Imprimir / Salvar)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm green"
+                        onClick={compartilharNoWhatsApp}
+                      >
+                        💬 WhatsApp
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ marginTop: 10 }}>
+                  <button type="button" className="btn sel" onClick={() => zAH(true)}>
+                    📄 Abrir Visualização em PDF
+                  </button>
+                  <button type="button" className="btn sel" style={mt8} onClick={zCK}>
+                    🔧 Testar conexão com o Drive
+                  </button>
+                </div>
                 {diag && diag.map((l, i) => <p key={i} className="muted">{l}</p>)}
               </div>
+
               <div className="card">
                 <h3>🔔 Alertas de peso</h3>
                 <label>Alertar quando o animal estiver abaixo da média do lote em (%):</label>
