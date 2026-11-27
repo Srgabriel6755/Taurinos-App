@@ -487,6 +487,7 @@ export default function MapaGpsPasto({
   const camadaCurvasRef = useRef(null);
   const camadaGpsRef = useRef(null);
   const watchIdRef = useRef(null);
+  const bloqueioSincronizacaoRef = useRef(false);
 
   const [tipoMapa, setTipoMapa] = useState("satelite");
   const [nitidezAlta, setNitidezAlta] = useState(true);
@@ -753,7 +754,6 @@ export default function MapaGpsPasto({
     areaUtilHa || areaTotalHa || 1
   );
 
-  // Garante que piqueteAtivoIdx e pontoSelecionado nunca fiquem fora dos limites
   useEffect(() => {
     if (piqueteAtivoIdx >= geometriaTurf.piquetes.length) {
       setPiqueteAtivoIdx(0);
@@ -1002,6 +1002,11 @@ export default function MapaGpsPasto({
   ]);
 
   useEffect(() => {
+    if (bloqueioSincronizacaoRef.current) {
+      bloqueioSincronizacaoRef.current = false;
+      return;
+    }
+
     if (setPasto) {
       setPasto((prev) => ({
         ...(prev || {}),
@@ -1134,25 +1139,26 @@ export default function MapaGpsPasto({
       setAvisoFormacao("Marque pelo menos 3 pontos antes de salvar uma formação.");
       return;
     }
+    const qtdSegura = Math.max(1, Math.min(40, numSeguro(numPiquetes, 4)));
     const titulo =
       nomeNovaFormacao.trim() ||
-      `Formação ${formacoesSalvas.length + 1} · ${geometriaTurf.piquetes.length} pq (${areaUtilHa.toFixed(2)} ha)`;
+      `Formação ${formacoesSalvas.length + 1} · ${qtdSegura} pq`;
 
     const nova = {
       id: `${Date.now()}`,
       nome: titulo,
       atualizadoEm: new Date().toLocaleDateString("pt-BR"),
       areaUtilHa: Number(areaUtilHa.toFixed(2)),
-      qtdPiquetes: geometriaTurf.piquetes.length,
+      qtdPiquetes: qtdSegura,
       dados: {
         pontos: pontos.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) })),
         trechosCurvos: { ...trechosCurvos },
         controlesCurva: { ...controlesCurva },
         pracas: pracas.map((pr) => ({ ...pr })),
-        modoDivisao,
-        objetivoDimensionamento,
+        modoDivisao: modoDivisao || "quadrados",
+        objetivoDimensionamento: objetivoDimensionamento || "area_total",
         lotacaoAlvoUaHa: numSeguro(lotacaoAlvoUaHa, 2),
-        numPiquetes: numSeguro(numPiquetes, 4),
+        numPiquetes: qtdSegura,
         pracaCentralM: numSeguro(pracaCentralM, 10),
         nomesCustom: { ...nomesCustom },
         lotesCustom: { ...lotesCustom },
@@ -1166,15 +1172,23 @@ export default function MapaGpsPasto({
 
     setFormacoesSalvas((prev) => [nova, ...prev]);
     setNomeNovaFormacao("");
-    setAvisoFormacao(`Formação "${titulo}" salva com sucesso.`);
+    setAvisoFormacao(`Formação "${titulo}" salva com ${qtdSegura} piquetes.`);
   }
 
   function carregarFormacao(item) {
     const d = item?.dados;
     if (!d) return;
     const ptsCarregados = Array.isArray(d.pontos)
-      ? d.pontos.filter((p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
+      ? d.pontos.filter(
+          (p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
+        )
       : [];
+    const qtdCarregada = Math.max(
+      1,
+      Math.min(40, numSeguro(d.numPiquetes ?? item.qtdPiquetes, 4))
+    );
+
+    bloqueioSincronizacaoRef.current = true;
     setPontos(ptsCarregados);
     setTrechosCurvos(d.trechosCurvos || {});
     setControlesCurva(d.controlesCurva || {});
@@ -1182,7 +1196,7 @@ export default function MapaGpsPasto({
     setModoDivisao(d.modoDivisao || "quadrados");
     setObjetivoDimensionamento(d.objetivoDimensionamento || "area_total");
     setLotacaoAlvoUaHa(numSeguro(d.lotacaoAlvoUaHa, 2));
-    setNumPiquetes(numSeguro(d.numPiquetes, 4));
+    setNumPiquetes(qtdCarregada);
     setPracaCentralM(numSeguro(d.pracaCentralM, 10));
     setNomesCustom(d.nomesCustom || {});
     setLotesCustom(d.lotesCustom || {});
@@ -1193,7 +1207,9 @@ export default function MapaGpsPasto({
     if (d.especie && setEspecie) setEspecie(d.especie);
     setPiqueteAtivoIdx(0);
     setPontoSelecionado(0);
-    setAvisoFormacao(`Formação "${item.nome}" carregada.`);
+    setAvisoFormacao(
+      `Formação "${item.nome}" carregada (${qtdCarregada} piquetes).`
+    );
 
     if (ptsCarregados.length > 0 && instaciaMapaRef.current) {
       instaciaMapaRef.current.setView([ptsCarregados[0].lat, ptsCarregados[0].lng], 16);
@@ -1624,14 +1640,18 @@ export default function MapaGpsPasto({
           {formacoesSalvas.length > 0 && (
             <div style={{ marginTop: 6 }}>
               {formacoesSalvas.map((item) => (
-                <div key={item.id} className="crow">
-                  <span>
-                    <strong>{item.nome}</strong>{" "}
+                <div
+                  key={item.id}
+                  className="crow"
+                  style={{ alignItems: "center", justifyContent: "space-between", gap: 8 }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <strong>{item.nome}</strong>
                     <small className="muted">
-                      ({item.areaUtilHa} ha · {item.qtdPiquetes} pq · {item.atualizadoEm})
+                      {item.areaUtilHa} ha · {item.qtdPiquetes} pq · {item.atualizadoEm}
                     </small>
-                  </span>
-                  <span style={{ display: "flex", gap: 6 }}>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                     <button
                       type="button"
                       className="btn sm sel"
@@ -1646,7 +1666,7 @@ export default function MapaGpsPasto({
                     >
                       ✕
                     </button>
-                  </span>
+                  </div>
                 </div>
               ))}
             </div>
