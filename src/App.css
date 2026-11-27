@@ -1,0 +1,76 @@
+/* Taurinos v23 */
+*{box-sizing:border-box}
+body{margin:0}
+.app{display:flex;width:100%;height:100vh;height:100dvh;overflow:hidden;background:#f4f1e8;font-family:Arial,sans-serif;color:#1f2d27}
+.login{display:flex;align-items:center;justify-content:center;width:100%;padding:16px}
+.login-box{background:#fff;padding:28px;border-radius:16px;text-align:center;width:100%;max-width:340px;border:1px solid #e6e0d0}
+.side{width:80px;background:#114b2d;color:#fff;display:flex;flex-direction:column;padding:8px 4px;gap:4px;flex-shrink:0}
+.side .logo{font:800 14px Arial Narrow,Arial,sans-serif;text-align:center;padding:8px 0;border-bottom:2px solid #a9801f;margin-bottom:6px}
+.side button{background:transparent;color:#d6e4dc;border:0;padding:8px 2px;border-radius:8px;cursor:pointer;font:600 10px Arial,sans-serif;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;line-height:1.15}
+.side button.on{background:#fff;color:#114b2d}
+.col{flex:1;display:flex;flex-direction:column;height:100%;overflow:hidden;min-width:0}
+.head{background:#f4f1e8;padding:14px 16px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.head h1{font:800 19px/1.1 Arial Narrow,Arial,sans-serif;margin:0;color:#114b2d}
+.head small{font-size:11px;color:#a9801f;font-weight:700}
+.user{background:#114b2d;color:#fff;padding:5px 10px;border-radius:20px;font-size:12px;font-weight:700}
+.main{flex:1;overflow-y:auto;padding:8px 12px 20px;display:flex;flex-direction:column;gap:12px}
+.card{background:#fff;padding:14px;border-radius:14px;border:1px solid #e6e0d0}
+.card.accent{border-left:4px solid #a9801f}
+.card h3{font:800 18px Arial Narrow,Arial,sans-serif;color:#114b2d;margin:0 0 8px}
+.card p{font-size:13px;margin:4px 0}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.kpi{background:#fff;border:1px solid #e6e0d0;border-radius:14px;padding:12px}
+.kpi span{display:block;font-size:11px;color:#6b7a72;font-weight:600}
+.kpi strong{font:800 26px/1.1 Arial Narrow,Arial,sans-serif;color:#114b2d}
+.kpi small{font:600 12px Arial,sans-serif;color:#a9801f}
+.bar-row{display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0}
+.bar-row span{width:70px;flex-shrink:0}
+.bar-row b{width:56px;text-align:right}
+.bar{flex:1;height:10px;background:#ece7d8;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:#059669;border-radius:6px}
+.bar i.bad{background:#dc2626}
+.chart{width:100%;height:auto;background:#f0f6f2;border-radius:10px;margin:6px 0}
+.form{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:8px}
+.row>div{flex:1;min-width:0}
+label{font-size:12px;font-weight:700;display:block;margin-bottom:3px}
+input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #cfd6d1;font-size:16px;background:#fff;font-family:Arial,sans-serif}
+.btn{padding:11px;background:#114b2d;color:#fff;border:0;border-radius:10px;font:700 13px Arial,sans-serif;cursor:pointer;width:100%}
+.btn.blue{background:#2563eb}.btn.green{background:#059669}.btn.red{background:#dc2626}
+.btn.sm{width:auto;padding:8px 12px}
+.sel{background:#ece7d8;color:#1f2d27}.sel.on{background:#114b2d;color:#fff}
+.item{padding:10px;background:#faf8f2;border-radius:10px;margin-bottom:6px;font-size:13px;border:1px solid #e6e0d0;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.box{background:#faf8f2;padding:10px;border-radius:10px;border-left:4px solid #114b2d;font-size:13px}
+.box.blue{background:#eff6ff;border-left-color:#2563eb;color:#1e3a8a}
+.alert{background:#fef2f2;border:1px solid #dc2626;color:#991b1b;padding:10px;border-radius:10px;font-size:13px}
+.ok{background:#f0fdf4;border:1px solid #16a34a;color:#166534;padding:10px;border-radius:10px;font-size:13px}
+.drone{background:#f0fdf4;border:1px solid #bbf7d0;padding:12px;border-radius:14px}
+.tag{font-size:11px;padding:2px 8px;border-radius:10px;font-weight:700}
+.muted{color:#6b7a72;font-size:12px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#114b2d;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:2000;max-width:90%}
+.toast.err{background:#991b1b}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;justify-content:center;align-items:center;z-index:1000;padding:15px}
+.modal>div{background:#fff;padding:16px;border-radius:14px;width:100%;max-width:360px;max-height:85vh;overflow-y:auto}
+.hrow{display:grid;grid-template-columns:80px 70px 1fr;gap:6px;font-size:12px;padding:8px 0;border-bottom:1px solid #e6e0d0;align-items:center}
+.hrow b{font-size:13px}
+.hrow .muted{text-align:right}
+.side .ic{font-size:20px}
+.head,.main>*{width:100%;max-width:600px;margin-left:auto;margin-right:auto}
+.main{align-items:center}
+.mapa{display:block;width:100%;height:auto;background:#e9efe0;border-radius:12px;touch-action:manipulation}
+.crow{display:grid;grid-template-columns:34px 1fr auto;gap:6px;font-size:12px;padding:6px 0;border-bottom:1px solid #e6e0d0;align-items:center}
+.menu-seta{position:fixed;top:140px;left:80px;z-index:900;width:24px;height:52px;border:0;border-radius:0 12px 12px 0;background:#114b2d;color:#fff;font-size:24px;cursor:pointer}
+.menu-seta.fechado{left:0}
+.main.cheio{padding:0;gap:8px}
+.main.cheio>*{max-width:none;border-radius:0}
+.rel{position:fixed;top:0;right:0;bottom:0;left:0;z-index:1500;background:#eef2f0;overflow-y:auto;padding:12px}
+.rel .folha,.rel .barra{max-width:760px;margin:0 auto}
+.rel .barra{display:flex;gap:8px;margin-bottom:10px}
+.rel .card{margin-bottom:10px}
+.kpis3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kpis3 .kpi{padding:8px}
+.kpis3 .kpi strong{font-size:18px}
+@media print{body *{visibility:hidden}.rel,.rel *{visibility:visible}.rel{position:absolute;top:0;left:0;width:100%;overflow:visible;background:#fff;padding:0}.rel .noprint{display:none}.rel .card{break-inside:avoid}}
+.alertas{background:#fff4d6;border-bottom:2px solid #e0b43a;padding:4px 12px;max-height:132px;overflow-y:auto}
+.alerta{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;padding:4px 0;color:#5c4300}
+.alerta button{background:transparent;border:0;font-size:20px;color:#7a5a00;cursor:pointer;padding:0 6px}
