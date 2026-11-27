@@ -5,6 +5,17 @@ import * as turf from "@turf/turf";
 import { calcularTaxaLotacao } from "../utils/geometriaMapa";
 
 const CORES = ["#2f9e6b", "#3b82c4", "#d6a21e", "#8b5cc4", "#d64545", "#4f9d9d"];
+const CHAVE_FORMACOES = "taurinos:formacoes_pasto_v1";
+
+function lerFormacoesSalvas() {
+  try {
+    const raw = localStorage.getItem(CHAVE_FORMACOES);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 function construirContornoEditavel(pontos, trechosCurvos, controlesCurva) {
   if (!Array.isArray(pontos) || pontos.length < 3) return [];
@@ -23,7 +34,6 @@ function construirContornoEditavel(pontos, trechosCurvos, controlesCurva) {
         lat: (pAtual.lat + pProx.lat) / 2,
         lng: (pAtual.lng + pProx.lng) / 2,
       };
-      // Curva quadrática de Bézier controlada pelo ponto arrastável `ctrl`
       const passos = 10;
       for (let s = 1; s < passos; s++) {
         const t = s / passos;
@@ -148,7 +158,6 @@ function dividirQuadradosEquilibrados(polyFeat, n) {
     })
   );
 
-  // Escolhe (cols, rows) que deixa cada célula mais próxima de um quadrado
   let melhorCols = 1;
   let melhorRows = n;
   let melhorRazao = Infinity;
@@ -165,7 +174,6 @@ function dividirQuadradosEquilibrados(polyFeat, n) {
     }
   }
 
-  // Fatia primeiro em faixas horizontais (rows) e depois em colunas (cols) por área
   const faixas = [];
   let restanteY = polyFeat;
   for (let r = 0; r < melhorRows; r++) {
@@ -268,7 +276,6 @@ function dividirPoligonoTurf(
     return pedacos;
   }
 
-  // Modo "quadrados" -> Quadrados / blocos rotacionados equilibrados
   const blocos = dividirQuadradosEquilibrados(baseFeat, n);
   return blocos.map((feat, idx) => ({
     nome: `Piquete ${idx + 1}`,
@@ -351,14 +358,18 @@ export default function MapaGpsPasto({
 }) {
   const mapaRef = useRef(null);
   const instaciaMapaRef = useRef(null);
+  const camadasTileRef = useRef({});
   const camadaPoligonoRef = useRef(null);
   const camadaPiquetesRef = useRef(null);
   const camadaPracasRef = useRef(null);
   const camadaMarcadoresRef = useRef(null);
   const camadaCurvasRef = useRef(null);
   const camadaGpsRef = useRef(null);
+  const watchIdRef = useRef(null);
 
-  const [camadaSatelite, setCamadaSatelite] = useState(true);
+  const [tipoMapa, setTipoMapa] = useState("satelite"); // satelite | hibrido | rua
+  const [nitidezAlta, setNitidezAlta] = useState(true);
+
   const [pontos, setPontos] = useState(() =>
     Array.isArray(mapa?.gpsPontos) ? mapa.gpsPontos : []
   );
@@ -366,6 +377,8 @@ export default function MapaGpsPasto({
   const [controlesCurva, setControlesCurva] = useState(() => mapa?.controlesCurva || {});
 
   const [posicaoAtual, setPosicaoAtual] = useState(null);
+  const [precisaoGpsM, setPrecisaoGpsM] = useState(null);
+  const [gpsContinuoAtivo, setGpsContinuoAtivo] = useState(false);
   const [erroGps, setErroGps] = useState("");
   const [modoEdicaoPontos, setModoEdicaoPontos] = useState(true);
   const [pontoSelecionado, setPontoSelecionado] = useState(0);
@@ -394,6 +407,18 @@ export default function MapaGpsPasto({
   const [pesoMedioKg, setPesoMedioKg] = useState(() => Number(pasto?.pesoMedio) || 450);
   const [capimKgMsHa, setCapimKgMsHa] = useState(() => Number(pasto?.prod) || 2000);
 
+  const [formacoesSalvas, setFormacoesSalvas] = useState(() => lerFormacoesSalvas());
+  const [nomeNovaFormacao, setNomeNovaFormacao] = useState("");
+  const [avisoFormacao, setAvisoFormacao] = useState("");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAVE_FORMACOES, JSON.stringify(formacoesSalvas));
+    } catch {
+      // ignora erro de armazenamento
+    }
+  }, [formacoesSalvas]);
+
   useEffect(() => {
     if (!mapaRef.current || instaciaMapaRef.current) return;
 
@@ -402,21 +427,37 @@ export default function MapaGpsPasto({
         ? [mapa.gpsPontos[0].lat, mapa.gpsPontos[0].lng]
         : [-20.4697, -54.6201];
 
-    const map = L.map(mapaRef.current).setView(centroInicial, 15);
+    const map = L.map(mapaRef.current, { maxZoom: 20 }).setView(centroInicial, 15);
 
     const tileRua = L.tileLayer(
       "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { attribution: "&copy; OpenStreetMap" }
+      { attribution: "&copy; OpenStreetMap", maxZoom: 19 }
     );
 
     const tileSatelite = L.tileLayer(
       "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "Tiles &copy; Esri" }
+      { attribution: "Tiles &copy; Esri", maxZoom: 19 }
     );
 
+    const tileHibridoBase = L.tileLayer(
+      "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+      { attribution: "Satélite", maxZoom: 20 }
+    );
+
+    const tileHibridoRotulos = L.tileLayer(
+      "https://mt1.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
+      { attribution: "Rótulos", maxZoom: 20 }
+    );
+
+    const grupoHibrido = L.layerGroup([tileHibridoBase, tileHibridoRotulos]);
+
+    camadasTileRef.current = {
+      rua: tileRua,
+      satelite: tileSatelite,
+      hibrido: grupoHibrido,
+    };
+
     tileSatelite.addTo(map);
-    map._tileRua = tileRua;
-    map._tileSatelite = tileSatelite;
 
     camadaPoligonoRef.current = L.polygon([], {
       color: "#114b2d",
@@ -442,6 +483,9 @@ export default function MapaGpsPasto({
     instaciaMapaRef.current = map;
 
     return () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
       map.remove();
       instaciaMapaRef.current = null;
     };
@@ -449,16 +493,18 @@ export default function MapaGpsPasto({
 
   useEffect(() => {
     const map = instaciaMapaRef.current;
-    if (!map || !map._tileRua || !map._tileSatelite) return;
+    const layers = camadasTileRef.current;
+    if (!map || !layers.satelite) return;
 
-    if (camadaSatelite) {
-      if (map.hasLayer(map._tileRua)) map.removeLayer(map._tileRua);
-      map._tileSatelite.addTo(map);
-    } else {
-      if (map.hasLayer(map._tileSatelite)) map.removeLayer(map._tileSatelite);
-      map._tileRua.addTo(map);
-    }
-  }, [camadaSatelite]);
+    Object.values(layers).forEach((layer) => {
+      if (layer && map.hasLayer(layer)) {
+        map.removeLayer(layer);
+      }
+    });
+
+    const escolhido = layers[tipoMapa] || layers.satelite;
+    escolhido.addTo(map);
+  }, [tipoMapa]);
 
   const divisorUa = especie === "ovinos" ? 50 : 450;
   const uaDoLote =
@@ -571,7 +617,6 @@ export default function MapaGpsPasto({
     areaUtilHa || areaTotalHa
   );
 
-  // Vértices principais arrastáveis + marcadores de controle das curvas (rio/córrego)
   useEffect(() => {
     const map = instaciaMapaRef.current;
     if (
@@ -653,7 +698,9 @@ export default function MapaGpsPasto({
           icon: iconeCurva,
           draggable: true,
         })
-          .bindTooltip(`Arraste curva do rio/córrego (P${idx + 1}→P${((idx + 1) % pontos.length) + 1})`)
+          .bindTooltip(
+            `Arraste curva do rio/córrego (P${idx + 1}→P${((idx + 1) % pontos.length) + 1})`
+          )
           .addTo(camadaCurvasRef.current);
 
         ctrlMarker.on("drag", (ev) => {
@@ -685,6 +732,16 @@ export default function MapaGpsPasto({
     if (!map || !camadaGpsRef.current || !posicaoAtual) return;
 
     camadaGpsRef.current.clearLayers();
+    if (precisaoGpsM && precisaoGpsM > 0) {
+      L.circle([posicaoAtual.lat, posicaoAtual.lng], {
+        radius: Math.min(precisaoGpsM, 150),
+        color: "#2563eb",
+        weight: 1,
+        fillColor: "#3b82f6",
+        fillOpacity: 0.15,
+      }).addTo(camadaGpsRef.current);
+    }
+
     L.circleMarker([posicaoAtual.lat, posicaoAtual.lng], {
       radius: 8,
       color: "#ffffff",
@@ -692,9 +749,13 @@ export default function MapaGpsPasto({
       fillColor: "#2563eb",
       fillOpacity: 1,
     })
-      .bindPopup("Minha posição GPS")
+      .bindPopup(
+        precisaoGpsM
+          ? `GPS atual (±${Math.round(precisaoGpsM)} m)`
+          : "Minha posição GPS"
+      )
       .addTo(camadaGpsRef.current);
-  }, [posicaoAtual]);
+  }, [posicaoAtual, precisaoGpsM]);
 
   useEffect(() => {
     const map = instaciaMapaRef.current;
@@ -737,7 +798,7 @@ export default function MapaGpsPasto({
             font-size:10px;
             font-weight:700;
             white-space:nowrap;
-            transform:translate(-50%,-50%);
+            transform:translate(-50%,-85%);
             text-align:center;
           ">${nomeExibido}<br/>${haMedido.toFixed(2)} ha</div>`,
         }),
@@ -760,7 +821,7 @@ export default function MapaGpsPasto({
       });
 
       const c = centroideFeature(pr.feature);
-      L.marker([c.lat, c.lng], {
+      L.marker([c.lat + 0.00004, c.lng], {
         interactive: false,
         icon: L.divIcon({
           className: "",
@@ -772,7 +833,7 @@ export default function MapaGpsPasto({
             font-size:9px;
             font-weight:700;
             border:1.5px solid #fff;
-            transform:translate(-50%,-50%);
+            transform:translate(-50%,25%);
           ">💧 ${pr.cochoM || pracaCentralM}m</div>`,
         }),
       }).addTo(camadaPracasRef.current);
@@ -896,6 +957,78 @@ export default function MapaGpsPasto({
     setMapa,
   ]);
 
+  function salvarFormacaoAtual() {
+    if (pontos.length < 3) {
+      setAvisoFormacao("Marque pelo menos 3 pontos antes de salvar uma formação.");
+      return;
+    }
+    const titulo =
+      nomeNovaFormacao.trim() ||
+      `Formação ${formacoesSalvas.length + 1} · ${geometriaTurf.piquetes.length} pq (${areaUtilHa.toFixed(2)} ha)`;
+
+    const nova = {
+      id: `${Date.now()}`,
+      nome: titulo,
+      atualizadoEm: new Date().toLocaleDateString("pt-BR"),
+      areaUtilHa: Number(areaUtilHa.toFixed(2)),
+      qtdPiquetes: geometriaTurf.piquetes.length,
+      dados: {
+        pontos,
+        trechosCurvos,
+        controlesCurva,
+        pracas,
+        modoDivisao,
+        objetivoDimensionamento,
+        lotacaoAlvoUaHa: Number(lotacaoAlvoUaHa) || 2,
+        numPiquetes: Number(numPiquetes) || 4,
+        pracaCentralM: Number(pracaCentralM) || 10,
+        nomesCustom,
+        lotesCustom,
+        diasPorPiquete: Number(diasPorPiquete) || 2,
+        numAnimais: Number(numAnimais) || 20,
+        pesoMedioKg: Number(pesoMedioKg) || 450,
+        capimKgMsHa: Number(capimKgMsHa) || 2000,
+        especie,
+      },
+    };
+
+    setFormacoesSalvas((prev) => [nova, ...prev]);
+    setNomeNovaFormacao("");
+    setAvisoFormacao(`Formação "${titulo}" salva com sucesso.`);
+  }
+
+  function carregarFormacao(item) {
+    const d = item?.dados;
+    if (!d) return;
+    setPontos(Array.isArray(d.pontos) ? d.pontos : []);
+    setTrechosCurvos(d.trechosCurvos || {});
+    setControlesCurva(d.controlesCurva || {});
+    setPracas(Array.isArray(d.pracas) ? d.pracas : []);
+    setModoDivisao(d.modoDivisao || "quadrados");
+    setObjetivoDimensionamento(d.objetivoDimensionamento || "area_total");
+    setLotacaoAlvoUaHa(Number(d.lotacaoAlvoUaHa) || 2);
+    setNumPiquetes(Number(d.numPiquetes) || 4);
+    setPracaCentralM(Number(d.pracaCentralM) || 10);
+    setNomesCustom(d.nomesCustom || {});
+    setLotesCustom(d.lotesCustom || {});
+    setDiasPorPiquete(Number(d.diasPorPiquete) || 2);
+    setNumAnimais(Number(d.numAnimais) || 20);
+    setPesoMedioKg(Number(d.pesoMedioKg) || 450);
+    setCapimKgMsHa(Number(d.capimKgMsHa) || 2000);
+    if (d.especie && setEspecie) setEspecie(d.especie);
+    setPiqueteAtivoIdx(0);
+    setPontoSelecionado(0);
+    setAvisoFormacao(`Formação "${item.nome}" carregada.`);
+
+    if (Array.isArray(d.pontos) && d.pontos.length > 0 && instaciaMapaRef.current) {
+      instaciaMapaRef.current.setView([d.pontos[0].lat, d.pontos[0].lng], 16);
+    }
+  }
+
+  function excluirFormacao(id) {
+    setFormacoesSalvas((prev) => prev.filter((f) => f.id !== id));
+  }
+
   function alternarCurvaTrecho(idx) {
     setTrechosCurvos((prev) => {
       const ativando = !prev[idx];
@@ -928,7 +1061,8 @@ export default function MapaGpsPasto({
           lng: pos.coords.longitude,
         };
         setPosicaoAtual(coords);
-        instaciaMapaRef.current?.setView([coords.lat, coords.lng], 17);
+        setPrecisaoGpsM(pos.coords.accuracy || null);
+        instaciaMapaRef.current?.setView([coords.lat, coords.lng], 18);
         if (adicionarComoPonto) {
           setPontos((prev) => {
             const next = [...prev, coords];
@@ -940,7 +1074,42 @@ export default function MapaGpsPasto({
       () => {
         setErroGps("Não foi possível obter o GPS. Verifique a permissão de localização.");
       },
-      { enableHighAccuracy: true }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+    );
+  }
+
+  function alternarGpsContinuo() {
+    setErroGps("");
+    if (!navigator.geolocation) {
+      setErroGps("Geolocalização não suportada neste dispositivo.");
+      return;
+    }
+
+    if (gpsContinuoAtivo) {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      setGpsContinuoAtivo(false);
+      return;
+    }
+
+    setGpsContinuoAtivo(true);
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        };
+        setPosicaoAtual(coords);
+        setPrecisaoGpsM(pos.coords.accuracy || null);
+        instaciaMapaRef.current?.panTo([coords.lat, coords.lng]);
+      },
+      () => {
+        setErroGps("Falha ao acompanhar o GPS contínuo.");
+        setGpsContinuoAtivo(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
     );
   }
 
@@ -1104,17 +1273,48 @@ export default function MapaGpsPasto({
         <div className="row" style={{ marginBottom: 8 }}>
           <button
             type="button"
-            className="btn sm sel"
-            onClick={() => setCamadaSatelite((s) => !s)}
+            className={`btn sm sel ${tipoMapa === "satelite" ? "on" : ""}`}
+            onClick={() => setTipoMapa("satelite")}
           >
-            {camadaSatelite ? "🗺️ Ver Mapa Rua" : "🛰️ Ver Satélite"}
+            🛰️ Satélite
           </button>
+          <button
+            type="button"
+            className={`btn sm sel ${tipoMapa === "hibrido" ? "on" : ""}`}
+            onClick={() => setTipoMapa("hibrido")}
+          >
+            🌐 Híbrido
+          </button>
+          <button
+            type="button"
+            className={`btn sm sel ${tipoMapa === "rua" ? "on" : ""}`}
+            onClick={() => setTipoMapa("rua")}
+          >
+            🗺️ Rua
+          </button>
+          <button
+            type="button"
+            className={`btn sm sel ${nitidezAlta ? "on" : ""}`}
+            onClick={() => setNitidezAlta((v) => !v)}
+          >
+            ✨ {nitidezAlta ? "Nitidez: Alta" : "Nitidez: Normal"}
+          </button>
+        </div>
+
+        <div className="row" style={{ marginBottom: 8 }}>
           <button
             type="button"
             className="btn sm green"
             onClick={() => buscarPosicaoGps(false)}
           >
             📍 Minha Posição
+          </button>
+          <button
+            type="button"
+            className={`btn sm sel ${gpsContinuoAtivo ? "on" : ""}`}
+            onClick={alternarGpsContinuo}
+          >
+            📡 {gpsContinuoAtivo ? "GPS Contínuo: ON" : "GPS Contínuo"}
           </button>
           <button
             type="button"
@@ -1156,6 +1356,11 @@ export default function MapaGpsPasto({
           </button>
         </div>
 
+        {precisaoGpsM !== null && (
+          <p className="muted" style={{ marginBottom: 6 }}>
+            Precisão GPS atual: <strong>±{Math.round(precisaoGpsM)} m</strong>
+          </p>
+        )}
         {erroGps && <div className="alert">{erroGps}</div>}
 
         <div
@@ -1166,6 +1371,7 @@ export default function MapaGpsPasto({
             borderRadius: "12px",
             overflow: "hidden",
             marginBottom: 10,
+            filter: nitidezAlta ? "contrast(1.08) saturate(1.12)" : "none",
           }}
         />
 
@@ -1221,6 +1427,51 @@ export default function MapaGpsPasto({
           >
             🚰 Praças nos piquetes
           </button>
+        </div>
+
+        <div className="box" style={{ marginBottom: 10 }}>
+          <strong>💾 Formações de piquetes salvas</strong>
+          <div className="row" style={{ marginTop: 6, marginBottom: 6 }}>
+            <input
+              value={nomeNovaFormacao}
+              onChange={(e) => setNomeNovaFormacao(e.target.value)}
+              placeholder="Nome da formação (ex: Rotação Águas)"
+            />
+            <button type="button" className="btn sm green" onClick={salvarFormacaoAtual}>
+              💾 Salvar formação
+            </button>
+          </div>
+          {avisoFormacao && <p className="muted">{avisoFormacao}</p>}
+          {formacoesSalvas.length > 0 && (
+            <div style={{ marginTop: 6 }}>
+              {formacoesSalvas.map((item) => (
+                <div key={item.id} className="crow">
+                  <span>
+                    <strong>{item.nome}</strong>{" "}
+                    <small className="muted">
+                      ({item.areaUtilHa} ha · {item.qtdPiquetes} pq · {item.atualizadoEm})
+                    </small>
+                  </span>
+                  <span style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn sm sel"
+                      onClick={() => carregarFormacao(item)}
+                    >
+                      📂 Carregar
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm red"
+                      onClick={() => excluirFormacao(item.id)}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {pracas.length > 0 && (
