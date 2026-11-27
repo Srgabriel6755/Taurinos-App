@@ -3,17 +3,6 @@ import React, { useState, useEffect } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
 
-const zCL = {
-  bovinos: [
-    { max: 35, diametro: '2,00 m', capacidade: '~2.000 a 2.500 L' },
-    { max: 80, diametro: '3,00 m', capacidade: '~5.600 a 7.000 L' },
-    { max: 140, diametro: '4,00 m', capacidade: '~10.000 a 12.500 L' },
-  ],
-  ovinos: [
-    { max: 50, diametro: '1,50 m', capacidade: '~800 a 1.000 L' },
-    { max: 120, diametro: '2,00 m', capacidade: '~1.500 a 2.000 L' },
-  ],
-};
 const zEA = {
   bovinos: ['Nelore', 'Angus', 'Brahman', 'Brangus', 'Cruzado', 'Outra'],
   ovinos: ['Dorper', 'Santa Inês', 'Texel', 'Cruzado', 'Outra'],
@@ -36,7 +25,6 @@ function gmd(pes) {
 const COR = ['#2f9e6b', '#3b82c4', '#d6a21e', '#8b5cc4', '#d64545', '#4f9d9d'];
 const zF = (p) => Math.abs(p.reduce((s, [x, y], i) => { const [x2, y2] = p[(i + 1) % p.length]; return s + x * y2 - x2 * y; }, 0)) / 2;
 const zCM = (p) => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
-const zAS = (v) => Math.round(v * 10) / 10;
 function zBR(p, eixo, val, zEP) {
   const out = [], zAK = (q) => (zEP ? q[eixo] <= val : q[eixo] >= val);
   p.forEach((a, i) => {
@@ -47,20 +35,6 @@ function zBR(p, eixo, val, zEP) {
   return out;
 }
 const zBG = (p, eixo, de, ate) => zBR(zBR(p, eixo, de, false), eixo, ate, true);
-function zAB(poly, n, zBS) {
-  const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
-  const zDK = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys) ? 0 : 1;
-  const eixo = zBS === 0 || zBS === 1 ? zBS : zDK;
-  const lo = Math.min(...poly.map((q) => q[eixo])), hi = Math.max(...poly.map((q) => q[eixo]));
-  const alvo = zF(poly) / n, zAL = [lo];
-  for (let k = 1; k < n; k++) {
-    let a = zAL[k - 1], b = hi;
-    for (let it = 0; it < 40; it++) { const mid = (a + b) / 2; if (zF(zBG(poly, eixo, zAL[k - 1], mid)) < alvo) a = mid; else b = mid; }
-    zAL.push((a + b) / 2);
-  }
-  zAL.push(hi);
-  return zAL.slice(1).map((c, i) => zBG(poly, eixo, zAL[i], c));
-}
 function zU(pts) {
   if (!pts.length) return { x: 0, y: 0, w: 400, h: 500 };
   const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
@@ -183,7 +157,7 @@ function MiniMapa({ mapa, pasto, especie, status }) {
           return (
             <g key={i}>
               <polygon points={pts(q)} fill={cor(i)} fillOpacity="0.8" stroke="#fff" strokeWidth={u} />
-              {zEE && <text x={c[0]} y={0 - c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{mapa.nomes[i]}</text>}
+              {zEE && <text x={c[0]} y={0 - c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{(mapa.nomes && mapa.nomes[i]) || `Piquete ${i + 1}`}</text>}
               {zEE && inf && <text x={c[0]} y={0 - c[1] + 4 * u} fontSize={7 * u} textAnchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
             </g>
           );
@@ -202,7 +176,8 @@ function Relatorio({ rebanho, mapa, pasto, especie, nome, cfg, tol, onClose }) {
   const gs = lote.map((a) => gmd(a.pesagens)).filter((g) => g);
   const zDR = gs.length ? gs.reduce((t, g) => t + g.g, 0) / gs.length : null;
   const pols = mapa.pols || [];
-  const haT = pols.reduce((t, q) => t + zAD(q, mapa.pracas) / 10000, 0);
+  const haPols = pols.reduce((t, q) => t + zAD(q, mapa.pracas) / 10000, 0);
+  const haT = haPols > 0 ? haPols : num(pasto.ha) > 0 ? num(pasto.ha) : 0;
   const ua = lote.reduce((t, a) => t + a.peso, 0) / (especie === 'ovinos' ? 50 : 450);
   const zDA = [];
   lote.forEach((a) => a.pesagens.forEach((p) => { if (!zDA.includes(p.data)) zDA.push(p.data); }));
@@ -227,8 +202,9 @@ function Relatorio({ rebanho, mapa, pasto, especie, nome, cfg, tol, onClose }) {
   const rec = [];
   info.forEach((x, i) => {
     if (!x) return;
-    if (x.d < 1) rec.push(mapa.nomes[i] + ' em sobrecarga: reduza os animais ou troque de piquete.');
-    else if (x.d < 5) rec.push(mapa.nomes[i] + ' perto do limite (' + x.d + ' dias): planeje a troca.');
+    const nm = (mapa.nomes && mapa.nomes[i]) || `Piquete ${i + 1}`;
+    if (x.d < 1) rec.push(nm + ' em sobrecarga: reduza os animais ou troque de piquete.');
+    else if (x.d < 5) rec.push(nm + ' perto do limite (' + x.d + ' dias): planeje a troca.');
   });
   if (pols.length > 0 && !(mapa.pracas || []).length) rec.push('Instale praça de alimentação (bebedouro e cocho) nos piquetes.');
   if (sani.length) rec.push(sani.length + ' animal(is) com vacinação pendente: confirme o calendário com o técnico.');
@@ -304,14 +280,14 @@ export default function App() {
     setTimeout(() => zCH(null), 3000);
   };
 
-  const [especie] = zO('taurinos:especie2', 'bovinos');
-  const [pasto] = zO('taurinos:pasto2', { ha: '', cabecas: '10', pesoMedio: '350', prod: '2000', pd: '28', po: '1', agua: '50' });
+  const [especie, setEspecie] = zO('taurinos:especie2', 'bovinos');
+  const [pasto, setPasto] = zO('taurinos:pasto2', { ha: '', cabecas: '10', pesoMedio: '350', prod: '2000', pd: '28', po: '1', agua: '50' });
+  const [mapa, setMapa] = zO('taurinos:mapa2', { modo: 'manual', larg: '400', pts: [], o: null, fechada: false, rot: true, n: '', pols: [], nomes: [] });
 
   const [novo, zW] = useState({ especie: 'bovinos', brinco: '', peso: '', raca: 'Nelore', sexo: 'Macho', data: zAR() });
   const [zBO, zAI] = useState('');
   const [zP, zK] = useState(null);
   const [pf, zDU] = useState({ data: zAR(), peso: '' });
-  const [mapa] = zO('taurinos:mapa2', { modo: 'manual', larg: '400', pts: [], o: null, fechada: false, rot: true, n: '', pols: [], nomes: [] });
 
   const [zEF, zDV] = useState('');
   const [zL, zJ] = useState(null);
@@ -478,7 +454,8 @@ export default function App() {
 
         <main className={aba === 'Mapa' ? 'main cheio' : 'main'}>
           {aba === 'Inicio' && (() => {
-            const zQ = (mapa.pols || []).reduce((t, q) => t + zAD(q, mapa.pracas) / 10000, 0);
+            const zQPols = (mapa.pols || []).reduce((t, q) => t + zAD(q, mapa.pracas) / 10000, 0);
+            const zQ = zQPols > 0 ? zQPols : num(pasto.ha) > 0 ? num(pasto.ha) : 0;
             const uaHa = zQ > 0 ? zDD / zQ : 0;
             const zDZ = Math.max(...rebanho.map((a) => a.peso), 1);
             return (
@@ -504,7 +481,17 @@ export default function App() {
             );
           })()}
 
-          {aba === 'Mapa' && <MapaGpsPasto />}
+          {aba === 'Mapa' && (
+            <MapaGpsPasto
+              mapa={mapa}
+              setMapa={setMapa}
+              pasto={pasto}
+              setPasto={setPasto}
+              especie={especie}
+              setEspecie={setEspecie}
+              rebanho={rebanho}
+            />
+          )}
 
           {aba === 'Gado' && (
             <>
