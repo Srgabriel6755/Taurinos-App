@@ -5,21 +5,10 @@ import * as turf from "@turf/turf";
 import { calcularTaxaLotacao } from "../utils/geometriaMapa";
 
 const CORES = ["#2f9e6b", "#3b82c4", "#d6a21e", "#8b5cc4", "#d64545", "#4f9d9d"];
-const CHAVE_FORMACOES = "taurinos:formacoes_pasto_v1";
 
 function numSeguro(val, fallback = 0) {
   const n = Number(val);
   return Number.isFinite(n) ? n : fallback;
-}
-
-function lerFormacoesSalvas() {
-  try {
-    const raw = localStorage.getItem(CHAVE_FORMACOES);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 function construirContornoEditavel(pontos, trechosCurvos, controlesCurva) {
@@ -487,10 +476,10 @@ export default function MapaGpsPasto({
   const camadaCurvasRef = useRef(null);
   const camadaGpsRef = useRef(null);
   const watchIdRef = useRef(null);
-  const bloqueioSincronizacaoRef = useRef(false);
 
   const [tipoMapa, setTipoMapa] = useState("satelite");
   const [nitidezAlta, setNitidezAlta] = useState(true);
+  const [menuMapaAberto, setMenuMapaAberto] = useState(false);
 
   const [pontos, setPontos] = useState(() =>
     Array.isArray(mapa?.gpsPontos) ? mapa.gpsPontos : []
@@ -528,18 +517,6 @@ export default function MapaGpsPasto({
   const [numAnimais, setNumAnimais] = useState(() => numSeguro(pasto?.cabecas, 20));
   const [pesoMedioKg, setPesoMedioKg] = useState(() => numSeguro(pasto?.pesoMedio, 450));
   const [capimKgMsHa, setCapimKgMsHa] = useState(() => numSeguro(pasto?.prod, 2000));
-
-  const [formacoesSalvas, setFormacoesSalvas] = useState(() => lerFormacoesSalvas());
-  const [nomeNovaFormacao, setNomeNovaFormacao] = useState("");
-  const [avisoFormacao, setAvisoFormacao] = useState("");
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(CHAVE_FORMACOES, JSON.stringify(formacoesSalvas));
-    } catch {
-      // ignora erro de armazenamento
-    }
-  }, [formacoesSalvas]);
 
   useEffect(() => {
     if (!mapaRef.current || instaciaMapaRef.current) return;
@@ -1002,11 +979,6 @@ export default function MapaGpsPasto({
   ]);
 
   useEffect(() => {
-    if (bloqueioSincronizacaoRef.current) {
-      bloqueioSincronizacaoRef.current = false;
-      return;
-    }
-
     if (setPasto) {
       setPasto((prev) => ({
         ...(prev || {}),
@@ -1132,92 +1104,6 @@ export default function MapaGpsPasto({
     setLotesCustom({});
     setPontoSelecionado(0);
     setPiqueteAtivoIdx(0);
-  }
-
-  function salvarFormacaoAtual() {
-    if (pontos.length < 3) {
-      setAvisoFormacao("Marque pelo menos 3 pontos antes de salvar uma formação.");
-      return;
-    }
-    const qtdSegura = Math.max(1, Math.min(40, numSeguro(numPiquetes, 4)));
-    const titulo =
-      nomeNovaFormacao.trim() ||
-      `Formação ${formacoesSalvas.length + 1} · ${qtdSegura} pq`;
-
-    const nova = {
-      id: `${Date.now()}`,
-      nome: titulo,
-      atualizadoEm: new Date().toLocaleDateString("pt-BR"),
-      areaUtilHa: Number(areaUtilHa.toFixed(2)),
-      qtdPiquetes: qtdSegura,
-      dados: {
-        pontos: pontos.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) })),
-        trechosCurvos: { ...trechosCurvos },
-        controlesCurva: { ...controlesCurva },
-        pracas: pracas.map((pr) => ({ ...pr })),
-        modoDivisao: modoDivisao || "quadrados",
-        objetivoDimensionamento: objetivoDimensionamento || "area_total",
-        lotacaoAlvoUaHa: numSeguro(lotacaoAlvoUaHa, 2),
-        numPiquetes: qtdSegura,
-        pracaCentralM: numSeguro(pracaCentralM, 10),
-        nomesCustom: { ...nomesCustom },
-        lotesCustom: { ...lotesCustom },
-        diasPorPiquete: numSeguro(diasPorPiquete, 2),
-        numAnimais: numSeguro(numAnimais, 20),
-        pesoMedioKg: numSeguro(pesoMedioKg, 450),
-        capimKgMsHa: numSeguro(capimKgMsHa, 2000),
-        especie,
-      },
-    };
-
-    setFormacoesSalvas((prev) => [nova, ...prev]);
-    setNomeNovaFormacao("");
-    setAvisoFormacao(`Formação "${titulo}" salva com ${qtdSegura} piquetes.`);
-  }
-
-  function carregarFormacao(item) {
-    const d = item?.dados;
-    if (!d) return;
-    const ptsCarregados = Array.isArray(d.pontos)
-      ? d.pontos.filter(
-          (p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
-        )
-      : [];
-    const qtdCarregada = Math.max(
-      1,
-      Math.min(40, numSeguro(d.numPiquetes ?? item.qtdPiquetes, 4))
-    );
-
-    bloqueioSincronizacaoRef.current = true;
-    setPontos(ptsCarregados);
-    setTrechosCurvos(d.trechosCurvos || {});
-    setControlesCurva(d.controlesCurva || {});
-    setPracas(Array.isArray(d.pracas) ? d.pracas : []);
-    setModoDivisao(d.modoDivisao || "quadrados");
-    setObjetivoDimensionamento(d.objetivoDimensionamento || "area_total");
-    setLotacaoAlvoUaHa(numSeguro(d.lotacaoAlvoUaHa, 2));
-    setNumPiquetes(qtdCarregada);
-    setPracaCentralM(numSeguro(d.pracaCentralM, 10));
-    setNomesCustom(d.nomesCustom || {});
-    setLotesCustom(d.lotesCustom || {});
-    setDiasPorPiquete(numSeguro(d.diasPorPiquete, 2));
-    setNumAnimais(numSeguro(d.numAnimais, 20));
-    setPesoMedioKg(numSeguro(d.pesoMedioKg, 450));
-    setCapimKgMsHa(numSeguro(d.capimKgMsHa, 2000));
-    if (d.especie && setEspecie) setEspecie(d.especie);
-    setPiqueteAtivoIdx(0);
-    setPontoSelecionado(0);
-    setAvisoFormacao(
-      `Formação "${item.nome}" carregada (${qtdCarregada} piquetes).`
-    );
-
-    if (ptsCarregados.length > 0 && instaciaMapaRef.current) {
-      instaciaMapaRef.current.setView([ptsCarregados[0].lat, ptsCarregados[0].lng], 16);
-    }
-  }
-
-  function excluirFormacao(id) {
-    setFormacoesSalvas((prev) => prev.filter((f) => f.id !== id));
   }
 
   function alternarCurvaTrecho(idx) {
@@ -1466,36 +1352,6 @@ export default function MapaGpsPasto({
     <div className="form" style={{ width: "100%" }}>
       <div className="card">
         <h3>1. Marcar e editar área no GPS / Satélite</h3>
-        <div className="row" style={{ marginBottom: 8 }}>
-          <button
-            type="button"
-            className={`btn sm sel ${tipoMapa === "satelite" ? "on" : ""}`}
-            onClick={() => setTipoMapa("satelite")}
-          >
-            🛰️ Satélite
-          </button>
-          <button
-            type="button"
-            className={`btn sm sel ${tipoMapa === "hibrido" ? "on" : ""}`}
-            onClick={() => setTipoMapa("hibrido")}
-          >
-            🌐 Híbrido
-          </button>
-          <button
-            type="button"
-            className={`btn sm sel ${tipoMapa === "rua" ? "on" : ""}`}
-            onClick={() => setTipoMapa("rua")}
-          >
-            🗺️ Rua
-          </button>
-          <button
-            type="button"
-            className={`btn sm sel ${nitidezAlta ? "on" : ""}`}
-            onClick={() => setNitidezAlta((v) => !v)}
-          >
-            ✨ {nitidezAlta ? "Nitidez: Alta" : "Nitidez: Normal"}
-          </button>
-        </div>
 
         <div className="row" style={{ marginBottom: 8 }}>
           <button
@@ -1504,42 +1360,6 @@ export default function MapaGpsPasto({
             onClick={() => buscarPosicaoGps(false)}
           >
             📍 Minha Posição
-          </button>
-          <button
-            type="button"
-            className={`btn sm sel ${gpsContinuoAtivo ? "on" : ""}`}
-            onClick={alternarGpsContinuo}
-          >
-            📡 {gpsContinuoAtivo ? "GPS Contínuo: ON" : "GPS Contínuo"}
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => buscarPosicaoGps(true)}
-          >
-            ➕ Capturar Ponto GPS
-          </button>
-        </div>
-
-        <div className="row" style={{ marginBottom: 8 }}>
-          <button
-            type="button"
-            className={`btn sm sel ${modoEdicaoPontos ? "on" : ""}`}
-            onClick={() => setModoEdicaoPontos((m) => !m)}
-          >
-            ✋ {modoEdicaoPontos ? "Arrastar pontos: ATIVO" : "Arrastar pontos: OFF"}
-          </button>
-          <button
-            type="button"
-            className="btn sm sel"
-            onClick={() => {
-              setPontos((prev) => prev.slice(0, -1));
-              setTrechosCurvos({});
-              setControlesCurva({});
-            }}
-            disabled={pontos.length === 0}
-          >
-            ↩ Desfazer Ponto
           </button>
           <button
             type="button"
@@ -1559,16 +1379,165 @@ export default function MapaGpsPasto({
         {erroGps && <div className="alert">{erroGps}</div>}
 
         <div
-          ref={mapaRef}
           style={{
+            position: "relative",
             width: "100%",
             height: "340px",
             borderRadius: "12px",
             overflow: "hidden",
             marginBottom: 10,
-            filter: nitidezAlta ? "contrast(1.08) saturate(1.12)" : "none",
           }}
-        />
+        >
+          <div
+            ref={mapaRef}
+            style={{
+              width: "100%",
+              height: "100%",
+              filter: nitidezAlta ? "contrast(1.08) saturate(1.12)" : "none",
+            }}
+          />
+
+          <div
+            style={{
+              position: "absolute",
+              top: 10,
+              left: 10,
+              zIndex: 1000,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              gap: 6,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setMenuMapaAberto((aberto) => !aberto)}
+              aria-label="Mais opções do mapa"
+              title="Mais opções do mapa"
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: "10px",
+                border: "1px solid rgba(17, 75, 45, 0.25)",
+                background: "#ffffff",
+                color: "#114b2d",
+                fontSize: "20px",
+                fontWeight: 700,
+                lineHeight: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.22)",
+                cursor: "pointer",
+              }}
+            >
+              ⋮
+            </button>
+
+            {menuMapaAberto && (
+              <div
+                style={{
+                  background: "rgba(255, 255, 255, 0.97)",
+                  border: "1px solid #d1d5db",
+                  borderRadius: "12px",
+                  padding: "10px",
+                  width: "220px",
+                  maxHeight: "275px",
+                  overflowY: "auto",
+                  boxShadow: "0 6px 18px rgba(0,0,0,0.25)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                <small style={{ fontWeight: 700, color: "#374151" }}>Camada do mapa</small>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button
+                    type="button"
+                    className={`btn sm sel ${tipoMapa === "satelite" ? "on" : ""}`}
+                    style={{ flex: 1, padding: "5px 6px", fontSize: 11 }}
+                    onClick={() => setTipoMapa("satelite")}
+                  >
+                    Satélite
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn sm sel ${tipoMapa === "hibrido" ? "on" : ""}`}
+                    style={{ flex: 1, padding: "5px 6px", fontSize: 11 }}
+                    onClick={() => setTipoMapa("hibrido")}
+                  >
+                    Híbrido
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn sm sel ${tipoMapa === "rua" ? "on" : ""}`}
+                    style={{ flex: 1, padding: "5px 6px", fontSize: 11 }}
+                    onClick={() => setTipoMapa("rua")}
+                  >
+                    Rua
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className={`btn sm sel ${nitidezAlta ? "on" : ""}`}
+                  style={{ justifyContent: "flex-start", fontSize: 12 }}
+                  onClick={() => setNitidezAlta((v) => !v)}
+                >
+                  ✨ {nitidezAlta ? "Nitidez: Alta" : "Nitidez: Normal"}
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn sm sel ${gpsContinuoAtivo ? "on" : ""}`}
+                  style={{ justifyContent: "flex-start", fontSize: 12 }}
+                  onClick={() => {
+                    alternarGpsContinuo();
+                    setMenuMapaAberto(false);
+                  }}
+                >
+                  📡 {gpsContinuoAtivo ? "GPS Contínuo: ON" : "GPS Contínuo"}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn sm"
+                  style={{ justifyContent: "flex-start", fontSize: 12 }}
+                  onClick={() => {
+                    buscarPosicaoGps(true);
+                    setMenuMapaAberto(false);
+                  }}
+                >
+                  ➕ Capturar Ponto GPS
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn sm sel ${modoEdicaoPontos ? "on" : ""}`}
+                  style={{ justifyContent: "flex-start", fontSize: 12 }}
+                  onClick={() => setModoEdicaoPontos((m) => !m)}
+                >
+                  ✋ {modoEdicaoPontos ? "Arrastar pontos: ATIVO" : "Arrastar pontos: OFF"}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn sm sel"
+                  style={{ justifyContent: "flex-start", fontSize: 12 }}
+                  disabled={pontos.length === 0}
+                  onClick={() => {
+                    setPontos((prev) => prev.slice(0, -1));
+                    setTrechosCurvos({});
+                    setControlesCurva({});
+                    setMenuMapaAberto(false);
+                  }}
+                >
+                  ↩ Desfazer Ponto
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
 
         <div className="kpis" style={{ marginBottom: 10 }}>
           <div className="kpi">
@@ -1622,55 +1591,6 @@ export default function MapaGpsPasto({
           >
             🚰 Praças nos piquetes
           </button>
-        </div>
-
-        <div className="box" style={{ marginBottom: 10 }}>
-          <strong>💾 Formações de piquetes salvas</strong>
-          <div className="row" style={{ marginTop: 6, marginBottom: 6 }}>
-            <input
-              value={nomeNovaFormacao}
-              onChange={(e) => setNomeNovaFormacao(e.target.value)}
-              placeholder="Nome da formação (ex: Rotação Águas)"
-            />
-            <button type="button" className="btn sm green" onClick={salvarFormacaoAtual}>
-              💾 Salvar formação
-            </button>
-          </div>
-          {avisoFormacao && <p className="muted">{avisoFormacao}</p>}
-          {formacoesSalvas.length > 0 && (
-            <div style={{ marginTop: 6 }}>
-              {formacoesSalvas.map((item) => (
-                <div
-                  key={item.id}
-                  className="crow"
-                  style={{ alignItems: "center", justifyContent: "space-between", gap: 8 }}
-                >
-                  <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                    <strong>{item.nome}</strong>
-                    <small className="muted">
-                      {item.areaUtilHa} ha · {item.qtdPiquetes} pq · {item.atualizadoEm}
-                    </small>
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      className="btn sm sel"
-                      onClick={() => carregarFormacao(item)}
-                    >
-                      📂 Carregar
-                    </button>
-                    <button
-                      type="button"
-                      className="btn sm red"
-                      onClick={() => excluirFormacao(item.id)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
         {pracas.length > 0 && (
