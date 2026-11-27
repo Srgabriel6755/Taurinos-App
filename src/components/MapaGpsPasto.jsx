@@ -6,37 +6,42 @@ import { calcularTaxaLotacao } from "../utils/geometriaMapa";
 
 const CORES = ["#2f9e6b", "#3b82c4", "#d6a21e", "#8b5cc4", "#d64545", "#4f9d9d"];
 
-function suavizarContornoComCurvas(pts, ativarCurvas) {
-  if (!ativarCurvas || !Array.isArray(pts) || pts.length < 4) return pts;
-  const fechados = [...pts, pts[0]];
-  const saida = [];
+function construirContornoEditavel(pontos, trechosCurvos, controlesCurva) {
+  if (!Array.isArray(pontos) || pontos.length < 3) return [];
+  const n = pontos.length;
+  const resultado = [];
 
-  for (let i = 0; i < fechados.length - 1; i++) {
-    const p0 = fechados[(i - 1 + (fechados.length - 1)) % (fechados.length - 1)];
-    const p1 = fechados[i];
-    const p2 = fechados[(i + 1) % (fechados.length - 1)];
-    const p3 = fechados[(i + 2) % (fechados.length - 1)];
+  for (let i = 0; i < n; i++) {
+    const pAtual = pontos[i];
+    const pProx = pontos[(i + 1) % n];
+    const ehCurva = Boolean(trechosCurvos?.[i]);
 
-    const passos = 6;
-    for (let s = 0; s < passos; s++) {
-      const t = s / passos;
-      const t2 = t * t;
-      const t3 = t2 * t;
+    resultado.push({ lat: pAtual.lat, lng: pAtual.lng });
 
-      const catmull = (a, b, c, d) =>
-        0.5 *
-        (2 * b +
-          (-a + c) * t +
-          (2 * a - 5 * b + 4 * c - d) * t2 +
-          (-a + 3 * b - 3 * c + d) * t3);
-
-      saida.push({
-        lat: catmull(p0.lat, p1.lat, p2.lat, p3.lat),
-        lng: catmull(p0.lng, p1.lng, p2.lng, p3.lng),
-      });
+    if (ehCurva) {
+      const ctrl = controlesCurva?.[i] || {
+        lat: (pAtual.lat + pProx.lat) / 2,
+        lng: (pAtual.lng + pProx.lng) / 2,
+      };
+      // Curva quadrática de Bézier controlada pelo ponto arrastável `ctrl`
+      const passos = 10;
+      for (let s = 1; s < passos; s++) {
+        const t = s / passos;
+        const umMenosT = 1 - t;
+        const lat =
+          umMenosT * umMenosT * pAtual.lat +
+          2 * umMenosT * t * ctrl.lat +
+          t * t * pProx.lat;
+        const lng =
+          umMenosT * umMenosT * pAtual.lng +
+          2 * umMenosT * t * ctrl.lng +
+          t * t * pProx.lng;
+        resultado.push({ lat, lng });
+      }
     }
   }
-  return saida;
+
+  return resultado;
 }
 
 function paraFeaturePoligono(pts) {
@@ -48,19 +53,7 @@ function paraFeaturePoligono(pts) {
     coords.push([...primeiro]);
   }
   try {
-    const poly = turf.polygon([coords]);
-    const kinks = turf.kinks(poly);
-    if (kinks.features.length > 0) {
-      const cx = pts.reduce((s, p) => s + p.lng, 0) / pts.length;
-      const cy = pts.reduce((s, p) => s + p.lat, 0) / pts.length;
-      const ordenados = [...pts].sort(
-        (a, b) => Math.atan2(a.lat - cy, a.lng - cx) - Math.atan2(b.lat - cy, b.lng - cx)
-      );
-      const ordCoords = ordenados.map((p) => [Number(p.lng), Number(p.lat)]);
-      ordCoords.push([...ordCoords[0]]);
-      return turf.polygon([ordCoords]);
-    }
-    return poly;
+    return turf.polygon([coords]);
   } catch {
     return null;
   }
@@ -90,8 +83,8 @@ function centroideFeature(feat) {
 function criarPoligonoPraca(praca, tamanhoMetros) {
   const lado = Math.max(2, Number(tamanhoMetros) || 10);
   const pt = turf.point([Number(praca.lng), Number(praca.lat)]);
-  const raioKm = (lado / 2) / 1000;
-  const circ = turf.buffer(pt, raioKm, { units: "kilometers", steps: 16 });
+  const raioKm = lado / 2 / 1000;
+  const circ = turf.buffer(pt, raioKm, { units: "kilometers", steps: 12 });
   return turf.bboxPolygon(turf.bbox(circ));
 }
 
@@ -107,9 +100,11 @@ function fatiarPorProporcao(polyFeat, fracao, usaLat) {
 
   for (let iter = 0; iter < 30; iter++) {
     const mid = (lo + hi) / 2;
-    const boxA = usaLat ? [minX, usaLat ? minY : minX, maxX, mid] : [minX, minY, mid, maxY];
+    const boxA = usaLat ? [minX, minY, maxX, mid] : [minX, minY, mid, maxY];
     try {
-      const inter = turf.intersect(turf.featureCollection([polyFeat, turf.bboxPolygon(boxA)]));
+      const inter = turf.intersect(
+        turf.featureCollection([polyFeat, turf.bboxPolygon(boxA)])
+      );
       const a = inter ? turf.area(inter) : 0;
       if (a >= metaM2) {
         hi = mid;
@@ -125,7 +120,9 @@ function fatiarPorProporcao(polyFeat, fracao, usaLat) {
   let parteB = null;
   try {
     const boxB = usaLat ? [minX, hi, maxX, maxY] : [hi, minY, maxX, maxY];
-    parteB = turf.intersect(turf.featureCollection([polyFeat, turf.bboxPolygon(boxB)]));
+    parteB = turf.intersect(
+      turf.featureCollection([polyFeat, turf.bboxPolygon(boxB)])
+    );
   } catch {
     parteB = null;
   }
@@ -133,23 +130,88 @@ function fatiarPorProporcao(polyFeat, fracao, usaLat) {
   return { parteA: melhorCorte, parteB };
 }
 
-function dividirBlocosAreaIgual(polyFeat, n, profundidade = 0) {
+function dividirQuadradosEquilibrados(polyFeat, n) {
   if (!polyFeat || !(turf.area(polyFeat) > 1)) return [];
   if (n <= 1) return [polyFeat];
 
-  // Ex.: para 5 piquetes, separa 2/5 de um lado e 3/5 do outro e subdivide cada lado
-  const esqQtd = Math.floor(n / 2);
-  const dirQtd = n - esqQtd;
-  const fracaoEsq = esqQtd / n;
-
   const [minX, minY, maxX, maxY] = turf.bbox(polyFeat);
-  const usaLat = profundidade % 2 === 0 ? maxY - minY >= maxX - minX : maxX - minX > maxY - minY;
+  const larguraM = Math.max(
+    1,
+    turf.distance(turf.point([minX, minY]), turf.point([maxX, minY]), {
+      units: "meters",
+    })
+  );
+  const alturaM = Math.max(
+    1,
+    turf.distance(turf.point([minX, minY]), turf.point([minX, maxY]), {
+      units: "meters",
+    })
+  );
 
-  const { parteA, parteB } = fatiarPorProporcao(polyFeat, fracaoEsq, usaLat);
-  const ladoA = parteA ? dividirBlocosAreaIgual(parteA, esqQtd, profundidade + 1) : [];
-  const ladoB = parteB ? dividirBlocosAreaIgual(parteB, dirQtd, profundidade + 1) : [];
+  // Escolhe (cols, rows) que deixa cada célula mais próxima de um quadrado
+  let melhorCols = 1;
+  let melhorRows = n;
+  let melhorRazao = Infinity;
 
-  return [...ladoA, ...ladoB];
+  for (let c = 1; c <= n; c++) {
+    const r = Math.ceil(n / c);
+    const wCel = larguraM / c;
+    const hCel = alturaM / r;
+    const razao = Math.max(wCel / hCel, hCel / wCel);
+    if (razao < melhorRazao) {
+      melhorRazao = razao;
+      melhorCols = c;
+      melhorRows = r;
+    }
+  }
+
+  // Fatia primeiro em faixas horizontais (rows) e depois em colunas (cols) por área
+  const faixas = [];
+  let restanteY = polyFeat;
+  for (let r = 0; r < melhorRows; r++) {
+    if (!restanteY || !(turf.area(restanteY) > 0.5)) break;
+    if (r === melhorRows - 1) {
+      faixas.push(restanteY);
+      break;
+    }
+    const { parteA, parteB } = fatiarPorProporcao(
+      restanteY,
+      1 / (melhorRows - r),
+      true
+    );
+    if (parteA && turf.area(parteA) > 0.5) faixas.push(parteA);
+    restanteY = parteB;
+  }
+
+  const celulas = [];
+  const colsNestaLinha = Math.max(1, Math.ceil(n / Math.max(1, faixas.length)));
+
+  faixas.forEach((faixa, idxFaixa) => {
+    const restantesPiquetes = n - celulas.length;
+    if (restantesPiquetes <= 0) return;
+    const qtdCol =
+      idxFaixa === faixas.length - 1
+        ? restantesPiquetes
+        : Math.min(restantesPiquetes, colsNestaLinha);
+
+    let restanteX = faixa;
+    for (let c = 0; c < qtdCol; c++) {
+      if (!restanteX || !(turf.area(restanteX) > 0.5)) break;
+      if (c === qtdCol - 1) {
+        celulas.push(restanteX);
+        break;
+      }
+      const { parteA, parteB } = fatiarPorProporcao(
+        restanteX,
+        1 / (qtdCol - c),
+        false
+      );
+      if (parteA && turf.area(parteA) > 0.5) celulas.push(parteA);
+      restanteX = parteB;
+    }
+  });
+
+  return celulas;
 }
 
 function dividirPoligonoTurf(
@@ -164,7 +226,9 @@ function dividirPoligonoTurf(
   if (!(areaUtilM2 > 0)) return [];
 
   const baseFeat =
-    objetivoDimensionamento === "lotacao" && areaAlvoTotalM2 > 0 && areaAlvoTotalM2 < areaUtilM2
+    objetivoDimensionamento === "lotacao" &&
+    areaAlvoTotalM2 > 0 &&
+    areaAlvoTotalM2 < areaUtilM2
       ? (() => {
           const fator = Math.sqrt(areaAlvoTotalM2 / areaUtilM2);
           return turf.transformScale(areaUtilFeat, fator, { origin: "centroid" });
@@ -191,8 +255,7 @@ function dividirPoligonoTurf(
         });
         break;
       }
-      const fracaoNaSobra = 1 / (n - i);
-      const { parteA, parteB } = fatiarPorProporcao(restante, fracaoNaSobra, usaLat);
+      const { parteA, parteB } = fatiarPorProporcao(restante, 1 / (n - i), usaLat);
       if (parteA && turf.area(parteA) > 0.5) {
         pedacos.push({
           nome: `Piquete ${i + 1}`,
@@ -205,8 +268,8 @@ function dividirPoligonoTurf(
     return pedacos;
   }
 
-  // Modo "quadrados" -> Blocos de área igual (cobre toda a área útil proporcionalmente)
-  const blocos = dividirBlocosAreaIgual(baseFeat, n, 0);
+  // Modo "quadrados" -> Quadrados / blocos rotacionados equilibrados
+  const blocos = dividirQuadradosEquilibrados(baseFeat, n);
   return blocos.map((feat, idx) => ({
     nome: `Piquete ${idx + 1}`,
     feature: feat,
@@ -292,20 +355,23 @@ export default function MapaGpsPasto({
   const camadaPiquetesRef = useRef(null);
   const camadaPracasRef = useRef(null);
   const camadaMarcadoresRef = useRef(null);
+  const camadaCurvasRef = useRef(null);
   const camadaGpsRef = useRef(null);
 
   const [camadaSatelite, setCamadaSatelite] = useState(true);
-  const [linhasCurvas, setLinhasCurvas] = useState(() => Boolean(mapa?.linhasCurvas));
   const [pontos, setPontos] = useState(() =>
     Array.isArray(mapa?.gpsPontos) ? mapa.gpsPontos : []
   );
+  const [trechosCurvos, setTrechosCurvos] = useState(() => mapa?.trechosCurvos || {});
+  const [controlesCurva, setControlesCurva] = useState(() => mapa?.controlesCurva || {});
+
   const [posicaoAtual, setPosicaoAtual] = useState(null);
   const [erroGps, setErroGps] = useState("");
   const [modoEdicaoPontos, setModoEdicaoPontos] = useState(true);
   const [pontoSelecionado, setPontoSelecionado] = useState(0);
 
   const [objetivoDimensionamento, setObjetivoDimensionamento] = useState(
-    () => mapa?.objetivoDimensionamento || "area_total" // area_total | lotacao
+    () => mapa?.objetivoDimensionamento || "area_total"
   );
   const [lotacaoAlvoUaHa, setLotacaoAlvoUaHa] = useState(
     () => Number(mapa?.lotacaoAlvoUaHa) || 2
@@ -362,6 +428,7 @@ export default function MapaGpsPasto({
     camadaPiquetesRef.current = L.layerGroup().addTo(map);
     camadaPracasRef.current = L.layerGroup().addTo(map);
     camadaMarcadoresRef.current = L.layerGroup().addTo(map);
+    camadaCurvasRef.current = L.layerGroup().addTo(map);
     camadaGpsRef.current = L.layerGroup().addTo(map);
 
     map.on("click", (e) => {
@@ -394,7 +461,8 @@ export default function MapaGpsPasto({
   }, [camadaSatelite]);
 
   const divisorUa = especie === "ovinos" ? 50 : 450;
-  const uaDoLote = ((Number(numAnimais) || 0) * (Number(pesoMedioKg) || 0)) / divisorUa;
+  const uaDoLote =
+    ((Number(numAnimais) || 0) * (Number(pesoMedioKg) || 0)) / divisorUa;
   const areaAlvoPorPiqueteHa =
     objetivoDimensionamento === "lotacao" && Number(lotacaoAlvoUaHa) > 0
       ? uaDoLote / Number(lotacaoAlvoUaHa)
@@ -405,8 +473,12 @@ export default function MapaGpsPasto({
       : 0;
 
   const geometriaTurf = useMemo(() => {
-    const ptsEfetivos = suavizarContornoComCurvas(pontos, linhasCurvas);
-    const terrenoFeat = paraFeaturePoligono(ptsEfetivos);
+    const ptsContorno = construirContornoEditavel(
+      pontos,
+      trechosCurvos,
+      controlesCurva
+    );
+    const terrenoFeat = paraFeaturePoligono(ptsContorno);
     if (!terrenoFeat) {
       return {
         terrenoFeat: null,
@@ -470,7 +542,8 @@ export default function MapaGpsPasto({
     };
   }, [
     pontos,
-    linhasCurvas,
+    trechosCurvos,
+    controlesCurva,
     pracas,
     pracaCentralM,
     modoDivisao,
@@ -498,11 +571,20 @@ export default function MapaGpsPasto({
     areaUtilHa || areaTotalHa
   );
 
+  // Vértices principais arrastáveis + marcadores de controle das curvas (rio/córrego)
   useEffect(() => {
     const map = instaciaMapaRef.current;
-    if (!map || !camadaPoligonoRef.current || !camadaMarcadoresRef.current) return;
+    if (
+      !map ||
+      !camadaPoligonoRef.current ||
+      !camadaMarcadoresRef.current ||
+      !camadaCurvasRef.current
+    )
+      return;
 
     camadaMarcadoresRef.current.clearLayers();
+    camadaCurvasRef.current.clearLayers();
+
     pontos.forEach((p, idx) => {
       const ativo = idx === pontoSelecionado;
       const icone = L.divIcon({
@@ -540,6 +622,48 @@ export default function MapaGpsPasto({
           prev.map((item, i) => (i === idx ? { lat: ll.lat, lng: ll.lng } : item))
         );
       });
+
+      if (trechosCurvos?.[idx] && pontos.length >= 3) {
+        const pProx = pontos[(idx + 1) % pontos.length];
+        const ctrl = controlesCurva?.[idx] || {
+          lat: (p.lat + pProx.lat) / 2,
+          lng: (p.lng + pProx.lng) / 2,
+        };
+
+        const iconeCurva = L.divIcon({
+          className: "",
+          html: `<div style="
+            width:18px;
+            height:18px;
+            border-radius:4px;
+            background:#0284c7;
+            color:#fff;
+            border:2px solid #fff;
+            font-size:9px;
+            font-weight:700;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            box-shadow:0 1px 4px rgba(0,0,0,0.4);
+            transform:translate(-3px,-3px);
+          ">〜</div>`,
+        });
+
+        const ctrlMarker = L.marker([ctrl.lat, ctrl.lng], {
+          icon: iconeCurva,
+          draggable: true,
+        })
+          .bindTooltip(`Arraste curva do rio/córrego (P${idx + 1}→P${((idx + 1) % pontos.length) + 1})`)
+          .addTo(camadaCurvasRef.current);
+
+        ctrlMarker.on("drag", (ev) => {
+          const ll = ev.target.getLatLng();
+          setControlesCurva((prev) => ({
+            ...prev,
+            [idx]: { lat: ll.lat, lng: ll.lng },
+          }));
+        });
+      }
     });
 
     const anel = geometriaTurf.terrenoFeat
@@ -547,7 +671,14 @@ export default function MapaGpsPasto({
       : pontos.map((p) => [p.lat, p.lng]);
 
     camadaPoligonoRef.current.setLatLngs(anel);
-  }, [pontos, modoEdicaoPontos, pontoSelecionado, geometriaTurf.terrenoFeat]);
+  }, [
+    pontos,
+    trechosCurvos,
+    controlesCurva,
+    modoEdicaoPontos,
+    pontoSelecionado,
+    geometriaTurf.terrenoFeat,
+  ]);
 
   useEffect(() => {
     const map = instaciaMapaRef.current;
@@ -646,7 +777,13 @@ export default function MapaGpsPasto({
         }),
       }).addTo(camadaPracasRef.current);
     });
-  }, [geometriaTurf.piquetes, geometriaTurf.pracasFeats, piqueteAtivoIdx, nomesCustom, pracaCentralM]);
+  }, [
+    geometriaTurf.piquetes,
+    geometriaTurf.pracasFeats,
+    piqueteAtivoIdx,
+    nomesCustom,
+    pracaCentralM,
+  ]);
 
   useEffect(() => {
     if (setPasto) {
@@ -721,7 +858,8 @@ export default function MapaGpsPasto({
       ...(prev || {}),
       gpsPontos: pontos,
       gpsPracas: pracas,
-      linhasCurvas,
+      trechosCurvos,
+      controlesCurva,
       objetivoDimensionamento,
       lotacaoAlvoUaHa: Number(lotacaoAlvoUaHa) || 2,
       numPiquetes: Number(numPiquetes) || 4,
@@ -744,7 +882,8 @@ export default function MapaGpsPasto({
     geometriaTurf.piquetes,
     pontos,
     pracas,
-    linhasCurvas,
+    trechosCurvos,
+    controlesCurva,
     objetivoDimensionamento,
     lotacaoAlvoUaHa,
     numPiquetes,
@@ -756,6 +895,24 @@ export default function MapaGpsPasto({
     setPasto,
     setMapa,
   ]);
+
+  function alternarCurvaTrecho(idx) {
+    setTrechosCurvos((prev) => {
+      const ativando = !prev[idx];
+      if (ativando && pontos.length >= 2) {
+        const pAtual = pontos[idx];
+        const pProx = pontos[(idx + 1) % pontos.length];
+        setControlesCurva((cPrev) => ({
+          ...cPrev,
+          [idx]: cPrev[idx] || {
+            lat: (pAtual.lat + pProx.lat) / 2,
+            lng: (pAtual.lng + pProx.lng) / 2,
+          },
+        }));
+      }
+      return { ...prev, [idx]: ativando };
+    });
+  }
 
   function buscarPosicaoGps(adicionarComoPonto = false) {
     setErroGps("");
@@ -814,6 +971,7 @@ export default function MapaGpsPasto({
       lng,
     }));
     setPontos(coords);
+    setControlesCurva({});
     setAreaAlvoInput("");
   }
 
@@ -830,6 +988,20 @@ export default function MapaGpsPasto({
         cochoM: Number(pracaCentralM) || 10,
       },
     ]);
+  }
+
+  function gerarPracasNosPiquetes() {
+    if (!geometriaTurf.piquetes.length) return;
+    const novas = geometriaTurf.piquetes.map((pq, idx) => {
+      const c = centroideFeature(pq.feature);
+      return {
+        nome: `Praça ${idx + 1} (Água/Cocho)`,
+        lat: c.lat,
+        lng: c.lng,
+        cochoM: Number(pracaCentralM) || 10,
+      };
+    });
+    setPracas(novas);
   }
 
   function usarRebanhoNoPiquete(idx) {
@@ -963,13 +1135,6 @@ export default function MapaGpsPasto({
           </button>
           <button
             type="button"
-            className={`btn sm sel ${linhasCurvas ? "on" : ""}`}
-            onClick={() => setLinhasCurvas((c) => !c)}
-          >
-            🌊 {linhasCurvas ? "Linhas: Curva (rio/córrego)" : "Linhas: Reta"}
-          </button>
-          <button
-            type="button"
             className="btn sm sel"
             onClick={() => setPontos((prev) => prev.slice(0, -1))}
             disabled={pontos.length === 0}
@@ -982,6 +1147,8 @@ export default function MapaGpsPasto({
             onClick={() => {
               setPontos([]);
               setPracas([]);
+              setTrechosCurvos({});
+              setControlesCurva({});
             }}
             disabled={pontos.length === 0}
           >
@@ -1032,7 +1199,7 @@ export default function MapaGpsPasto({
               min="0.01"
               value={areaAlvoInput}
               onChange={(e) => setAreaAlvoInput(e.target.value)}
-              placeholder={areaTotalHa > 0 ? areaTotalHa.toFixed(2) : "Ex: 21.82"}
+              placeholder={areaTotalHa > 0 ? areaTotalHa.toFixed(2) : "Ex: 22.84"}
             />
           </div>
           <button
@@ -1045,6 +1212,14 @@ export default function MapaGpsPasto({
           </button>
           <button type="button" className="btn sm blue" onClick={adicionarPracaNoCentro}>
             💧 + Praça (água/cocho)
+          </button>
+          <button
+            type="button"
+            className="btn sm blue"
+            onClick={gerarPracasNosPiquetes}
+            disabled={!geometriaTurf.piquetes.length}
+          >
+            🚰 Praças nos piquetes
           </button>
         </div>
 
@@ -1106,7 +1281,9 @@ export default function MapaGpsPasto({
             </div>
 
             {pontos.map((p, idx) => {
-              const prox = pontos[(idx + 1) % pontos.length];
+              const proxIdx = (idx + 1) % pontos.length;
+              const prox = pontos[proxIdx];
+              const ehCurva = Boolean(trechosCurvos?.[idx]);
               const ladoM =
                 pontos.length > 1
                   ? turf.distance(
@@ -1129,6 +1306,16 @@ export default function MapaGpsPasto({
                   </span>
                   <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <small className="muted">{ladoM.toFixed(0)} m</small>
+                    {pontos.length >= 3 && (
+                      <button
+                        type="button"
+                        className={`btn sm sel ${ehCurva ? "on" : ""}`}
+                        onClick={() => alternarCurvaTrecho(idx)}
+                        title="Alternar trecho entre Reta e Curva (rio/córrego)"
+                      >
+                        {ehCurva ? `〜 Curva P${idx + 1}→P${proxIdx + 1}` : `— Reta`}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn sm red"
@@ -1140,12 +1327,17 @@ export default function MapaGpsPasto({
                 </div>
               );
             })}
+            {Object.values(trechosCurvos || {}).some(Boolean) && (
+              <p className="muted" style={{ marginTop: 6 }}>
+                Arraste o marcador azul <strong>〜</strong> no mapa para moldar a curva do rio ou córrego.
+              </p>
+            )}
           </div>
         )}
       </div>
 
       <div className="card">
-        <h3>2. Dividir em piquetes (Blocos de área igual · Turf)</h3>
+        <h3>2. Dividir em piquetes (Rotação · Turf)</h3>
 
         <div className="row" style={{ marginBottom: 8 }}>
           <button
@@ -1170,7 +1362,7 @@ export default function MapaGpsPasto({
             className={`btn sm sel ${modoDivisao === "quadrados" ? "on" : ""}`}
             onClick={() => setModoDivisao("quadrados")}
           >
-            ▦ Blocos de área igual
+            ▦ Quadrados (rotação)
           </button>
           <button
             type="button"
@@ -1241,7 +1433,7 @@ export default function MapaGpsPasto({
           </div>
         ) : (
           <p className="muted">
-            Prioridade: <strong>Dividir toda a área útil</strong> em {Math.max(1, Number(numPiquetes) || 1)} piquetes de área igual (~<strong>{metaPiqueteHa.toFixed(2)} ha</strong> cada) · Voisin sugere{" "}
+            Prioridade: <strong>Dividir toda a área útil</strong> em {Math.max(1, Number(numPiquetes) || 1)} piquetes equilibrados para rotação (~<strong>{metaPiqueteHa.toFixed(2)} ha</strong> cada) · Voisin sugere{" "}
             <strong>{piquetesSugeridosVoisin}</strong> piquetes para descanso de{" "}
             {descansoRecomendado} dias.
           </p>
@@ -1463,7 +1655,7 @@ export default function MapaGpsPasto({
           </div>
         ) : (
           <div className="alert">
-            Adicione praças com <strong>+ Praça (água/cocho)</strong> para descontar a área no terreno e registrar água/cocho.
+            Adicione praças com <strong>+ Praça (água/cocho)</strong> ou <strong>Praças nos piquetes</strong> para descontar a área e planejar água/cocho.
           </div>
         )}
       </div>
