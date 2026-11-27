@@ -1,77 +1,244 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import {
-  calcularAreaEPerimetro,
-  calcularDivisaoPiquetes,
-  calcularTaxaLotacao,
-} from "../utils/geometriaMapa";
+import * as turf from "@turf/turf";
+import { calcularTaxaLotacao } from "../utils/geometriaMapa";
 
 const CORES = ["#2f9e6b", "#3b82c4", "#d6a21e", "#8b5cc4", "#d64545", "#4f9d9d"];
 
-function distanciaMetros(a, b) {
-  const R = 6371000;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const lat1 = (a.lat * Math.PI) / 180;
-  const lat2 = (b.lat * Math.PI) / 180;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+function paraFeaturePoligono(pts) {
+  if (!Array.isArray(pts) || pts.length < 3) return null;
+  const coords = pts.map((p) => [Number(p.lng), Number(p.lat)]);
+  const primeiro = coords[0];
+  const ultimo = coords[coords.length - 1];
+  if (primeiro[0] !== ultimo[0] || primeiro[1] !== ultimo[1]) {
+    coords.push([...primeiro]);
+  }
+  try {
+    const poly = turf.polygon([coords]);
+    const kinks = turf.kinks(poly);
+    if (kinks.features.length > 0) {
+      // Se houver autointerseção, ordena pelo ângulo ao redor do centroide
+      const cx = pts.reduce((s, p) => s + p.lng, 0) / pts.length;
+      const cy = pts.reduce((s, p) => s + p.lat, 0) / pts.length;
+      const ordenados = [...pts].sort(
+        (a, b) => Math.atan2(a.lat - cy, a.lng - cx) - Math.atan2(b.lat - cy, b.lng - cx)
+      );
+      const ordCoords = ordenados.map((p) => [Number(p.lng), Number(p.lat)]);
+      ordCoords.push([...ordCoords[0]]);
+      return turf.polygon([ordCoords]);
+    }
+    return poly;
+  } catch {
+    return null;
+  }
 }
 
-function centroideLatLng(pts) {
-  if (!pts.length) return { lat: -20.4697, lng: -54.6201 };
-  const s = pts.reduce(
-    (acc, p) => ({ lat: acc.lat + p.lat, lng: acc.lng + p.lng }),
-    { lat: 0, lng: 0 }
-  );
-  return { lat: s.lat / pts.length, lng: s.lng / pts.length };
+function poligonoParaLatLngs(feat) {
+  if (!feat || !feat.geometry) return [];
+  const g = feat.geometry;
+  if (g.type === "Polygon") {
+    return [g.coordinates[0].map(([lng, lat]) => [lat, lng])];
+  }
+  if (g.type === "MultiPolygon") {
+    return g.coordinates.map((ring) => ring[0].map(([lng, lat]) => [lat, lng]));
+  }
+  return [];
 }
 
-function escalarPoligonoParaArea(pts, haAtual, haDesejado) {
-  if (pts.length < 3 || !(haAtual > 0) || !(haDesejado > 0)) return pts;
-  const fator = Math.sqrt(haDesejado / haAtual);
-  const c = centroideLatLng(pts);
-  return pts.map((p) => ({
-    lat: c.lat + (p.lat - c.lat) * fator,
-    lng: c.lng + (p.lng - c.lng) * fator,
-  }));
+function centroideFeature(feat) {
+  try {
+    const c = turf.centroid(feat);
+    return { lat: c.geometry.coordinates[1], lng: c.geometry.coordinates[0] };
+  } catch {
+    return { lat: -20.4697, lng: -54.6201 };
+  }
 }
 
-function cortarQuadrilateroEmGrades(pts, cols, rows) {
-  if (pts.length < 3 || cols < 1 || rows < 1) return [];
-  const p0 = pts[0];
-  const p1 = pts[1];
-  const p2 = pts[2];
-  const p3 = pts[3] || {
-    lat: p0.lat + (p2.lat - p1.lat),
-    lng: p0.lng + (p2.lng - p1.lng),
-  };
+function criarPoligonoPraca(praca, tamanhoMetros) {
+  const lado = Math.max(2, Number(tamanhoMetros) || 10);
+  const pt = turf.point([Number(praca.lng), Number(praca.lat)]);
+  const raioKm = (lado / 2) / 1000;
+  const circ = turf.buffer(pt, raioKm, { units: "kilometers", steps: 16 });
+  return turf.bboxPolygon(turf.bbox(circ));
+}
 
-  const bilerp = (u, v) => {
-    const topLat = p0.lat + (p1.lat - p0.lat) * u;
-    const topLng = p0.lng + (p1.lng - p0.lng) * u;
-    const botLat = p3.lat + (p2.lat - p3.lat) * u;
-    const botLng = p3.lng + (p2.lng - p3.lng) * u;
-    return {
-      lat: topLat + (botLat - topLat) * v,
-      lng: topLng + (botLng - topLng) * v,
-    };
-  };
+function dividirPoligonoTurf(areaUtilFeat, modo, qtdPiquetes, haPorBloco) {
+  const n = Math.max(1, Math.min(40, Number(qtdPiquetes) || 1));
+  const areaUtilM2 = turf.area(areaUtilFeat);
+  if (!(areaUtilM2 > 0)) return [];
 
-  const celulas = [];
+  if (modo === "continuo" || n === 1) {
+    return [{ nome: "Piquete 1", feature: areaUtilFeat, areaM2: areaUtilM2 }];
+  }
+
+  const bbox = turf.bbox(areaUtilFeat); // [minX, minY, maxX, maxY]
+  const [minX, minY, maxX, maxY] = bbox;
+  const metaM2 = areaUtilM2 / n;
+  const pedacos = [];
+
+  if (modo === "faixas") {
+    // Divide ao longo do maior eixo da bbox (N-S ou L-O)
+    const usaLat = maxY - minY >= maxX - minX;
+    let restante = areaUtilFeat;
+    let inicio = usaLat ? minY : minX;
+    const fim = usaLat ? maxY : maxX;
+
+    for (let i = 0; i < n; i++) {
+      if (i === n - 1) {
+        if (restante && turf.area(restante) > 0.5) {
+          pedacos.push({
+            nome: `Piquete ${i + 1}`,
+            feature: restante,
+            areaM2: turf.area(restante),
+          });
+        }
+        break;
+      }
+
+      let lo = inicio;
+      let hi = fim;
+      let melhorCorte = null;
+
+      for (let iter = 0; iter < 28; iter++) {
+        const mid = (lo + hi) / 2;
+        const fatiaBbox = usaLat
+          ? [minX, inicio, maxX, mid]
+          : [inicio, minY, mid, maxY];
+        try {
+          const fatiaPoly = turf.bboxPolygon(fatiaBbox);
+          const inter = turf.intersect(
+            turf.featureCollection([restante, fatiaPoly])
+          );
+          const a = inter ? turf.area(inter) : 0;
+          if (a >= metaM2) {
+            hi = mid;
+            melhorCorte = inter;
+          } else {
+            lo = mid;
+          }
+        } catch {
+          lo = mid;
+        }
+      }
+
+      if (melhorCorte && turf.area(melhorCorte) > 0.5) {
+        pedacos.push({
+          nome: `Piquete ${i + 1}`,
+          feature: melhorCorte,
+          areaM2: turf.area(melhorCorte),
+        });
+        const cortePos = usaLat ? hi : hi;
+        const sobraBbox = usaLat
+          ? [minX, cortePos, maxX, fim]
+          : [cortePos, minY, fim, maxY];
+        try {
+          restante = turf.intersect(
+            turf.featureCollection([restante, turf.bboxPolygon(sobraBbox)])
+          );
+        } catch {
+          restante = null;
+        }
+        inicio = cortePos;
+      }
+    }
+    return pedacos;
+  }
+
+  // Modo "quadrados" (blocos/células recortados pelo polígono útil)
+  const blocoM2 = Math.max(500, (Number(haPorBloco) || 1) * 10000);
+  const totalGrades = modo === "quadrados" ? Math.max(n, Math.ceil(areaUtilM2 / blocoM2)) : n;
+  const cols = Math.max(1, Math.round(Math.sqrt(totalGrades)));
+  const rows = Math.max(1, Math.ceil(totalGrades / cols));
+  const dx = (maxX - minX) / cols;
+  const dy = (maxY - minY) / rows;
+
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const u0 = c / cols;
-      const u1 = (c + 1) / cols;
-      const v0 = r / rows;
-      const v1 = (r + 1) / rows;
-      celulas.push([bilerp(u0, v0), bilerp(u1, v0), bilerp(u1, v1), bilerp(u0, v1)]);
+      if (pedacos.length >= n) break;
+      const cellBbox = [
+        minX + c * dx,
+        minY + r * dy,
+        minX + (c + 1) * dx,
+        minY + (r + 1) * dy,
+      ];
+      try {
+        const inter = turf.intersect(
+          turf.featureCollection([areaUtilFeat, turf.bboxPolygon(cellBbox)])
+        );
+        if (inter && turf.area(inter) > 1) {
+          pedacos.push({
+            nome: `Piquete ${pedacos.length + 1}`,
+            feature: inter,
+            areaM2: turf.area(inter),
+          });
+        }
+      } catch {
+        // ignora célula inválida
+      }
     }
   }
-  return celulas;
+
+  return pedacos;
+}
+
+function auditarPiquetesTurf(terrenoFeat, areaUtilFeat, piquetesLista) {
+  const zero = {
+    naoCobertaM2: 0,
+    foraDivisaM2: 0,
+    sobreposicaoM2: 0,
+  };
+  if (!terrenoFeat || !areaUtilFeat || !piquetesLista.length) return zero;
+
+  let uniao = null;
+  let sobreposicaoM2 = 0;
+
+  for (let i = 0; i < piquetesLista.length; i++) {
+    const fA = piquetesLista[i].feature;
+    if (!fA) continue;
+    for (let j = i + 1; j < piquetesLista.length; j++) {
+      const fB = piquetesLista[j].feature;
+      if (!fB) continue;
+      try {
+        const ov = turf.intersect(turf.featureCollection([fA, fB]));
+        if (ov) sobreposicaoM2 += turf.area(ov);
+      } catch {
+        // sem interseção
+      }
+    }
+    try {
+      uniao = uniao ? turf.union(turf.featureCollection([uniao, fA])) : fA;
+    } catch {
+      // ignora falha pontual de união
+    }
+  }
+
+  if (!uniao) {
+    return {
+      naoCobertaM2: turf.area(areaUtilFeat),
+      foraDivisaM2: 0,
+      sobreposicaoM2,
+    };
+  }
+
+  let naoCobertaM2 = 0;
+  let foraDivisaM2 = 0;
+
+  try {
+    const sobra = turf.difference(turf.featureCollection([areaUtilFeat, uniao]));
+    naoCobertaM2 = sobra ? turf.area(sobra) : 0;
+  } catch {
+    naoCobertaM2 = Math.max(0, turf.area(areaUtilFeat) - turf.area(uniao));
+  }
+
+  try {
+    const fora = turf.difference(turf.featureCollection([uniao, terrenoFeat]));
+    foraDivisaM2 = fora ? turf.area(fora) : 0;
+  } catch {
+    foraDivisaM2 = 0;
+  }
+
+  return { naoCobertaM2, foraDivisaM2, sobreposicaoM2 };
 }
 
 function formatarDataBr(dateObj) {
@@ -103,11 +270,12 @@ export default function MapaGpsPasto({
   const [pontoSelecionado, setPontoSelecionado] = useState(0);
 
   const [numPiquetes, setNumPiquetes] = useState(4);
-  const [modoDivisao, setModoDivisao] = useState("quadrados"); // faixas | quadrados | continuo
+  const [modoDivisao, setModoDivisao] = useState("faixas"); // faixas | quadrados | continuo
   const [haPorBloco, setHaPorBloco] = useState(1);
   const [pracaCentralM, setPracaCentralM] = useState(10);
 
-  const [piquetesDados, setPiquetesDados] = useState([]);
+  const [nomesCustom, setNomesCustom] = useState({});
+  const [lotesCustom, setLotesCustom] = useState({});
   const [piqueteAtivoIdx, setPiqueteAtivoIdx] = useState(0);
   const [pracas, setPracas] = useState([]);
   const [diasPorPiquete, setDiasPorPiquete] = useState(2);
@@ -117,7 +285,7 @@ export default function MapaGpsPasto({
   const [pesoMedioKg, setPesoMedioKg] = useState(Number(pasto?.pesoMedio) || 450);
   const [capimKgMsHa, setCapimKgMsHa] = useState(Number(pasto?.prod) || 2000);
 
-  // Inicializa mapa Leaflet
+  // Inicializa Leaflet
   useEffect(() => {
     if (!mapaRef.current || instaciaMapaRef.current) return;
 
@@ -141,7 +309,7 @@ export default function MapaGpsPasto({
       color: "#114b2d",
       weight: 2.5,
       fillColor: "#22c55e",
-      fillOpacity: 0.14,
+      fillOpacity: 0.12,
     }).addTo(map);
 
     camadaPiquetesRef.current = L.layerGroup().addTo(map);
@@ -179,15 +347,87 @@ export default function MapaGpsPasto({
     }
   }, [camadaSatelite]);
 
-  // Atualiza marcadores arrastáveis e contorno principal
+  // Cálculos geométricos em m² com Turf.js
+  const geometriaTurf = useMemo(() => {
+    const terrenoFeat = paraFeaturePoligono(pontos);
+    if (!terrenoFeat) {
+      return {
+        terrenoFeat: null,
+        areaUtilFeat: null,
+        pracasFeats: [],
+        areaTotalM2: 0,
+        perimetroMetros: 0,
+        areaPracasM2: 0,
+        areaUtilM2: 0,
+        piquetes: [],
+        auditoria: { naoCobertaM2: 0, foraDivisaM2: 0, sobreposicaoM2: 0 },
+      };
+    }
+
+    const areaTotalM2 = turf.area(terrenoFeat);
+    const perimetroMetros = turf.length(turf.polygonToLine(terrenoFeat), {
+      units: "meters",
+    });
+
+    let areaUtilFeat = terrenoFeat;
+    let areaPracasM2 = 0;
+    const pracasFeats = [];
+
+    pracas.forEach((pr, idx) => {
+      const pFeat = criarPoligonoPraca(pr, pr.cochoM || pracaCentralM);
+      pracasFeats.push({ ...pr, idx, feature: pFeat });
+      try {
+        const interPraca = turf.intersect(
+          turf.featureCollection([terrenoFeat, pFeat])
+        );
+        if (interPraca) areaPracasM2 += turf.area(interPraca);
+        const diff = turf.difference(
+          turf.featureCollection([areaUtilFeat, pFeat])
+        );
+        if (diff) areaUtilFeat = diff;
+      } catch {
+        // ignora falha pontual
+      }
+    });
+
+    const areaUtilM2 = Math.max(0, turf.area(areaUtilFeat));
+    const piquetes = dividirPoligonoTurf(
+      areaUtilFeat,
+      modoDivisao,
+      numPiquetes,
+      haPorBloco
+    );
+    const auditoria = auditarPiquetesTurf(terrenoFeat, areaUtilFeat, piquetes);
+
+    return {
+      terrenoFeat,
+      areaUtilFeat,
+      pracasFeats,
+      areaTotalM2,
+      perimetroMetros,
+      areaPracasM2,
+      areaUtilM2,
+      piquetes,
+      auditoria,
+    };
+  }, [pontos, pracas, pracaCentralM, modoDivisao, numPiquetes, haPorBloco]);
+
+  const areaTotalHa = geometriaTurf.areaTotalM2 / 10000;
+  const areaUtilHa = geometriaTurf.areaUtilM2 / 10000;
+  const areaPracasHa = geometriaTurf.areaPracasM2 / 10000;
+  const metaPiqueteHa =
+    areaUtilHa / Math.max(1, Number(numPiquetes) || 1);
+
+  const { totalUA, taxaLotacaoUAHa } = calcularTaxaLotacao(
+    numAnimais,
+    pesoMedioKg,
+    areaUtilHa || areaTotalHa
+  );
+
+  // Atualiza marcadores arrastáveis e contorno principal no mapa
   useEffect(() => {
     const map = instaciaMapaRef.current;
-    if (
-      !map ||
-      !camadaPoligonoRef.current ||
-      !camadaMarcadoresRef.current
-    )
-      return;
+    if (!map || !camadaPoligonoRef.current || !camadaMarcadoresRef.current) return;
 
     camadaMarcadoresRef.current.clearLayers();
     pontos.forEach((p, idx) => {
@@ -229,18 +469,14 @@ export default function MapaGpsPasto({
       });
     });
 
-    camadaPoligonoRef.current.setLatLngs(pontos.map((p) => [p.lat, p.lng]));
-  }, [pontos, modoEdicaoPontos, pontoSelecionado]);
+    const anel = geometriaTurf.terrenoFeat
+      ? poligonoParaLatLngs(geometriaTurf.terrenoFeat)[0] || []
+      : pontos.map((p) => [p.lat, p.lng]);
 
-  const { perimetroMetros, areaHectares } = calcularAreaEPerimetro(pontos);
-  const { areaPorPiqueteHa } = calcularDivisaoPiquetes(areaHectares, numPiquetes);
-  const { totalUA, taxaLotacaoUAHa } = calcularTaxaLotacao(
-    numAnimais,
-    pesoMedioKg,
-    areaHectares
-  );
+    camadaPoligonoRef.current.setLatLngs(anel);
+  }, [pontos, modoEdicaoPontos, pontoSelecionado, geometriaTurf.terrenoFeat]);
 
-  // Gera divisão visual dos piquetes no mapa
+  // Desenha piquetes reais e praças (água/cocho) no mapa
   useEffect(() => {
     const map = instaciaMapaRef.current;
     if (!map || !camadaPiquetesRef.current || !camadaPracasRef.current) return;
@@ -248,60 +484,34 @@ export default function MapaGpsPasto({
     camadaPiquetesRef.current.clearLayers();
     camadaPracasRef.current.clearLayers();
 
-    if (pontos.length < 3 || !(areaHectares > 0)) {
-      setPiquetesDados([]);
-      return;
-    }
-
-    const qtd = Math.max(1, Number(numPiquetes) || 1);
-    let cols = 1;
-    let rows = 1;
-
-    if (modoDivisao === "faixas") {
-      cols = qtd;
-      rows = 1;
-    } else if (modoDivisao === "quadrados") {
-      cols = Math.max(1, Math.round(Math.sqrt(qtd)));
-      rows = Math.max(1, Math.ceil(qtd / cols));
-    } else {
-      cols = 1;
-      rows = 1;
-    }
-
-    const grades =
-      modoDivisao === "continuo"
-        ? [pontos]
-        : cortarQuadrilateroEmGrades(pontos, cols, rows).slice(0, qtd);
-
-    const haUnitario = areaHectares / Math.max(1, grades.length);
-
-    const novosPiquetes = grades.map((poly, idx) => {
+    geometriaTurf.piquetes.forEach((pq, idx) => {
       const cor = CORES[idx % CORES.length];
       const selecionado = idx === piqueteAtivoIdx;
-      const anterior = piquetesDados[idx];
+      const nomeExibido = nomesCustom[idx] || pq.nome;
+      const haMedido = pq.areaM2 / 10000;
+      const latLngsList = poligonoParaLatLngs(pq.feature);
 
-      L.polygon(
-        poly.map((pt) => [pt.lat, pt.lng]),
-        {
+      latLngsList.forEach((coords) => {
+        L.polygon(coords, {
           color: selecionado ? "#114b2d" : "#ffffff",
           weight: selecionado ? 3 : 1.5,
           fillColor: cor,
           fillOpacity: selecionado ? 0.58 : 0.42,
-        }
-      )
-        .on("click", (ev) => {
-          L.DomEvent.stopPropagation(ev);
-          setPiqueteAtivoIdx(idx);
         })
-        .addTo(camadaPiquetesRef.current);
+          .on("click", (ev) => {
+            L.DomEvent.stopPropagation(ev);
+            setPiqueteAtivoIdx(idx);
+          })
+          .addTo(camadaPiquetesRef.current);
+      });
 
-      const c = centroideLatLng(poly);
+      const c = centroideFeature(pq.feature);
       L.marker([c.lat, c.lng], {
         interactive: false,
         icon: L.divIcon({
           className: "",
           html: `<div style="
-            background:rgba(17,75,45,0.88);
+            background:rgba(17,75,45,0.9);
             color:#fff;
             padding:2px 6px;
             border-radius:6px;
@@ -310,85 +520,93 @@ export default function MapaGpsPasto({
             white-space:nowrap;
             transform:translate(-50%,-50%);
             text-align:center;
-          ">Piquete ${idx + 1}<br/>${haUnitario.toFixed(2)} ha</div>`,
+          ">${nomeExibido}<br/>${haMedido.toFixed(2)} ha</div>`,
         }),
       }).addTo(camadaPiquetesRef.current);
-
-      return {
-        nome: anterior?.nome || `Piquete ${idx + 1}`,
-        ha: haUnitario,
-        animais: anterior?.animais ?? (idx === 0 ? Number(numAnimais) || 0 : 0),
-        peso: anterior?.peso ?? (Number(pesoMedioKg) || 450),
-        prod: anterior?.prod ?? (Number(capimKgMsHa) || 2000),
-      };
     });
 
-    setPiquetesDados(novosPiquetes);
+    geometriaTurf.pracasFeats.forEach((pr, i) => {
+      const coordsList = poligonoParaLatLngs(pr.feature);
+      coordsList.forEach((coords) => {
+        L.polygon(coords, {
+          color: "#0369a1",
+          weight: 2,
+          fillColor: "#0ea5e9",
+          fillOpacity: 0.65,
+        })
+          .bindPopup(
+            `<strong>💧 ${pr.nome || `Praça ${i + 1}`}</strong><br/>Água + Cocho (${pr.cochoM || pracaCentralM} m)`
+          )
+          .addTo(camadaPracasRef.current);
+      });
 
-    pracas.forEach((pr, i) => {
-      L.circleMarker([pr.lat, pr.lng], {
-        radius: 7,
-        color: "#fff",
-        weight: 2,
-        fillColor: "#0284c7",
-        fillOpacity: 1,
-      })
-        .bindPopup(
-          `<strong>${pr.nome || `Praça ${i + 1}`}</strong><br/>Bebedouro + Cocho (${pr.cochoM || 10} m)`
-        )
-        .addTo(camadaPracasRef.current);
+      const c = centroideFeature(pr.feature);
+      L.marker([c.lat, c.lng], {
+        interactive: false,
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="
+            background:#0284c7;
+            color:#fff;
+            padding:1px 5px;
+            border-radius:999px;
+            font-size:9px;
+            font-weight:700;
+            border:1.5px solid #fff;
+            transform:translate(-50%,-50%);
+          ">💧 ${pr.cochoM || pracaCentralM}m</div>`,
+        }),
+      }).addTo(camadaPracasRef.current);
     });
-  }, [
-    pontos,
-    areaHectares,
-    numPiquetes,
-    modoDivisao,
-    pracas,
-    piqueteAtivoIdx,
-  ]);
+  }, [geometriaTurf.piquetes, geometriaTurf.pracasFeats, piqueteAtivoIdx, nomesCustom, pracaCentralM]);
 
-  // Sincroniza resumo com App.jsx quando disponível
+  // Sincroniza com App.jsx
   useEffect(() => {
     if (setPasto) {
       setPasto((prev) => ({
         ...(prev || {}),
-        ha: areaHectares > 0 ? areaHectares.toFixed(2) : "",
+        ha: areaUtilHa > 0 ? areaUtilHa.toFixed(2) : "",
         cabecas: String(numAnimais),
         pesoMedio: String(pesoMedioKg),
         prod: String(capimKgMsHa),
         po: String(diasPorPiquete),
       }));
     }
-    if (setMapa && piquetesDados.length > 0) {
+    if (setMapa && geometriaTurf.piquetes.length > 0) {
       setMapa((prev) => ({
         ...(prev || {}),
-        pols: piquetesDados.map(() => [
+        pols: geometriaTurf.piquetes.map(() => [
           [0, 0],
           [10, 0],
           [10, 10],
           [0, 10],
         ]),
-        nomes: piquetesDados.map((p) => p.nome),
+        nomes: geometriaTurf.piquetes.map((p, i) => nomesCustom[i] || p.nome),
         pracas: pracas.map((_, idx) => ({
           x: 5 + idx * 4,
           y: 5,
           lado: Number(pracaCentralM) || 10,
         })),
-        lots: piquetesDados.map((p) => ({
-          esp: especie,
-          animais: p.animais,
-          peso: p.peso,
-          prod: p.prod,
-        })),
+        lots: geometriaTurf.piquetes.map((_, i) => {
+          const lt = lotesCustom[i];
+          return {
+            esp: especie,
+            animais: lt?.animais ?? (i === 0 ? Number(numAnimais) || 0 : 0),
+            peso: lt?.peso ?? (Number(pesoMedioKg) || 450),
+            prod: lt?.prod ?? (Number(capimKgMsHa) || 2000),
+          };
+        }),
       }));
     }
   }, [
-    areaHectares,
+    areaUtilHa,
     numAnimais,
     pesoMedioKg,
     capimKgMsHa,
     diasPorPiquete,
-    piquetesDados,
+    geometriaTurf.piquetes,
+    nomesCustom,
+    lotesCustom,
     pracas,
     pracaCentralM,
     especie,
@@ -442,17 +660,24 @@ export default function MapaGpsPasto({
   }
 
   function aplicarAreaAlvo() {
-    const alvo = parseFloat(String(areaAlvoInput).replace(",", "."));
-    if (!(alvo > 0) || !(areaHectares > 0) || pontos.length < 3) return;
-    setPontos((prev) => escalarPoligonoParaArea(prev, areaHectares, alvo));
+    const alvoHa = parseFloat(String(areaAlvoInput).replace(",", "."));
+    if (!(alvoHa > 0) || !(areaTotalHa > 0) || !geometriaTurf.terrenoFeat) return;
+    const fator = Math.sqrt(alvoHa / areaTotalHa);
+    const escalado = turf.transformScale(geometriaTurf.terrenoFeat, fator, {
+      origin: "centroid",
+    });
+    const coords = escalado.geometry.coordinates[0].slice(0, -1).map(([lng, lat]) => ({
+      lat,
+      lng,
+    }));
+    setPontos(coords);
     setAreaAlvoInput("");
   }
 
   function adicionarPracaNoCentro() {
-    const centro =
-      pontos.length > 0
-        ? centroideLatLng(pontos)
-        : instaciaMapaRef.current?.getCenter() || { lat: -20.4697, lng: -54.6201 };
+    const centro = geometriaTurf.terrenoFeat
+      ? centroideFeature(geometriaTurf.terrenoFeat)
+      : instaciaMapaRef.current?.getCenter() || { lat: -20.4697, lng: -54.6201 };
     setPracas((prev) => [
       ...prev,
       {
@@ -474,37 +699,58 @@ export default function MapaGpsPasto({
     );
     setNumAnimais(qtd);
     setPesoMedioKg(mediaPeso || 450);
-    setPiquetesDados((prev) =>
-      prev.map((p, i) =>
-        i === idx ? { ...p, animais: qtd, peso: mediaPeso || 450 } : p
-      )
-    );
+    setLotesCustom((prev) => ({
+      ...prev,
+      [idx]: {
+        ...(prev[idx] || {}),
+        animais: qtd,
+        peso: mediaPeso || 450,
+      },
+    }));
   }
 
-  const piqueteAtual = piquetesDados[piqueteAtivoIdx] || {
+  const piquetesComDados = geometriaTurf.piquetes.map((pq, idx) => {
+    const lt = lotesCustom[idx] || {};
+    return {
+      nome: nomesCustom[idx] || pq.nome,
+      ha: pq.areaM2 / 10000,
+      areaM2: pq.areaM2,
+      animais: lt.animais ?? (idx === 0 ? Number(numAnimais) || 0 : 0),
+      peso: lt.peso ?? (Number(pesoMedioKg) || 450),
+      prod: lt.prod ?? (Number(capimKgMsHa) || 2000),
+    };
+  });
+
+  const piqueteAtual = piquetesComDados[piqueteAtivoIdx] || {
     nome: `Piquete ${piqueteAtivoIdx + 1}`,
-    ha: areaPorPiqueteHa || 0,
+    ha: metaPiqueteHa || 0,
+    areaM2: (metaPiqueteHa || 0) * 10000,
     animais: Number(numAnimais) || 0,
     peso: Number(pesoMedioKg) || 450,
     prod: Number(capimKgMsHa) || 2000,
   };
 
   const divisorUa = especie === "ovinos" ? 50 : 450;
-  const uaPiquete = ((Number(piqueteAtual.animais) || 0) * (Number(piqueteAtual.peso) || 0)) / divisorUa;
+  const uaPiquete =
+    ((Number(piqueteAtual.animais) || 0) * (Number(piqueteAtual.peso) || 0)) /
+    divisorUa;
   const lotacaoPiquete =
-    (Number(piqueteAtual.ha) || 0) > 0 ? uaPiquete / Number(piqueteAtual.ha) : 0;
+    (Number(piqueteAtual.ha) || 0) > 0
+      ? uaPiquete / Number(piqueteAtual.ha)
+      : 0;
 
   const consumoMsDia =
-    ((Number(piqueteAtual.animais) || 0) *
-      (Number(piqueteAtual.peso) || 0) *
-      (especie === "ovinos" ? 0.035 : 0.025));
-  const msDisponivel = (Number(piqueteAtual.ha) || 0) * (Number(piqueteAtual.prod) || 2000) * 0.5;
+    (Number(piqueteAtual.animais) || 0) *
+    (Number(piqueteAtual.peso) || 0) *
+    (especie === "ovinos" ? 0.035 : 0.025);
+  const msDisponivel =
+    (Number(piqueteAtual.ha) || 0) * (Number(piqueteAtual.prod) || 2000) * 0.5;
   const diasSustenta =
     consumoMsDia > 0 ? Math.max(1, Math.floor(msDisponivel / consumoMsDia)) : 0;
 
   const descansoDias = Math.max(
     0,
-    (Math.max(1, piquetesDados.length) - 1) * (Number(diasPorPiquete) || 1)
+    (Math.max(1, piquetesComDados.length) - 1) * (Number(diasPorPiquete) || 1)
   );
   const descansoRecomendado = 28;
   const piquetesSugeridosVoisin = Math.max(
@@ -512,7 +758,7 @@ export default function MapaGpsPasto({
     Math.ceil(descansoRecomendado / Math.max(1, Number(diasPorPiquete) || 1)) + 1
   );
 
-  const totalAnimaisPiquetes = piquetesDados.reduce(
+  const totalAnimaisPiquetes = piquetesComDados.reduce(
     (s, p) => s + (Number(p.animais) || 0),
     0
   );
@@ -522,11 +768,10 @@ export default function MapaGpsPasto({
   const cochoNecessarioM =
     (totalAnimaisPiquetes || Number(numAnimais) || 0) *
     (especie === "ovinos" ? 0.35 : 0.6);
-  const bebedourosQtd = Math.max(
-    pracas.length,
-    modoDivisao === "quadrados" ? Math.ceil(areaHectares / Math.max(0.1, Number(haPorBloco) || 1)) : pracas.length
+  const cochoDisponivelM = pracas.reduce(
+    (s, pr) => s + (Number(pr.cochoM) || pracaCentralM || 10),
+    0
   );
-  const cochoDisponivelM = pracas.reduce((s, pr) => s + (Number(pr.cochoM) || 10), 0);
 
   const dataBase = new Date();
   let cursorDias = 0;
@@ -605,34 +850,40 @@ export default function MapaGpsPasto({
           <div className="kpi">
             <span>Pontos / Perímetro</span>
             <strong>
-              {pontos.length} <small>· {perimetroMetros.toFixed(0)} m</small>
+              {pontos.length} <small>· {geometriaTurf.perimetroMetros.toFixed(0)} m</small>
             </strong>
           </div>
           <div className="kpi">
-            <span>Área total</span>
+            <span>Área total / Útil</span>
             <strong>
-              {areaHectares.toFixed(2)} <small>ha</small>
+              {areaTotalHa.toFixed(2)} <small>ha · útil {areaUtilHa.toFixed(2)} ha</small>
             </strong>
           </div>
         </div>
 
+        <p className="muted" style={{ marginBottom: 8 }}>
+          Bruto: <strong>{geometriaTurf.areaTotalM2.toFixed(0)} m²</strong> · Praças descontadas:{" "}
+          <strong>{(areaPracasHa * 10000).toFixed(0)} m² ({areaPracasHa.toFixed(3)} ha)</strong> · Útil:{" "}
+          <strong>{geometriaTurf.areaUtilM2.toFixed(0)} m²</strong>
+        </p>
+
         <div className="row" style={{ alignItems: "flex-end", marginBottom: 10 }}>
           <div>
-            <label>Ajustar área desejada (ha):</label>
+            <label>Ajustar área total (ha):</label>
             <input
               type="number"
               step="0.01"
               min="0.01"
               value={areaAlvoInput}
               onChange={(e) => setAreaAlvoInput(e.target.value)}
-              placeholder={areaHectares > 0 ? areaHectares.toFixed(2) : "Ex: 2.50"}
+              placeholder={areaTotalHa > 0 ? areaTotalHa.toFixed(2) : "Ex: 2.50"}
             />
           </div>
           <button
             type="button"
             className="btn sm"
             onClick={aplicarAreaAlvo}
-            disabled={pontos.length < 3 || !(areaHectares > 0)}
+            disabled={pontos.length < 3 || !(areaTotalHa > 0)}
           >
             📐 Ajustar área
           </button>
@@ -640,6 +891,27 @@ export default function MapaGpsPasto({
             💧 + Praça (água/cocho)
           </button>
         </div>
+
+        {pracas.length > 0 && (
+          <div className="box blue" style={{ marginBottom: 8 }}>
+            <strong>Praças de alimentação (água e cocho):</strong>
+            {pracas.map((pr, idx) => (
+              <div key={idx} className="crow">
+                <span>💧 {pr.nome || `Praça ${idx + 1}`}</span>
+                <span>Lado: {pr.cochoM || pracaCentralM} m</span>
+                <button
+                  type="button"
+                  className="btn sm red"
+                  onClick={() =>
+                    setPracas((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {pontos.length > 0 && (
           <div className="box" style={{ marginBottom: 8 }}>
@@ -679,7 +951,14 @@ export default function MapaGpsPasto({
 
             {pontos.map((p, idx) => {
               const prox = pontos[(idx + 1) % pontos.length];
-              const ladoM = pontos.length > 1 ? distanciaMetros(p, prox) : 0;
+              const ladoM =
+                pontos.length > 1
+                  ? turf.distance(
+                      turf.point([p.lng, p.lat]),
+                      turf.point([prox.lng, prox.lat]),
+                      { units: "meters" }
+                    )
+                  : 0;
               return (
                 <div key={idx} className="crow">
                   <button
@@ -710,7 +989,7 @@ export default function MapaGpsPasto({
       </div>
 
       <div className="card">
-        <h3>2. Dividir em piquetes</h3>
+        <h3>2. Dividir em piquetes (Turf · Área útil)</h3>
         <div className="row" style={{ marginBottom: 8 }}>
           <button
             type="button"
@@ -760,7 +1039,7 @@ export default function MapaGpsPasto({
             <label>Praça central / cocho (m):</label>
             <input
               type="number"
-              min="1"
+              min="2"
               value={pracaCentralM}
               onChange={(e) => setPracaCentralM(e.target.value)}
             />
@@ -768,12 +1047,13 @@ export default function MapaGpsPasto({
         </div>
 
         <p className="muted">
-          Área/piquete: <strong>{areaPorPiqueteHa.toFixed(2)} ha</strong> · Voisin sugere{" "}
+          Meta por piquete (área útil ÷ {Math.max(1, Number(numPiquetes) || 1)}):{" "}
+          <strong>{metaPiqueteHa.toFixed(2)} ha</strong> · Voisin sugere{" "}
           <strong>{piquetesSugeridosVoisin}</strong> piquetes para descanso de{" "}
           {descansoRecomendado} dias.
         </p>
 
-        {piquetesDados.map((pq, idx) => (
+        {piquetesComDados.map((pq, idx) => (
           <div
             key={idx}
             className="item"
@@ -787,17 +1067,33 @@ export default function MapaGpsPasto({
               value={pq.nome}
               onChange={(e) => {
                 const val = e.target.value;
-                setPiquetesDados((prev) =>
-                  prev.map((item, i) => (i === idx ? { ...item, nome: val } : item))
-                );
+                setNomesCustom((prev) => ({ ...prev, [idx]: val }));
               }}
               style={{ maxWidth: 180 }}
             />
-            <span className="tag" style={{ background: CORES[idx % CORES.length], color: "#fff" }}>
-              {Number(pq.ha).toFixed(2)} ha · {pq.animais} cab
+            <span
+              className="tag"
+              style={{ background: CORES[idx % CORES.length], color: "#fff" }}
+            >
+              {pq.ha.toFixed(2)} ha ({pq.areaM2.toFixed(0)} m²) · {pq.animais} cab
             </span>
           </div>
         ))}
+
+        {pontos.length >= 3 && (
+          <div className="box" style={{ marginTop: 8 }}>
+            <strong>Auditoria geométrica (União & Diferença):</strong>
+            <p className="muted">
+              Sem cobrir na área útil:{" "}
+              <strong>{(geometriaTurf.auditoria.naoCobertaM2 / 10000).toFixed(3)} ha</strong> (
+              {geometriaTurf.auditoria.naoCobertaM2.toFixed(0)} m²) · Fora da divisa:{" "}
+              <strong>{(geometriaTurf.auditoria.foraDivisaM2 / 10000).toFixed(3)} ha</strong> (
+              {geometriaTurf.auditoria.foraDivisaM2.toFixed(0)} m²) · Sobreposição:{" "}
+              <strong>{(geometriaTurf.auditoria.sobreposicaoM2 / 10000).toFixed(3)} ha</strong> (
+              {geometriaTurf.auditoria.sobreposicaoM2.toFixed(0)} m²)
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="card accent">
@@ -825,11 +1121,10 @@ export default function MapaGpsPasto({
                 onChange={(e) => {
                   const val = Math.max(0, Number(e.target.value) || 0);
                   setNumAnimais(val);
-                  setPiquetesDados((prev) =>
-                    prev.map((item, i) =>
-                      i === piqueteAtivoIdx ? { ...item, animais: val } : item
-                    )
-                  );
+                  setLotesCustom((prev) => ({
+                    ...prev,
+                    [piqueteAtivoIdx]: { ...(prev[piqueteAtivoIdx] || {}), animais: val },
+                  }));
                 }}
               />
             </div>
@@ -842,11 +1137,10 @@ export default function MapaGpsPasto({
                 onChange={(e) => {
                   const val = Math.max(1, Number(e.target.value) || 1);
                   setPesoMedioKg(val);
-                  setPiquetesDados((prev) =>
-                    prev.map((item, i) =>
-                      i === piqueteAtivoIdx ? { ...item, peso: val } : item
-                    )
-                  );
+                  setLotesCustom((prev) => ({
+                    ...prev,
+                    [piqueteAtivoIdx]: { ...(prev[piqueteAtivoIdx] || {}), peso: val },
+                  }));
                 }}
               />
             </div>
@@ -860,11 +1154,10 @@ export default function MapaGpsPasto({
               onChange={(e) => {
                 const val = Math.max(100, Number(e.target.value) || 2000);
                 setCapimKgMsHa(val);
-                setPiquetesDados((prev) =>
-                  prev.map((item, i) =>
-                    i === piqueteAtivoIdx ? { ...item, prod: val } : item
-                  )
-                );
+                setLotesCustom((prev) => ({
+                  ...prev,
+                  [piqueteAtivoIdx]: { ...(prev[piqueteAtivoIdx] || {}), prod: val },
+                }));
               }}
             />
           </div>
@@ -921,7 +1214,7 @@ export default function MapaGpsPasto({
           </div>
         </div>
 
-        {piquetesDados.map((pq, idx) => {
+        {piquetesComDados.map((pq, idx) => {
           const d = Math.max(1, Number(diasPorPiquete) || 1);
           const inicio = new Date(dataBase.getTime() + cursorDias * 86400000);
           cursorDias += d;
@@ -948,8 +1241,9 @@ export default function MapaGpsPasto({
       <div className="card">
         <h3>📋 Relatório do pasto, água e cocho</h3>
         <p>
-          <strong>Área:</strong> {areaHectares.toFixed(2)} ha · <strong>Piquetes:</strong>{" "}
-          {piquetesDados.length} no mapa · Voisin sugere {piquetesSugeridosVoisin}
+          <strong>Área total:</strong> {areaTotalHa.toFixed(2)} ha · <strong>Área útil:</strong>{" "}
+          {areaUtilHa.toFixed(2)} ha · <strong>Piquetes:</strong> {piquetesComDados.length} no mapa · Voisin sugere{" "}
+          {piquetesSugeridosVoisin}
         </p>
         <p>
           <strong>Carga geral:</strong> {totalUA.toFixed(2)} UA · <strong>Lotação:</strong>{" "}
@@ -960,11 +1254,14 @@ export default function MapaGpsPasto({
         </p>
         <h3 style={{ marginTop: 10 }}>💧 Água</h3>
         <p>
-          Consumo estimado do lote: <strong>{consumoAguaDia} L por dia</strong> ({(consumoAguaDia * 30).toLocaleString("pt-BR")} L por mês). Bebedouros/praças: <strong>{bebedourosQtd}</strong>.
+          Consumo estimado do lote: <strong>{consumoAguaDia} L por dia</strong> (
+          {(consumoAguaDia * 30).toLocaleString("pt-BR")} L por mês). Praças/bebedouros:{" "}
+          <strong>{pracas.length}</strong>.
         </p>
         <h3 style={{ marginTop: 10 }}>🌾 Cocho</h3>
         <p>
-          Necessário: <strong>{cochoNecessarioM.toFixed(1)} m lineares</strong> · Disponível nas praças: <strong>{cochoDisponivelM.toFixed(1)} m</strong>.
+          Necessário: <strong>{cochoNecessarioM.toFixed(1)} m lineares</strong> · Disponível nas praças:{" "}
+          <strong>{cochoDisponivelM.toFixed(1)} m</strong>.
         </p>
         {pracas.length > 0 && cochoDisponivelM >= cochoNecessarioM ? (
           <div className="ok">
@@ -972,7 +1269,7 @@ export default function MapaGpsPasto({
           </div>
         ) : (
           <div className="alert">
-            Adicione praças com <strong>+ Praça (água/cocho)</strong> para registrar água e metragem de cocho no campo.
+            Adicione praças com <strong>+ Praça (água/cocho)</strong> para descontar a área no terreno e registrar água/cocho.
           </div>
         )}
       </div>
