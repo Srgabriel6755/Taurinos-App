@@ -18,7 +18,6 @@ function paraFeaturePoligono(pts) {
     const poly = turf.polygon([coords]);
     const kinks = turf.kinks(poly);
     if (kinks.features.length > 0) {
-      // Se houver autointerseção, ordena pelo ângulo ao redor do centroide
       const cx = pts.reduce((s, p) => s + p.lng, 0) / pts.length;
       const cy = pts.reduce((s, p) => s + p.lat, 0) / pts.length;
       const ordenados = [...pts].sort(
@@ -72,13 +71,12 @@ function dividirPoligonoTurf(areaUtilFeat, modo, qtdPiquetes, haPorBloco) {
     return [{ nome: "Piquete 1", feature: areaUtilFeat, areaM2: areaUtilM2 }];
   }
 
-  const bbox = turf.bbox(areaUtilFeat); // [minX, minY, maxX, maxY]
+  const bbox = turf.bbox(areaUtilFeat);
   const [minX, minY, maxX, maxY] = bbox;
   const metaM2 = areaUtilM2 / n;
   const pedacos = [];
 
   if (modo === "faixas") {
-    // Divide ao longo do maior eixo da bbox (N-S ou L-O)
     const usaLat = maxY - minY >= maxX - minX;
     let restante = areaUtilFeat;
     let inicio = usaLat ? minY : minX;
@@ -128,7 +126,7 @@ function dividirPoligonoTurf(areaUtilFeat, modo, qtdPiquetes, haPorBloco) {
           feature: melhorCorte,
           areaM2: turf.area(melhorCorte),
         });
-        const cortePos = usaLat ? hi : hi;
+        const cortePos = hi;
         const sobraBbox = usaLat
           ? [minX, cortePos, maxX, fim]
           : [cortePos, minY, fim, maxY];
@@ -145,9 +143,8 @@ function dividirPoligonoTurf(areaUtilFeat, modo, qtdPiquetes, haPorBloco) {
     return pedacos;
   }
 
-  // Modo "quadrados" (blocos/células recortados pelo polígono útil)
   const blocoM2 = Math.max(500, (Number(haPorBloco) || 1) * 10000);
-  const totalGrades = modo === "quadrados" ? Math.max(n, Math.ceil(areaUtilM2 / blocoM2)) : n;
+  const totalGrades = Math.max(n, Math.ceil(areaUtilM2 / blocoM2));
   const cols = Math.max(1, Math.round(Math.sqrt(totalGrades)));
   const rows = Math.max(1, Math.ceil(totalGrades / cols));
   const dx = (maxX - minX) / cols;
@@ -263,33 +260,42 @@ export default function MapaGpsPasto({
   const camadaGpsRef = useRef(null);
 
   const [camadaSatelite, setCamadaSatelite] = useState(true);
-  const [pontos, setPontos] = useState([]);
+  const [pontos, setPontos] = useState(() =>
+    Array.isArray(mapa?.gpsPontos) ? mapa.gpsPontos : []
+  );
   const [posicaoAtual, setPosicaoAtual] = useState(null);
   const [erroGps, setErroGps] = useState("");
   const [modoEdicaoPontos, setModoEdicaoPontos] = useState(true);
   const [pontoSelecionado, setPontoSelecionado] = useState(0);
 
-  const [numPiquetes, setNumPiquetes] = useState(4);
-  const [modoDivisao, setModoDivisao] = useState("faixas"); // faixas | quadrados | continuo
-  const [haPorBloco, setHaPorBloco] = useState(1);
-  const [pracaCentralM, setPracaCentralM] = useState(10);
+  const [numPiquetes, setNumPiquetes] = useState(() => Number(mapa?.numPiquetes) || 4);
+  const [modoDivisao, setModoDivisao] = useState(() => mapa?.modoDivisao || "faixas");
+  const [haPorBloco, setHaPorBloco] = useState(() => Number(mapa?.haPorBloco) || 1);
+  const [pracaCentralM, setPracaCentralM] = useState(() => Number(mapa?.pracaCentralM) || 10);
 
-  const [nomesCustom, setNomesCustom] = useState({});
-  const [lotesCustom, setLotesCustom] = useState({});
+  const [nomesCustom, setNomesCustom] = useState(() => mapa?.nomesCustom || {});
+  const [lotesCustom, setLotesCustom] = useState(() => mapa?.lotesCustom || {});
   const [piqueteAtivoIdx, setPiqueteAtivoIdx] = useState(0);
-  const [pracas, setPracas] = useState([]);
-  const [diasPorPiquete, setDiasPorPiquete] = useState(2);
+  const [pracas, setPracas] = useState(() =>
+    Array.isArray(mapa?.gpsPracas) ? mapa.gpsPracas : []
+  );
+  const [diasPorPiquete, setDiasPorPiquete] = useState(() => Number(pasto?.po) || 2);
   const [areaAlvoInput, setAreaAlvoInput] = useState("");
 
-  const [numAnimais, setNumAnimais] = useState(Number(pasto?.cabecas) || 20);
-  const [pesoMedioKg, setPesoMedioKg] = useState(Number(pasto?.pesoMedio) || 450);
-  const [capimKgMsHa, setCapimKgMsHa] = useState(Number(pasto?.prod) || 2000);
+  const [numAnimais, setNumAnimais] = useState(() => Number(pasto?.cabecas) || 20);
+  const [pesoMedioKg, setPesoMedioKg] = useState(() => Number(pasto?.pesoMedio) || 450);
+  const [capimKgMsHa, setCapimKgMsHa] = useState(() => Number(pasto?.prod) || 2000);
 
   // Inicializa Leaflet
   useEffect(() => {
     if (!mapaRef.current || instaciaMapaRef.current) return;
 
-    const map = L.map(mapaRef.current).setView([-20.4697, -54.6201], 14);
+    const centroInicial =
+      Array.isArray(mapa?.gpsPontos) && mapa.gpsPontos.length > 0
+        ? [mapa.gpsPontos[0].lat, mapa.gpsPontos[0].lng]
+        : [-20.4697, -54.6201];
+
+    const map = L.map(mapaRef.current).setView(centroInicial, 15);
 
     const tileRua = L.tileLayer(
       "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -476,6 +482,23 @@ export default function MapaGpsPasto({
     camadaPoligonoRef.current.setLatLngs(anel);
   }, [pontos, modoEdicaoPontos, pontoSelecionado, geometriaTurf.terrenoFeat]);
 
+  // Atualiza marcador da posição GPS atual
+  useEffect(() => {
+    const map = instaciaMapaRef.current;
+    if (!map || !camadaGpsRef.current || !posicaoAtual) return;
+
+    camadaGpsRef.current.clearLayers();
+    L.circleMarker([posicaoAtual.lat, posicaoAtual.lng], {
+      radius: 8,
+      color: "#ffffff",
+      weight: 2,
+      fillColor: "#2563eb",
+      fillOpacity: 1,
+    })
+      .bindPopup("Minha posição GPS")
+      .addTo(camadaGpsRef.current);
+  }, [posicaoAtual]);
+
   // Desenha piquetes reais e praças (água/cocho) no mapa
   useEffect(() => {
     const map = instaciaMapaRef.current;
@@ -560,7 +583,7 @@ export default function MapaGpsPasto({
     });
   }, [geometriaTurf.piquetes, geometriaTurf.pracasFeats, piqueteAtivoIdx, nomesCustom, pracaCentralM]);
 
-  // Sincroniza com App.jsx
+  // Sincroniza área, piquetes reais, praças e lotes com App.jsx + localStorage
   useEffect(() => {
     if (setPasto) {
       setPasto((prev) => ({
@@ -572,43 +595,95 @@ export default function MapaGpsPasto({
         po: String(diasPorPiquete),
       }));
     }
-    if (setMapa && geometriaTurf.piquetes.length > 0) {
-      setMapa((prev) => ({
-        ...(prev || {}),
-        pols: geometriaTurf.piquetes.map(() => [
-          [0, 0],
-          [10, 0],
-          [10, 10],
-          [0, 10],
-        ]),
-        nomes: geometriaTurf.piquetes.map((p, i) => nomesCustom[i] || p.nome),
-        pracas: pracas.map((_, idx) => ({
-          x: 5 + idx * 4,
-          y: 5,
-          lado: Number(pracaCentralM) || 10,
-        })),
-        lots: geometriaTurf.piquetes.map((_, i) => {
-          const lt = lotesCustom[i];
-          return {
-            esp: especie,
-            animais: lt?.animais ?? (i === 0 ? Number(numAnimais) || 0 : 0),
-            peso: lt?.peso ?? (Number(pesoMedioKg) || 450),
-            prod: lt?.prod ?? (Number(capimKgMsHa) || 2000),
-          };
-        }),
-      }));
-    }
+
+    if (!setMapa) return;
+
+    const origem = geometriaTurf.terrenoFeat
+      ? turf.centroid(geometriaTurf.terrenoFeat).geometry.coordinates
+      : pontos.length > 0
+      ? [pontos[0].lng, pontos[0].lat]
+      : [-54.6201, -20.4697];
+
+    const paraMetrosLocais = (lng, lat) => {
+      const dx =
+        turf.distance(
+          turf.point([origem[0], origem[1]]),
+          turf.point([lng, origem[1]]),
+          { units: "meters" }
+        ) * (lng >= origem[0] ? 1 : -1);
+      const dy =
+        turf.distance(
+          turf.point([origem[0], origem[1]]),
+          turf.point([origem[0], lat]),
+          { units: "meters" }
+        ) * (lat >= origem[1] ? 1 : -1);
+      return [Number(dx.toFixed(2)), Number(dy.toFixed(2))];
+    };
+
+    const polsLocais = geometriaTurf.piquetes.map((pq) => {
+      const ring =
+        pq.feature?.geometry?.type === "MultiPolygon"
+          ? pq.feature.geometry.coordinates[0][0]
+          : pq.feature?.geometry?.coordinates?.[0] || [];
+      const coordsSemRepetir = ring.length > 1 ? ring.slice(0, -1) : ring;
+      return coordsSemRepetir.map(([lng, lat]) => paraMetrosLocais(lng, lat));
+    });
+
+    const pracasLocais = pracas.map((pr, idx) => {
+      const [x, y] = paraMetrosLocais(pr.lng, pr.lat);
+      return {
+        x,
+        y,
+        lado: Number(pr.cochoM || pracaCentralM) || 10,
+        nome: pr.nome || `Praça ${idx + 1}`,
+      };
+    });
+
+    const nomesLista = geometriaTurf.piquetes.map(
+      (p, i) => nomesCustom[i] || p.nome
+    );
+
+    const lotsLista = geometriaTurf.piquetes.map((_, i) => {
+      const lt = lotesCustom[i];
+      return {
+        esp: especie,
+        animais: lt?.animais ?? (i === 0 ? Number(numAnimais) || 0 : 0),
+        peso: lt?.peso ?? (Number(pesoMedioKg) || 450),
+        prod: lt?.prod ?? (Number(capimKgMsHa) || 2000),
+      };
+    });
+
+    setMapa((prev) => ({
+      ...(prev || {}),
+      gpsPontos: pontos,
+      gpsPracas: pracas,
+      numPiquetes: Number(numPiquetes) || 4,
+      modoDivisao,
+      haPorBloco: Number(haPorBloco) || 1,
+      pracaCentralM: Number(pracaCentralM) || 10,
+      nomesCustom,
+      lotesCustom,
+      pols: polsLocais,
+      nomes: nomesLista,
+      pracas: pracasLocais,
+      lots: lotsLista,
+    }));
   }, [
     areaUtilHa,
     numAnimais,
     pesoMedioKg,
     capimKgMsHa,
     diasPorPiquete,
+    geometriaTurf.terrenoFeat,
     geometriaTurf.piquetes,
+    pontos,
+    pracas,
+    numPiquetes,
+    modoDivisao,
+    haPorBloco,
+    pracaCentralM,
     nomesCustom,
     lotesCustom,
-    pracas,
-    pracaCentralM,
     especie,
     setPasto,
     setMapa,
