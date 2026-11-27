@@ -952,23 +952,41 @@ export default function MapaGpsPasto({
           .addTo(camadaPracasRef.current);
       });
 
-      const c = centroideFeature(pr.feature);
-      L.marker([c.lat + 0.00004, c.lng], {
-        interactive: false,
+      const marcadorPraca = L.marker([numSeguro(pr.lat), numSeguro(pr.lng)], {
+        draggable: true,
         icon: L.divIcon({
           className: "",
           html: `<div style="
             background:#0284c7;
             color:#fff;
-            padding:1px 5px;
+            padding:2px 7px;
             border-radius:999px;
-            font-size:9px;
+            font-size:10px;
             font-weight:700;
-            border:1.5px solid #fff;
-            transform:translate(-50%,25%);
+            border:2px solid #fff;
+            box-shadow:0 2px 6px rgba(0,0,0,0.35);
+            white-space:nowrap;
+            transform:translate(-50%,-50%);
+            cursor:grab;
           ">💧 ${pr.cochoM || pracaCentralM}m</div>`,
         }),
-      }).addTo(camadaPracasRef.current);
+      })
+        .bindTooltip(`Arraste ${pr.nome || `Praça ${i + 1}`} para reposicionar`)
+        .addTo(camadaPracasRef.current);
+
+      marcadorPraca.on("click", (ev) => {
+        L.DomEvent.stopPropagation(ev);
+      });
+
+      marcadorPraca.on("dragend", (ev) => {
+        const ll = ev.target.getLatLng();
+        if (!ll) return;
+        setPracas((prev) =>
+          prev.map((item, idxPraca) =>
+            idxPraca === i ? { ...item, lat: ll.lat, lng: ll.lng } : item
+          )
+        );
+      });
     });
   }, [
     geometriaTurf.piquetes,
