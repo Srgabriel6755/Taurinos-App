@@ -1,7 +1,8 @@
-// Taurinos v28 arquivo unico com questionario inicial de porte/animais, botao Evolucao no Perfil, menu ⋮ no Relatorio e ErrorBoundary
+// Taurinos v29 arquivo unico com questionario inicial de porte/animais, botao Evolucao no Perfil, checagem de atualizacao e ErrorBoundary
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
+import { APP_VERSION, VERSION_CHECK_URL } from './version';
 
 const GOOGLE_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '';
 const ONEDRIVE_CLIENT_ID = import.meta.env?.VITE_ONEDRIVE_CLIENT_ID || '';
@@ -2127,6 +2128,7 @@ function TaurinosConteudo() {
   const [zM, zAY] = zO('taurinos:usuario', '');
   const [perfilPecuaria, setPerfilPecuaria] = zO('taurinos:perfil_pecuaria', PERFIL_PADRAO);
   const [evolucaoAberta, setEvolucaoAberta] = useState(false);
+  const [avisoAtualizacao, setAvisoAtualizacao] = useState(null);
 
   const [aba, zDT] = useState('Inicio');
   const [zV, zR] = useState(true);
@@ -2160,6 +2162,42 @@ function TaurinosConteudo() {
     zCH({ texto, erro });
     setTimeout(() => zCH(null), 3500);
   };
+
+  useEffect(() => {
+    let ativo = true;
+
+    const verificarAtualizacao = async () => {
+      try {
+        const baseUrl = VERSION_CHECK_URL || '/version.json';
+        const sep = baseUrl.includes('?') ? '&' : '?';
+        const res = await fetch(`${baseUrl}${sep}t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const remota = await res.json();
+        if (ativo && remota?.version && String(remota.version).trim() !== String(APP_VERSION || '').trim()) {
+          setAvisoAtualizacao(remota);
+        }
+      } catch {
+        // Sem conexão ou arquivo ainda não publicado: segue operando offline normalmente
+      }
+    };
+
+    verificarAtualizacao();
+
+    const aoVoltarTela = () => {
+      if (document.visibilityState === 'visible') {
+        verificarAtualizacao();
+      }
+    };
+
+    document.addEventListener('visibilitychange', aoVoltarTela);
+    window.addEventListener('focus', verificarAtualizacao);
+
+    return () => {
+      ativo = false;
+      document.removeEventListener('visibilitychange', aoVoltarTela);
+      window.removeEventListener('focus', verificarAtualizacao);
+    };
+  }, []);
 
   const animaisPermitidos = normalizarAnimais(perfilPecuaria?.animais);
   const [especie, setEspecie] = zO('taurinos:especie2', animaisPermitidos[0] || 'bovinos');
@@ -2526,9 +2564,51 @@ function TaurinosConteudo() {
     zAJ(zBA(zY, arroba));
   };
 
+  const renderBannerAtualizacao = () => {
+    if (!avisoAtualizacao) return null;
+    return (
+      <div className="box blue noprint" style={{ marginBottom: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <strong>🔔 Nova atualização disponível (v{avisoAtualizacao.version})</strong>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => setAvisoAtualizacao(null)}
+            aria-label="Dispensar aviso de atualização"
+          >
+            ✕
+          </button>
+        </div>
+        <p className="muted" style={{ margin: '6px 0 10px' }}>
+          {avisoAtualizacao.notes || 'Há novas alterações no código do Taurinos prontas para você atualizar.'}
+        </p>
+        <div className="row">
+          {avisoAtualizacao.apkUrl && (
+            <a
+              className="btn sm green"
+              href={avisoAtualizacao.apkUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Baixar APK atualizado
+            </a>
+          )}
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => window.location.reload()}
+          >
+            Recarregar agora
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   if (!perfilPecuaria?.concluido || !String(zM || '').trim()) {
     return (
       <>
+        {renderBannerAtualizacao()}
         <QuestionarioInicial
           nomeInicial={zM}
           perfilPecuaria={perfilPecuaria}
@@ -2558,7 +2638,7 @@ function TaurinosConteudo() {
           <header className="head">
             <div>
               <h1>Painel de Gestão · Campo Grande</h1>
-              <small>Senar MS · v28 · {porteAtualInfo.rotulo} · {rotuloAnimais(animaisPermitidos)}</small>
+              <small>Senar MS · v{APP_VERSION} · {porteAtualInfo.rotulo} · {rotuloAnimais(animaisPermitidos)}</small>
             </div>
             <div className="user">{zM}</div>
           </header>)}
@@ -2574,6 +2654,8 @@ function TaurinosConteudo() {
           </div>
         )}
         <main className={aba === 'Mapa' ? 'main cheio' : 'main'}>
+          {renderBannerAtualizacao()}
+
           {aba === 'Inicio' && (() => {
             const zQ = (Array.isArray(mapa?.pols) ? mapa.pols : []).reduce((t, q) => t + zAD(q, mapa?.pracas) / 10000, 0);
             const uaHa = zQ > 0 ? zDD / zQ : 0;
@@ -2998,4 +3080,3 @@ export default function App() {
     </ErrorBoundaryTaurinos>
   );
 }
-
