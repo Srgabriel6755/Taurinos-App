@@ -34,7 +34,7 @@ const zAR = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).
 const zB = (t) => { const [d, m, a] = t.split('/').map(Number); return new Date(a, m - 1, d); };
 const zI = (pes) => [...pes].sort((a, b) => zB(a.data) - zB(b.data));
 function gmd(pes) {
-  const o = zI(pes);
+  const o = zI(pes || []);
   if (o.length < 2) return null;
   const a = o[0], b = o[o.length - 1];
   const dias = Math.round((zB(b.data) - zB(a.data)) / 86400000);
@@ -68,36 +68,57 @@ function escaparCsv(v) {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+function escaparHtml(v) {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function gerarPlanilhaRebanhoCsv(rebanho) {
   const cabecalho = [
-    'Brinco',
+    'Brinco / Identificacao',
     'Especie',
     'Raca',
     'Sexo',
-    'Lote/Piquete',
+    'Lote / Piquete',
     'Peso Atual (kg)',
     'GMD (kg/dia)',
+    'UA Estimada',
     'Vacinou',
     'Ultima Vacina',
     'Data Vacina',
-    'Diagnostico/Postura',
-    'Observacoes',
+    'Historico Vacinas',
+    'Historico Pesagens',
+    'Diagnostico / Postura',
+    'Observacoes / Manejo',
   ];
   const linhas = (rebanho || []).map((a) => {
     const g = gmd(a.pesagens || []);
     const vacs = Array.isArray(a.vacinacoes) ? a.vacinacoes : [];
     const ultVac = vacs.length ? vacs[vacs.length - 1] : null;
+    const pesoNum = Number(a.peso) || 0;
+    const uaEst = (pesoNum / (a.especie === 'ovinos' ? 50 : 450)).toFixed(2);
+    const histVac = vacs.map((v) => `${v.nome || 'Vacina'} (${v.data || '-'})`).join(' | ');
+    const histPes = zI(a.pesagens || []).map((p) => `${p.data}: ${p.peso}kg`).join(' | ');
+    const dataVacTexto = ultVac?.data ? `Data: ${ultVac.data}` : '';
+    const vacinadoFlag = a.vacinou || vacs.length > 0 ? 'Sim' : 'Nao';
+
     return [
       a.brinco,
       a.especie === 'ovinos' ? 'Ovino' : 'Bovino',
       a.raca || '',
       a.sexo || '',
       a.lote || 'Sem lote',
-      a.peso ?? '',
+      pesoNum ? pesoNum.toFixed(1) : '',
       g ? (g.g / 1000).toFixed(2) : '',
-      a.vacinou || vacs.length > 0 ? 'Sim' : 'Nao',
+      uaEst,
+      vacinadoFlag,
       ultVac ? ultVac.nome : (a.vacinaNome || ''),
-      ultVac ? ultVac.data : '',
+      dataVacTexto,
+      histVac,
+      histPes,
       a.diagnosticoSaude || '',
       a.observacoes || '',
     ].map(escaparCsv).join(';');
@@ -105,24 +126,266 @@ function gerarPlanilhaRebanhoCsv(rebanho) {
   return '\uFEFF' + [cabecalho.map(escaparCsv).join(';'), ...linhas].join('\r\n');
 }
 
-function gerarRelatorioTexto(rebanho, nomeProdutor, cfg) {
-  const totalBov = rebanho.filter((a) => a.especie === 'bovinos').length;
-  const totalOv = rebanho.filter((a) => a.especie === 'ovinos').length;
-  const pesoTotal = rebanho.reduce((s, a) => s + (Number(a.peso) || 0), 0);
-  const linhasAnimais = rebanho.map((a) => {
+function calcularDadosRelatorio(rebanho, mapa, pasto, especie, nomeProdutor, cfg, tol) {
+  const lote = (rebanho || []).filter((a) => a.especie === especie);
+  const gs = lote.map((a) => gmd(a.pesagens || [])).filter((g) => g);
+  const gpdMedio = gs.length ? gs.reduce((t, g) => t + g.g, 0) / gs.length : null;
+  const pols = mapa?.pols || [];
+  const nomes = mapa?.nomes || [];
+  const prc = mapa?.pracas || [];
+  const haT = pols.reduce((t, q) => t + zAD(q, prc) / 10000, 0);
+  const divisorUa = especie === 'ovinos' ? 50 : 450;
+  const ua = lote.reduce((t, a) => t + (Number(a.peso) || 0), 0) / divisorUa;
+  const cargaUaHa = haT > 0 ? ua / haT : null;
+
+  const datas = [];
+  lote.forEach((a) => (a.pesagens || []).forEach((p) => {
+    if (!datas.includes(p.data)) datas.push(p.data);
+  }));
+  datas.sort((x, y) => zB(x) - zB(y));
+
+  const curvaPeso = datas.map((d) => {
+    const pesosAteData = [];
+    lote.forEach((a) => {
+      const ate = zI(a.pesagens || []).filter((p) => zB(p.data) <= zB(d));
+      if (ate.length) pesosAteData.push(ate[ate.length - 1].peso);
+    });
+    const media = pesosAteData.length
+      ? pesosAteData.reduce((t, x) => t + x, 0) / pesosAteData.length
+      : 0;
+    return { data: d, peso: media };
+  });
+
+  const sani = [];
+  lote.forEach((a) => {
+    const vacs = Array.isArray(a.vacinacoes) ? a.vacinacoes : [];
+    if (!vacs.length && !a.vacinou) {
+      sani.push({ b: a.brinco, t: 'SEM VACINA REGISTRADA', v: 2 });
+      return;
+    }
+    if (vacs.length) {
+      const ult = zI(vacs)[vacs.length - 1];
+      const dias = Math.round((Date.now() - zB(ult.data)) / 86400000);
+      if (dias > 180) sani.push({ b: a.brinco, t: `ÚLTIMA VACINA HÁ ${dias} DIAS (${ult.nome || 'Vacina'})`, v: 1 });
+    }
+  });
+
+  const { info } = zCZ(mapa || {}, pasto || {}, especie);
+  const abaixoMedia = zAO(rebanho || [], tol);
+  const rec = [];
+  info.forEach((x, i) => {
+    if (!x) return;
+    const nm = nomes[i] || `Piquete ${i + 1}`;
+    if (x.d < 1) rec.push(`Realizar troca imediata do ${nm} (soquete/sobrecarga: ${x.d} dia(s) restante(s)).`);
+    else if (x.d < 5) rec.push(`${nm} próximo do limite de descanso (${x.d} dia(s)): planejar rotação.`);
+  });
+  if (pols.length > 0 && !prc.length) rec.push('Instalar praça de alimentação (bebedouro e cocho) para melhorar o pastejo rotacionado.');
+  if (sani.length) rec.push(`Regularizar calendário sanitário de ${sani.length} animal(is) pendente(s).`);
+  if (abaixoMedia.length) rec.push(`Avaliar nutrição e condição corporal de ${abaixoMedia.length} animal(is) abaixo da média.`);
+  if (!rec.length) rec.push('Manter rotação de piquetes, controle sanitário e registro periódico de pesagens.');
+
+  return {
+    lote,
+    gpdMedio,
+    haT,
+    ua,
+    cargaUaHa,
+    curvaPeso,
+    sani,
+    abaixoMedia,
+    rec,
+    pols,
+    nomes,
+    prc,
+    info,
+    unidade: especie === 'ovinos' ? 'UO' : 'UA',
+    setorLabel: especie === 'ovinos' ? 'OVINOS' : 'BOVINOS DE CORTE',
+    produtorLabel: nomeProdutor || 'Produtor',
+    dataRelatorio: hoje(),
+    cfg,
+  };
+}
+
+function gerarRelatorioTexto(rebanho, nomeProdutor, cfg, ctx = {}) {
+  const totalBov = (rebanho || []).filter((a) => a.especie === 'bovinos').length;
+  const totalOv = (rebanho || []).filter((a) => a.especie === 'ovinos').length;
+  const pesoTotal = (rebanho || []).reduce((s, a) => s + (Number(a.peso) || 0), 0);
+  const dados = calcularDadosRelatorio(
+    rebanho,
+    ctx.mapa || {},
+    ctx.pasto || {},
+    ctx.especie || 'bovinos',
+    nomeProdutor,
+    cfg,
+    ctx.tol ?? 10
+  );
+
+  const linhasAnimais = (rebanho || []).map((a) => {
     const g = gmd(a.pesagens || []);
     const gmdTxt = g ? `${(g.g / 1000).toFixed(2)} kg/dia` : '—';
     return `- ${a.brinco} (${a.especie === 'ovinos' ? 'Ovino' : 'Bovino'}, ${a.raca || '-'}): ${a.peso} kg | Lote: ${a.lote || 'Sem lote'} | GMD: ${gmdTxt}`;
   });
+
   return [
-    `RELATÓRIO COMPLETO DO REBANHO — TAURINOS APP`,
-    `Data: ${hoje()} | Produtor: ${nomeProdutor || 'Produtor'}`,
+    `RELATÓRIO TÉCNICO EXECUTIVO · ${dados.produtorLabel}`,
+    `Data: ${dados.dataRelatorio} | Setor: ${dados.setorLabel} | Taurinos App`,
     `Destino: ${cfg.drive || 'Local'} | Pasta: ${cfg.pasta || 'Relatorios Taurinos'} | Conta: ${cfg.email || 'Não informada'}`,
+    `GPD/GMD Médio: ${dados.gpdMedio === null ? '—' : `${dados.gpdMedio.toFixed(0)} g/dia`} | Carga: ${dados.cargaUaHa === null ? '—' : `${dados.cargaUaHa.toFixed(2)} ${dados.unidade}/ha`} | Sanidade pendente: ${dados.sani.length}`,
     `Total de animais: ${rebanho.length} (${totalBov} bovinos, ${totalOv} ovinos) | Peso vivo somado: ${pesoTotal.toFixed(1)} kg`,
+    ``,
+    `Alerta Sanitário:`,
+    ...(dados.sani.length ? dados.sani.map((s) => `- ${s.b}: ${s.t}`) : ['- Sem pendências sanitárias']),
+    ``,
+    `Recomendações Técnicas:`,
+    ...dados.rec.map((r) => `- ${r}`),
     ``,
     `Detalhamento do rebanho:`,
     ...linhasAnimais,
   ].join('\n');
+}
+
+function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, cfg, tol) {
+  const d = calcularDadosRelatorio(rebanho, mapa, pasto, especie, nomeProdutor, cfg, tol);
+  const pts = d.curvaPeso;
+  let svgGrafico = '<p style="color:#64748b;font-size:13px;">Registre ao menos duas datas de pesagem para exibir a curva de evolução.</p>';
+  if (pts.length >= 2) {
+    const vals = pts.map((p) => Number(p.peso) || 0);
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = maxV - minV || 1;
+    const coords = pts.map((p, idx) => {
+      const x = 55 + (idx / (pts.length - 1)) * 470;
+      const y = 145 - ((p.peso - minV) / span) * 110;
+      return { x, y, label: p.data, val: p.peso };
+    });
+    const polyline = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const metaCoords = coords.map((c, idx) => {
+      const metaVal = minV + (span * (idx / Math.max(1, coords.length - 1))) * 0.92;
+      const yMeta = 145 - ((metaVal - minV) / span) * 110;
+      return `${c.x.toFixed(1)},${yMeta.toFixed(1)}`;
+    }).join(' ');
+
+    svgGrafico = `
+      <svg viewBox="0 0 560 180" style="width:100%;max-width:560px;height:auto;display:block;margin:8px auto;">
+        <line x1="55" y1="35" x2="525" y2="35" stroke="#e2e8f0" stroke-width="1"/>
+        <line x1="55" y1="90" x2="525" y2="90" stroke="#e2e8f0" stroke-width="1"/>
+        <line x1="55" y1="145" x2="525" y2="145" stroke="#cbd5e1" stroke-width="1"/>
+        <text x="48" y="39" font-size="10" text-anchor="end" fill="#64748b">${maxV.toFixed(0)} kg</text>
+        <text x="48" y="94" font-size="10" text-anchor="end" fill="#64748b">${((maxV + minV) / 2).toFixed(0)} kg</text>
+        <text x="48" y="149" font-size="10" text-anchor="end" fill="#64748b">${minV.toFixed(0)} kg</text>
+        <polyline points="${metaCoords}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-dasharray="5 4"/>
+        <polyline points="${polyline}" fill="none" stroke="#15803d" stroke-width="2.5"/>
+        ${coords.map((c) => `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" fill="#15803d"/><text x="${c.x.toFixed(1)}" y="165" font-size="10" text-anchor="middle" fill="#475569">${escaparHtml(c.label.slice(0, 5))}</text>`).join('')}
+      </svg>
+      <div style="display:flex;gap:18px;justify-content:center;font-size:12px;color:#334155;">
+        <span><strong style="color:#15803d;">—</strong> Evolução Real</span>
+        <span><strong style="color:#3b82f6;">---</strong> Referência / Meta</span>
+      </div>
+    `;
+  }
+
+  let svgMapa = '<p style="color:#64748b;font-size:13px;">Nenhum piquete cadastrado no mapa.</p>';
+  if (d.pols.length > 0) {
+    const vb = zU(d.pols.flat());
+    const u = vb.w / 300;
+    const corVoisin = (i) => {
+      const inf = d.info[i];
+      if (!inf) return '#94a3b8';
+      if (inf.d < 1) return '#ef4444';
+      if (inf.d < 5) return '#eab308';
+      return '#16a34a';
+    };
+    svgMapa = `
+      <svg viewBox="${vb.x} ${0 - (vb.y + vb.h)} ${vb.w} ${vb.h}" style="width:100%;max-height:240px;display:block;margin:8px auto;background:#f8fafc;border-radius:8px;">
+        ${d.pols.map((q, i) => {
+          const ptsStr = q.map((c) => `${c[0]},${0 - c[1]}`).join(' ');
+          const c = zCM(q);
+          const inf = d.info[i];
+          const nm = d.nomes[i] || `Piquete ${i + 1}`;
+          return `
+            <polygon points="${ptsStr}" fill="${corVoisin(i)}" fill-opacity="0.85" stroke="#ffffff" stroke-width="${u}"/>
+            <text x="${c[0]}" y="${0 - c[1] - 3 * u}" font-size="${7 * u}" font-weight="700" text-anchor="middle" fill="#ffffff">${escaparHtml(nm)}</text>
+            ${inf ? `<text x="${c[0]}" y="${0 - c[1] + 5 * u}" font-size="${6.5 * u}" text-anchor="middle" fill="#ffffff">${inf.d} d</text>` : ''}
+          `;
+        }).join('')}
+        ${d.prc.map((q) => `<rect x="${q.x - q.lado / 2}" y="${0 - q.y - q.lado / 2}" width="${q.lado}" height="${q.lado}" fill="#0284c7" stroke="#ffffff" stroke-width="${u}"/>`).join('')}
+      </svg>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#334155;margin-top:6px;">
+        <span>🟩 IDEAL (≥ 5 dias)</span>
+        <span>🟨 PRÓX. DESCANSO (&lt; 5 dias)</span>
+        <span>🟥 SOQUETE - SOBRECARGA - AÇÃO IMEDIATA (&lt; 1 dia)</span>
+      </div>
+    `;
+  }
+
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<title>Relatório Técnico Executivo — Taurinos App</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 20px; }
+  .sheet { max-width: 820px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 24px; box-shadow: 0 4px 16px rgba(15,23,42,0.08); }
+  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #14532d; padding-bottom: 14px; margin-bottom: 18px; }
+  .header h1 { margin: 0 0 6px; font-size: 20px; color: #14532d; }
+  .meta { font-size: 12px; color: #475569; }
+  .brand { font-weight: 700; color: #14532d; font-size: 14px; }
+  .section { margin-bottom: 18px; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; }
+  .section h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.4px; color: #1e293b; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .kpi { border-radius: 8px; padding: 12px; text-align: center; }
+  .kpi.green { background: #dcfce7; color: #14532d; }
+  .kpi.warn { background: #fef9c3; color: #854d0e; }
+  .kpi small { display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+  .kpi strong { font-size: 18px; }
+  ul { margin: 6px 0 0; padding-left: 18px; }
+  li { margin-bottom: 6px; font-size: 13px; color: #1e293b; }
+  @media print { body { background: #fff; padding: 0; } .sheet { box-shadow: none; max-width: 100%; } }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="header">
+      <div>
+        <h1>RELATÓRIO TÉCNICO EXECUTIVO · ${escaparHtml(d.produtorLabel)}</h1>
+        <div class="meta">PERÍODO / DATA: ${escaparHtml(d.dataRelatorio)} · SETOR: ${escaparHtml(d.setorLabel)} · ${d.lote.length} ANIMAL(IS)</div>
+      </div>
+      <div class="brand">🐂 Taurinos App</div>
+    </div>
+
+    <div class="section">
+      <h2>Resumo de Desempenho (KPIs)</h2>
+      <div class="kpis">
+        <div class="kpi green"><small>GANHO MÉDIO (GPD/GMD)</small><strong>${d.gpdMedio === null ? '—' : `${d.gpdMedio.toFixed(0)} g/dia`}</strong></div>
+        <div class="kpi green"><small>CARGA ANIMAL ATUAL</small><strong>${d.cargaUaHa === null ? '—' : `${d.cargaUaHa.toFixed(2)} ${d.unidade}/ha`}</strong></div>
+        <div class="kpi ${d.sani.length ? 'warn' : 'green'}"><small>SANIDADE</small><strong>${d.sani.length} Pendente(s)</strong></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Gráfico de Evolução de Peso</h2>
+      ${svgGrafico}
+    </div>
+
+    <div class="section">
+      <h2>Mapa de Lotação (Piquetes — Sistema Voisin)</h2>
+      ${svgMapa}
+    </div>
+
+    <div class="section">
+      <h2>Alerta Sanitário (Semáforo)</h2>
+      ${d.sani.length === 0
+        ? '<p style="margin:0;font-size:13px;color:#15803d;">🟢 Sem pendências sanitárias identificadas no lote.</p>'
+        : `<ul>${d.sani.map((s) => `<li>${s.v === 2 ? '🔴' : '🟡'} <strong>${escaparHtml(s.b)}</strong>: ${escaparHtml(s.t)}</li>`).join('')}</ul>`}
+    </div>
+
+    <div class="section">
+      <h2>Recomendações Técnicas</h2>
+      <ul>${d.rec.map((r) => `<li>${escaparHtml(r)}</li>`).join('')}</ul>
+    </div>
+  </div>
+</body>
+</html>`;
 }
 
 function baixarArquivo(conteudo, nomeArquivo, mimeType) {
@@ -1005,7 +1268,7 @@ function MiniMapa({ mapa, pasto, especie, status }) {
   };
   return (
     <div className="card">
-      <h3>🗺️ {status ? 'Mapa de lotação (piquetes)' : 'Mapa dos piquetes'}</h3>
+      <h3>🗺️ {status ? 'Mapa de lotação (piquetes — Sistema Voisin)' : 'Mapa dos piquetes'}</h3>
       <svg viewBox={`${vb.x} ${0 - (vb.y + vb.h)} ${vb.w} ${vb.h}`} className="mapa">
         {pols.map((q, i) => {
           const c = zCM(q);
@@ -1022,50 +1285,16 @@ function MiniMapa({ mapa, pasto, especie, status }) {
         {prc.map((q, i) => <rect key={'p' + i} x={q.x - q.lado / 2} y={0 - q.y - q.lado / 2} width={q.lado} height={q.lado} fill="#22a6d9" stroke="#fff" strokeWidth={u} />)}
       </svg>
       {status
-        ? <p className="muted">🟩 5 dias ou mais de capim · 🟨 menos de 5 · 🟥 menos de 1 (sobrecarga) · ⬜ sem lote</p>
+        ? <p className="muted">🟩 IDEAL (≥ 5 dias) · 🟨 PRÓX. DESCANSO (&lt; 5 dias) · 🟥 SOQUETE - SOBRECARGA - AÇÃO IMEDIATA (&lt; 1 dia) · ⬜ sem lote</p>
         : <p className="muted">{temLots ? 'Animais em cada piquete e dias de capim.' : 'Lote no piquete 1; dias = quanto pode ficar em cada piquete.'}</p>}
     </div>
   );
 }
 
 function Relatorio({ rebanho, mapa, pasto, especie, nome, cfg, tol, onClose }) {
-  const lote = rebanho.filter((a) => a.especie === especie);
-  const gs = lote.map((a) => gmd(a.pesagens)).filter((g) => g);
-  const zDR = gs.length ? gs.reduce((t, g) => t + g.g, 0) / gs.length : null;
-  const pols = mapa.pols || [];
-  const haT = pols.reduce((t, q) => t + zAD(q, mapa.pracas) / 10000, 0);
-  const ua = lote.reduce((t, a) => t + a.peso, 0) / (especie === 'ovinos' ? 50 : 450);
-  const zDA = [];
-  lote.forEach((a) => a.pesagens.forEach((p) => { if (!zDA.includes(p.data)) zDA.push(p.data); }));
-  zDA.sort((x, y) => zB(x) - zB(y));
-  const zEX = zDA.map((d) => {
-    const zDS = [];
-    lote.forEach((a) => {
-      const ate = zI(a.pesagens).filter((p) => zB(p.data) <= zB(d));
-      if (ate.length) zDS.push(ate[ate.length - 1].peso);
-    });
-    return { data: d, peso: zDS.reduce((t, x) => t + x, 0) / zDS.length };
-  });
-  const sani = [];
-  lote.forEach((a) => {
-    if (!a.vacinacoes.length) { sani.push({ b: a.brinco, t: 'sem vacina registrada', v: 2 }); return; }
-    const ult = zI(a.vacinacoes)[a.vacinacoes.length - 1];
-    const d = Math.round((Date.now() - zB(ult.data)) / 86400000);
-    if (d > 180) sani.push({ b: a.brinco, t: 'última vacina há ' + d + ' dias', v: 1 });
-  });
-  const { info } = zCZ(mapa, pasto, especie);
-  const zBX = zAO(rebanho, tol);
-  const rec = [];
-  info.forEach((x, i) => {
-    if (!x) return;
-    if (x.d < 1) rec.push(mapa.nomes[i] + ' em sobrecarga: reduza os animais ou troque de piquete.');
-    else if (x.d < 5) rec.push(mapa.nomes[i] + ' perto do limite (' + x.d + ' dias): planeje a troca.');
-  });
-  if (pols.length > 0 && !(mapa.pracas || []).length) rec.push('Instale praça de alimentação (bebedouro e cocho) nos piquetes.');
-  if (sani.length) rec.push(sani.length + ' animal(is) com vacinação pendente: confirme o calendário com o técnico.');
-  if (zBX.length) rec.push(zBX.length + ' animal(is) abaixo do peso médio: avalie alimentação e sanidade com o técnico.');
-  if (!rec.length) rec.push('Sem alertas: mantenha o manejo e registre as pesagens.');
-  const un = especie === 'ovinos' ? 'UO' : 'UA';
+  const dados = calcularDadosRelatorio(rebanho, mapa, pasto, especie, nome, cfg, tol);
+  const { lote, gpdMedio: zDR, haT, ua, cargaUaHa, curvaPeso: zEX, sani, abaixoMedia: zBX, rec, unidade: un } = dados;
+
   return (
     <div className="rel">
       <div className="barra noprint">
@@ -1075,30 +1304,30 @@ function Relatorio({ rebanho, mapa, pasto, especie, nome, cfg, tol, onClose }) {
       <div className="folha">
         <div className="card noprint" style={{ borderLeft: '4px solid #a9801f' }}>
           <h3>📤 Envio para o Drive</h3>
-          <p><strong>{cfg.drive}</strong> · pasta <strong>{cfg.pasta}</strong>{cfg.email ? ' · conta ' + cfg.email : ''}</p>
+          <p><strong>{cfg.drive || 'Local'}</strong> · pasta <strong>{cfg.pasta || 'Relatorios Taurinos'}</strong>{cfg.email ? ' · conta ' + cfg.email : ''}</p>
           {zCT
             ? <div className="ok">✅ Relatório enviado para o {cfg.drive}.</div>
             : <div className="alert">Use a aba Perfil para criar a pasta, informar o e-mail da conta e enviar o relatório + planilha do rebanho (com fallback local offline).</div>}
         </div>
         <div className="card">
-          <h3>RELATÓRIO TÉCNICO EXECUTIVO · {nome}</h3>
-          <p className="muted">Data: {hoje()} · Setor: {especie === 'ovinos' ? 'Ovinos' : 'Bovinos'} · {lote.length} animal(is) · Taurinos App</p>
+          <h3>RELATÓRIO TÉCNICO EXECUTIVO · {nome || 'Produtor'}</h3>
+          <p className="muted">Data: {hoje()} · Setor: {especie === 'ovinos' ? 'Ovinos' : 'Bovinos de Corte'} · {lote.length} animal(is) · Taurinos App</p>
         </div>
         <div className="card">
-          <h3>Resumo de desempenho</h3>
+          <h3>Resumo de desempenho (KPIs)</h3>
           <div className="kpis3">
-            <div className="kpi" style={{ background: '#e3f4ea' }}><span>Ganho médio diário</span><strong>{zDR === null ? '—' : zDR.toFixed(0)}<small> g/dia</small></strong></div>
-            <div className="kpi" style={{ background: '#e3f4ea' }}><span>Carga atual</span><strong>{haT > 0 ? (ua / haT).toFixed(2) : '—'}<small> {un}/ha</small></strong></div>
+            <div className="kpi" style={{ background: '#e3f4ea' }}><span>Ganho médio diário (GPD/GMD)</span><strong>{zDR === null ? '—' : zDR.toFixed(0)}<small> g/dia</small></strong></div>
+            <div className="kpi" style={{ background: '#e3f4ea' }}><span>Carga animal atual</span><strong>{cargaUaHa === null ? '—' : cargaUaHa.toFixed(2)}<small> {un}/ha</small></strong></div>
             <div className="kpi" style={{ background: sani.length ? '#fff1c9' : '#e3f4ea' }}><span>Sanidade</span><strong>{sani.length}<small> pendente(s)</small></strong></div>
           </div>
         </div>
         <div className="card">
-          <h3>Evolução do peso do lote</h3>
+          <h3>Gráfico de evolução de peso do lote</h3>
           <Grafico pesagens={zEX} />
         </div>
         <MiniMapa mapa={mapa} pasto={pasto} especie={especie} status />
         <div className="card">
-          <h3>Alerta sanitário</h3>
+          <h3>Alerta sanitário (semáforo)</h3>
           {sani.length === 0 && <p>🟢 Nenhum animal com vacinação pendente.</p>}
           {sani.map((x) => <p key={x.b}>{x.v === 2 ? '🔴' : '🟡'} {x.b}: {x.t}</p>)}
         </div>
@@ -1212,10 +1441,14 @@ export default function App() {
 
     setEnviandoDrive(true);
     const dataArq = hoje().replace(/\//g, '-');
+    const cfgAtual = { ...zE, pasta: nomePasta, email: emailConta };
+    const ctxRel = { mapa, pasto, especie, tol: zDE };
     const csvConteudo = gerarPlanilhaRebanhoCsv(rebanho);
-    const relConteudo = gerarRelatorioTexto(rebanho, zM, { ...zE, pasta: nomePasta, email: emailConta });
+    const relHtmlConteudo = gerarRelatorioHtml(rebanho, mapa, pasto, especie, zM, cfgAtual, zDE);
+    const relResumoTexto = gerarRelatorioTexto(rebanho, zM, cfgAtual, ctxRel);
     const nomeCsv = `planilha-rebanho-${dataArq}.csv`;
-    const nomeRel = `relatorio-rebanho-${dataArq}.txt`;
+    const nomeRelHtml = `relatorio-tecnico-${dataArq}.html`;
+    const nomeRelTxt = `relatorio-rebanho-${dataArq}.txt`;
 
     let enviadoNuvem = false;
     let avisoFallback = '';
@@ -1230,7 +1463,7 @@ export default function App() {
         } else {
           const token = await solicitarTokenGoogle(gId);
           const folderId = await obterOuCriarPastaGoogleDrive(token, nomePasta);
-          await uploadArquivoGoogleDrive(token, folderId, nomeRel, relConteudo, 'text/plain;charset=utf-8');
+          await uploadArquivoGoogleDrive(token, folderId, nomeRelHtml, relHtmlConteudo, 'text/html;charset=utf-8');
           await uploadArquivoGoogleDrive(token, folderId, nomeCsv, csvConteudo, 'text/csv;charset=utf-8');
           enviadoNuvem = true;
         }
@@ -1240,7 +1473,7 @@ export default function App() {
           avisoFallback = 'Client ID do OneDrive não configurado: arquivos salvos localmente como fallback seguro.';
         } else {
           const token = await autenticarOneDrive(mId);
-          await uploadArquivoOneDrive(token, nomePasta, nomeRel, relConteudo, 'text/plain;charset=utf-8');
+          await uploadArquivoOneDrive(token, nomePasta, nomeRelHtml, relHtmlConteudo, 'text/html;charset=utf-8');
           await uploadArquivoOneDrive(token, nomePasta, nomeCsv, csvConteudo, 'text/csv;charset=utf-8');
           enviadoNuvem = true;
         }
@@ -1250,7 +1483,8 @@ export default function App() {
     }
 
     // Fallback local seguro: sempre garante que relatório e planilha fiquem salvos localmente
-    baixarArquivo(relConteudo, nomeRel, 'text/plain;charset=utf-8;');
+    baixarArquivo(relHtmlConteudo, nomeRelHtml, 'text/html;charset=utf-8;');
+    baixarArquivo(relResumoTexto, nomeRelTxt, 'text/plain;charset=utf-8;');
     baixarArquivo(csvConteudo, nomeCsv, 'text/csv;charset=utf-8;');
 
     setEnviandoDrive(false);
@@ -1260,7 +1494,7 @@ export default function App() {
       email: emailConta,
       enviadoNuvem,
       avisoFallback,
-      resumoTexto: relConteudo,
+      resumoTexto: relResumoTexto,
     });
 
     if (enviadoNuvem) {
@@ -1271,7 +1505,7 @@ export default function App() {
   };
 
   const compartilharNoWhatsApp = () => {
-    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioTexto(rebanho, zM, zE);
+    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioTexto(rebanho, zM, zE, { mapa, pasto, especie, tol: zDE });
     const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
