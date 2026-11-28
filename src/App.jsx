@@ -1,4 +1,4 @@
-// Taurinos v26 arquivo unico com ErrorBoundary contra tela branca, tela Relatorio, sair do modulo, area de transferencia estruturada, PDF A4 e Drive (drive.file)
+// Taurinos v27 arquivo unico com menu ⋮ no Relatorio, ErrorBoundary, croqui vetorial, PDF A4 e Drive (drive.file)
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
@@ -1472,7 +1472,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
                   x={c[0]}
                   y={c[1] + 4.5 * u}
                   fontSize={6.2 * u}
-                  textAnchor="middle"
+                  text-anchor="middle"
                   fill="#ffffff"
                 >
                   {inf.d} d
@@ -1503,7 +1503,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
           y={escalaY - 4.5 * u}
           fontSize={6.5 * u}
           fontWeight="700"
-          textAnchor="middle"
+          text-anchor="middle"
           fill="#0f172a"
         >
           Escala: {escala.rotulo}
@@ -1552,7 +1552,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
         {[yMin, (yMin + yMax) / 2, yMax].map((tick, i) => (
           <g key={i}>
             <line x1="46" x2="286" y1={yPos(tick)} y2={yPos(tick)} stroke="#d9e4dd" />
-            <text x="41" y={yPos(tick) + 3} fontSize="8.5" textAnchor="end" fill="#6b7a72">
+            <text x="41" y={yPos(tick) + 3} fontSize="8.5" text-anchor="end" fill="#6b7a72">
               {tick.toFixed(0)} kg
             </text>
           </g>
@@ -1563,7 +1563,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
           return (
             <g key={serie.lote}>
               {serie.pontos.length > 1 && (
-                <polyline points={pts} fill="none" stroke={serie.cor} strokeWidth="2.2" />
+                <polyline points={pts} fill="none" stroke={serie.cor} stroke-width="2.2" />
               )}
               {serie.pontos.map((p, i) => (
                 <circle
@@ -1573,7 +1573,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
                   r="3.5"
                   fill="#ffffff"
                   stroke={serie.cor}
-                  strokeWidth="2"
+                  stroke-width="2"
                 />
               ))}
             </g>
@@ -1581,7 +1581,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
         })}
 
         <text x="46" y="140" fontSize="8.5" fill="#6b7a72">{String(todasDatas[0] || '').slice(0, 5)}</text>
-        <text x="286" y="140" fontSize="8.5" textAnchor="end" fill="#6b7a72">
+        <text x="286" y="140" fontSize="8.5" text-anchor="end" fill="#6b7a72">
           {String(todasDatas[todasDatas.length - 1] || '').slice(0, 5)}
         </text>
       </svg>
@@ -1630,8 +1630,8 @@ function MiniMapa({ mapa, pasto, especie, status }) {
           return (
             <g key={i}>
               <polygon points={pts(q)} fill={cor(i)} fillOpacity="0.8" stroke="#fff" strokeWidth={u} />
-              {zEE && <text x={c[0]} y={c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{mapa?.nomes?.[i]}</text>}
-              {zEE && inf && <text x={c[0]} y={c[1] + 4 * u} fontSize={7 * u} textAnchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
+              {zEE && <text x={c[0]} y={c[1] - 4 * u} fontSize={7 * u} fontWeight="700" text-anchor="middle" fill="#fff">{mapa?.nomes?.[i]}</text>}
+              {zEE && inf && <text x={c[0]} y={c[1] + 4 * u} fontSize={7 * u} text-anchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
             </g>
           );
         })}
@@ -1663,9 +1663,11 @@ function TelaRelatorio({
   modoA4Impressao,
   setModoA4Impressao,
 }) {
+  const [menuAcoesAberto, setMenuAcoesAberto] = useState(false);
   const d = construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nome, filtroPeriodo, tol);
 
   const acionarGerarPdfA4 = () => {
+    setMenuAcoesAberto(false);
     setModoA4Impressao(true);
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -1678,35 +1680,95 @@ function TelaRelatorio({
   return (
     <div className={modoA4Impressao ? 'rel rel-a4-print' : 'rel'}>
       {!modoA4Impressao && (
-        <div className="barra noprint">
-          <button type="button" className="btn red sm" onClick={onSairModulo}>
-            ← Sair do módulo
-          </button>
-          <button type="button" className="btn green" onClick={acionarGerarPdfA4}>
-            📄 Gerar PDF (A4)
-          </button>
-          <button
-            type="button"
-            className="btn sel"
-            onClick={onConectarDrive}
-          >
-            {driveConectado ? '✅ Google Drive conectado' : '🔐 Conectar Google Drive'}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={salvandoDrive}
-            onClick={onGerarESalvarDrive}
-          >
-            {salvandoDrive ? 'Enviando...' : '☁️ Gerar e salvar no Drive'}
-          </button>
-          <button
-            type="button"
-            className="btn sel"
-            onClick={onCopiarAreaTransferencia}
-          >
-            📋 Copiar p/ área de transferência
-          </button>
+        <div
+          className="barra noprint"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            position: 'relative',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button type="button" className="btn red sm" onClick={onSairModulo}>
+              ← Sair do módulo
+            </button>
+            <button type="button" className="btn green sm" onClick={acionarGerarPdfA4}>
+              📄 Gerar PDF (A4)
+            </button>
+          </div>
+
+          <div style={{ position: 'relative' }}>
+            <button
+              type="button"
+              aria-label="Mais opções do relatório"
+              title="Mais opções do relatório"
+              onClick={() => setMenuAcoesAberto((prev) => !prev)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '10px',
+                border: '1px solid rgba(17, 75, 45, 0.25)',
+                background: '#ffffff',
+                color: '#114b2d',
+                fontSize: '19px',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              ⋮
+            </button>
+
+            {menuAcoesAberto && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 42,
+                  right: 0,
+                  zIndex: 1000,
+                  background: '#ffffff',
+                  border: '1px solid #d1d5db',
+                  borderRadius: '12px',
+                  padding: '8px',
+                  width: '245px',
+                  boxShadow: '0 8px 20px rgba(0,0,0,0.22)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn sm sel"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => { setMenuAcoesAberto(false); onConectarDrive(); }}
+                >
+                  {driveConectado ? '✅ Google Drive conectado' : '🔐 Conectar Google Drive'}
+                </button>
+                <button
+                  type="button"
+                  className="btn sm green"
+                  style={{ justifyContent: 'flex-start' }}
+                  disabled={salvandoDrive}
+                  onClick={() => { setMenuAcoesAberto(false); onGerarESalvarDrive(); }}
+                >
+                  {salvandoDrive ? 'Enviando...' : '☁️ Gerar e salvar no Drive'}
+                </button>
+                <button
+                  type="button"
+                  className="btn sm"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => { setMenuAcoesAberto(false); onCopiarAreaTransferencia(); }}
+                >
+                  📋 Copiar p/ área de transferência
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1832,6 +1894,15 @@ function TelaRelatorio({
           <h3>Gráfico de peso por lote</h3>
           <GraficoPesoPorLote seriesPorLote={d.seriesPorLote} />
         </div>
+
+        {!modoA4Impressao && (
+          <div className="card noprint" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <small className="muted">Taurinos App · {d.dataEmissao}</small>
+            <button type="button" className="btn red sm" onClick={onSairModulo}>
+              Sair do módulo
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -2239,7 +2310,7 @@ function TaurinosConteudo() {
       <div className="col">
         {aba !== 'Mapa' && (
           <header className="head">
-            <div><h1>Painel de Gestão · Campo Grande</h1><small>Senar MS · v26 RELATORIO</small></div>
+            <div><h1>Painel de Gestão · Campo Grande</h1><small>Senar MS · v27 RELATORIO</small></div>
             <div className="user">{zM}</div>
           </header>)}
 
