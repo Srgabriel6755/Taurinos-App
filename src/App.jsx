@@ -1,10 +1,66 @@
-// Taurinos v25 arquivo unico com tela Relatorio, sair do modulo, area de transferencia estruturada, PDF A4 e Drive (drive.file)
+// Taurinos v26 arquivo unico com ErrorBoundary contra tela branca, tela Relatorio, sair do modulo, area de transferencia estruturada, PDF A4 e Drive (drive.file)
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
 
 const GOOGLE_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '';
 const ONEDRIVE_CLIENT_ID = import.meta.env?.VITE_ONEDRIVE_CLIENT_ID || '';
+
+class ErrorBoundaryTaurinos extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMsg: error?.message || 'Erro inesperado ao renderizar a aplicação.',
+    };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('Erro capturado no Taurinos:', error, info);
+  }
+
+  limparDadosLocaisERecarregar = () => {
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith('taurinos:'))
+        .forEach((k) => localStorage.removeItem(k));
+    } catch {}
+    this.setState({ hasError: false, errorMsg: '' });
+    window.location.reload();
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 24, fontFamily: 'Arial, sans-serif', maxWidth: 520, margin: '40px auto', background: '#fff', borderRadius: 12, border: '1px solid #fecaca' }}>
+          <h2 style={{ color: '#b91c1c', marginTop: 0 }}>Ocorreu um erro ao carregar a tela</h2>
+          <p style={{ color: '#334155', fontSize: 14 }}>{this.state.errorMsg}</p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, errorMsg: '' })}
+              style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer' }}
+            >
+              Tentar novamente
+            </button>
+            <button
+              type="button"
+              onClick={this.limparDadosLocaisERecarregar}
+              style={{ padding: '10px 14px', borderRadius: 8, border: 'none', background: '#114b2d', color: '#fff', cursor: 'pointer' }}
+            >
+              Limpar cache local e recarregar
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const zCL = {
   bovinos: [
@@ -21,43 +77,80 @@ const zEA = {
   bovinos: ['Nelore', 'Angus', 'Brahman', 'Brangus', 'Cruzado', 'Outra'],
   ovinos: ['Dorper', 'Santa Inês', 'Texel', 'Cruzado', 'Outra'],
 };
-const zC = {
-  bovinos: { peso: '350', capim: '2000' },
-  ovinos: { peso: '40', capim: '1500' },
-};
 const zH = 0.5;
 
 const hoje = () => new Date().toLocaleDateString('pt-BR');
-const num = (v) => parseFloat(String(v).replace(',', '.'));
-const zBF = (i) => i.split('-').reverse().join('/');
+const num = (v) => {
+  const n = parseFloat(String(v ?? '').replace(',', '.'));
+  return Number.isFinite(n) ? n : 0;
+};
+const zBF = (i) => (i ? String(i).split('-').reverse().join('/') : hoje());
 const zAR = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-const zB = (t) => { const [d, m, a] = t.split('/').map(Number); return new Date(a, m - 1, d); };
-const zI = (pes) => [...pes].sort((a, b) => zB(a.data) - zB(b.data));
+const zB = (t) => {
+  if (!t || typeof t !== 'string') return new Date(NaN);
+  const [d, m, a] = t.split('/').map(Number);
+  if (!d || !m || !a) return new Date(NaN);
+  return new Date(a, m - 1, d);
+};
+const zI = (pes) => [...(Array.isArray(pes) ? pes : [])].sort((a, b) => {
+  const ta = zB(a?.data).getTime();
+  const tb = zB(b?.data).getTime();
+  if (Number.isNaN(ta) && Number.isNaN(tb)) return 0;
+  if (Number.isNaN(ta)) return -1;
+  if (Number.isNaN(tb)) return 1;
+  return ta - tb;
+});
 function gmd(pes) {
   const o = zI(pes || []);
   if (o.length < 2) return null;
   const a = o[0], b = o[o.length - 1];
-  const dias = Math.round((zB(b.data) - zB(a.data)) / 86400000);
-  return dias > 0 ? { dias, g: ((b.peso - a.peso) / dias) * 1000 } : null;
+  const da = zB(a?.data), db = zB(b?.data);
+  if (Number.isNaN(da.getTime()) || Number.isNaN(db.getTime())) return null;
+  const dias = Math.round((db - da) / 86400000);
+  return dias > 0 ? { dias, g: (((Number(b.peso) || 0) - (Number(a.peso) || 0)) / dias) * 1000 } : null;
 }
 const COR = ['#2f9e6b', '#3b82c4', '#d6a21e', '#8b5cc4', '#d64545', '#4f9d9d'];
-const zF = (p) => Math.abs(p.reduce((s, [x, y], i) => { const [x2, y2] = p[(i + 1) % p.length]; return s + x * y2 - x2 * y; }, 0)) / 2;
-const zCM = (p) => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
-const zAS = (v) => Math.round(v * 10) / 10;
+const zF = (p) => {
+  if (!Array.isArray(p) || p.length < 3) return 0;
+  return Math.abs(p.reduce((s, pt, i) => {
+    const x = Number(pt?.[0]) || 0;
+    const y = Number(pt?.[1]) || 0;
+    const prox = p[(i + 1) % p.length];
+    const x2 = Number(prox?.[0]) || 0;
+    const y2 = Number(prox?.[1]) || 0;
+    return s + x * y2 - x2 * y;
+  }, 0)) / 2;
+};
+const zCM = (p) => {
+  if (!Array.isArray(p) || !p.length) return [0, 0];
+  return [
+    p.reduce((s, q) => s + (Number(q?.[0]) || 0), 0) / p.length,
+    p.reduce((s, q) => s + (Number(q?.[1]) || 0), 0) / p.length,
+  ];
+};
 const zBR = (p, eixo, val, zEP) => {
-  const out = [], zAK = (q) => (zEP ? q[eixo] <= val : q[eixo] >= val);
+  if (!Array.isArray(p) || !p.length) return [];
+  const out = [], zAK = (q) => (zEP ? (Number(q?.[eixo]) || 0) <= val : (Number(q?.[eixo]) || 0) >= val);
   p.forEach((a, i) => {
-    const b = p[(i + 1) % p.length], ia = zAK(a), ib = zAK(b);
-    if (ia) out.push(a);
-    if (ia !== ib) { const t = (val - a[eixo]) / (b[eixo] - a[eixo]); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    const b = p[(i + 1) % p.length];
+    const ax = Number(a?.[0]) || 0, ay = Number(a?.[1]) || 0;
+    const bx = Number(b?.[0]) || 0, by = Number(b?.[1]) || 0;
+    const ia = zAK([ax, ay]), ib = zAK([bx, by]);
+    if (ia) out.push([ax, ay]);
+    if (ia !== ib) {
+      const denom = (eixo === 0 ? bx - ax : by - ay);
+      const t = denom !== 0 ? (val - (eixo === 0 ? ax : ay)) / denom : 0;
+      out.push([ax + (bx - ax) * t, ay + (by - ay) * t]);
+    }
   });
   return out;
 };
 const zBG = (p, eixo, de, ate) => zBR(zBR(p, eixo, de, false), eixo, ate, true);
 function zU(pts) {
-  if (!pts.length) return { x: 0, y: 0, w: 400, h: 300 };
-  const xs = pts.map((q) => Number(q[0]) || 0);
-  const ys = pts.map((q) => Number(q[1]) || 0);
+  const validos = (Array.isArray(pts) ? pts : []).filter((q) => Array.isArray(q) && q.length >= 2);
+  if (!validos.length) return { x: 0, y: 0, w: 400, h: 300 };
+  const xs = validos.map((q) => Number(q[0]) || 0);
+  const ys = validos.map((q) => Number(q[1]) || 0);
   const minX = Math.min(...xs), maxX = Math.max(...xs);
   const minY = Math.min(...ys), maxY = Math.max(...ys);
   const spanX = Math.max(maxX - minX, 20) * 1.25;
@@ -71,7 +164,7 @@ function zU(pts) {
     h,
   };
 }
-const brl = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
 
 function escaparCsv(v) {
   const s = String(v ?? '');
@@ -87,8 +180,10 @@ function escaparHtml(v) {
 }
 
 function calcularEscalaCroqui(pols) {
-  if (!Array.isArray(pols) || !pols.length) return { metros: 50, rotulo: '50 m' };
-  const xs = pols.flat().map((p) => Number(p[0]) || 0);
+  const validos = (Array.isArray(pols) ? pols : []).filter(Array.isArray);
+  if (!validos.length) return { metros: 50, rotulo: '50 m' };
+  const xs = validos.flat().map((p) => Number(p?.[0]) || 0);
+  if (!xs.length) return { metros: 50, rotulo: '50 m' };
   const spanX = Math.max(...xs) - Math.min(...xs);
   const alvo = spanX > 0 ? spanX * 0.25 : 50;
   const degraus = [10, 20, 25, 50, 100, 200, 500, 1000];
@@ -131,33 +226,33 @@ function gerarPlanilhaRebanhoCsv(rebanho) {
     'Diagnostico / Postura',
     'Observacoes / Manejo',
   ];
-  const linhas = (rebanho || []).map((a) => {
-    const g = gmd(a.pesagens || []);
-    const vacs = Array.isArray(a.vacinacoes) ? a.vacinacoes : [];
+  const linhas = (Array.isArray(rebanho) ? rebanho : []).map((a) => {
+    const g = gmd(a?.pesagens || []);
+    const vacs = Array.isArray(a?.vacinacoes) ? a.vacinacoes : [];
     const ultVac = vacs.length ? vacs[vacs.length - 1] : null;
-    const pesoNum = Number(a.peso) || 0;
-    const uaEst = (pesoNum / (a.especie === 'ovinos' ? 50 : 450)).toFixed(2);
-    const histVac = vacs.map((v) => `${v.nome || 'Vacina'} (${v.data || '-'})`).join(' | ');
-    const histPes = zI(a.pesagens || []).map((p) => `${p.data}: ${p.peso}kg`).join(' | ');
+    const pesoNum = Number(a?.peso) || 0;
+    const uaEst = (pesoNum / (a?.especie === 'ovinos' ? 50 : 450)).toFixed(2);
+    const histVac = vacs.map((v) => `${v?.nome || 'Vacina'} (${v?.data || '-'})`).join(' | ');
+    const histPes = zI(a?.pesagens || []).map((p) => `${p?.data}: ${p?.peso}kg`).join(' | ');
     const dataVacTexto = ultVac?.data ? `Data: ${ultVac.data}` : '';
-    const vacinadoFlag = a.vacinou || vacs.length > 0 ? 'Sim' : 'Nao';
+    const vacinadoFlag = a?.vacinou || vacs.length > 0 ? 'Sim' : 'Nao';
 
     return [
-      a.brinco,
-      a.especie === 'ovinos' ? 'Ovino' : 'Bovino',
-      a.raca || '',
-      a.sexo || '',
-      a.lote || 'Sem lote',
+      a?.brinco || '',
+      a?.especie === 'ovinos' ? 'Ovino' : 'Bovino',
+      a?.raca || '',
+      a?.sexo || '',
+      a?.lote || 'Sem lote',
       pesoNum ? pesoNum.toFixed(1) : '',
       g ? (g.g / 1000).toFixed(2) : '',
       uaEst,
       vacinadoFlag,
-      ultVac ? ultVac.nome : (a.vacinaNome || ''),
+      ultVac ? ultVac.nome : (a?.vacinaNome || ''),
       dataVacTexto,
       histVac,
       histPes,
-      a.diagnosticoSaude || '',
-      a.observacoes || '',
+      a?.diagnosticoSaude || '',
+      a?.observacoes || '',
     ].map(escaparCsv).join(';');
   });
   return '\uFEFF' + [cabecalho.map(escaparCsv).join(';'), ...linhas].join('\r\n');
@@ -170,15 +265,17 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
     ? `${dataIni ? zBF(dataIni) : 'Início'} — ${dataFim ? zBF(dataFim) : hoje()}`
     : 'Todo o período registrado';
 
-  const loteBase = (rebanho || []).filter((a) => a.especie === especie);
+  const listaRebanho = Array.isArray(rebanho) ? rebanho : [];
+  const loteBase = listaRebanho.filter((a) => a?.especie === especie);
   const loteFiltrado = loteBase.map((a) => {
-    const pesFiltradas = (a.pesagens || []).filter((p) => dentroDoPeriodo(p.data, dataIni, dataFim));
-    const pesagensEfetivas = pesFiltradas.length ? pesFiltradas : (a.pesagens || []);
+    const pesagensOrig = Array.isArray(a?.pesagens) ? a.pesagens : [];
+    const pesFiltradas = pesagensOrig.filter((p) => dentroDoPeriodo(p?.data, dataIni, dataFim));
+    const pesagensEfetivas = pesFiltradas.length ? pesFiltradas : pesagensOrig;
     const ordenadas = zI(pesagensEfetivas);
-    const pesoAtual = ordenadas.length ? ordenadas[ordenadas.length - 1].peso : (Number(a.peso) || 0);
+    const pesoAtual = ordenadas.length ? (Number(ordenadas[ordenadas.length - 1]?.peso) || 0) : (Number(a?.peso) || 0);
     return {
       ...a,
-      lote: a.lote || 'Sem lote',
+      lote: a?.lote || 'Sem lote',
       peso: pesoAtual,
       pesagens: ordenadas,
     };
@@ -187,20 +284,22 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
   const gs = loteFiltrado.map((a) => gmd(a.pesagens)).filter(Boolean);
   const gpdMedio = gs.length ? gs.reduce((s, x) => s + x.g, 0) / gs.length : null;
 
-  const pols = mapa?.pols || [];
-  const nomes = mapa?.nomes || [];
-  const prc = mapa?.pracas || [];
+  const pols = (Array.isArray(mapa?.pols) ? mapa.pols : []).filter(Array.isArray);
+  const nomes = Array.isArray(mapa?.nomes) ? mapa.nomes : [];
+  const prc = Array.isArray(mapa?.pracas) ? mapa.pracas : [];
   const haT = pols.reduce((s, q) => s + zAD(q, prc) / 10000, 0);
   const divisorUa = especie === 'ovinos' ? 50 : 450;
-  const ua = loteFiltrado.reduce((s, a) => s + (Number(a.peso) || 0), 0) / divisorUa;
+  const ua = loteFiltrado.reduce((s, a) => s + (Number(a?.peso) || 0), 0) / divisorUa;
   const cargaUaHa = haT > 0 ? ua / haT : null;
 
   const gruposPorLote = {};
   loteFiltrado.forEach((a) => {
-    const chaveLote = a.lote || 'Sem lote';
+    const chaveLote = a?.lote || 'Sem lote';
     if (!gruposPorLote[chaveLote]) gruposPorLote[chaveLote] = [];
-    (a.pesagens || []).forEach((p) => {
-      gruposPorLote[chaveLote].push({ data: p.data, peso: Number(p.peso) || 0 });
+    (Array.isArray(a?.pesagens) ? a.pesagens : []).forEach((p) => {
+      if (p?.data) {
+        gruposPorLote[chaveLote].push({ data: p.data, peso: Number(p?.peso) || 0 });
+      }
     });
   });
 
@@ -211,6 +310,7 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
       porData[item.data].push(item.peso);
     });
     const pontos = Object.keys(porData)
+      .filter((dt) => !Number.isNaN(zB(dt).getTime()))
       .sort((x, y) => zB(x) - zB(y))
       .map((dt) => ({
         data: dt,
@@ -225,20 +325,23 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
 
   const sani = [];
   loteFiltrado.forEach((a) => {
-    const vacs = Array.isArray(a.vacinacoes) ? a.vacinacoes : [];
-    if (!vacs.length && !a.vacinou) {
-      sani.push({ b: a.brinco, t: 'Sem vacina registrada', v: 2 });
+    const vacs = Array.isArray(a?.vacinacoes) ? a.vacinacoes : [];
+    if (!vacs.length && !a?.vacinou) {
+      sani.push({ b: a?.brinco || 'Animal', t: 'Sem vacina registrada', v: 2 });
       return;
     }
     if (vacs.length) {
       const ult = zI(vacs)[vacs.length - 1];
-      const dias = Math.round((Date.now() - zB(ult.data)) / 86400000);
-      if (dias > 180) sani.push({ b: a.brinco, t: `Última vacina há ${dias} dias (${ult.nome || 'Vacina'})`, v: 1 });
+      const dtVac = zB(ult?.data);
+      if (!Number.isNaN(dtVac.getTime())) {
+        const dias = Math.round((Date.now() - dtVac.getTime()) / 86400000);
+        if (dias > 180) sani.push({ b: a?.brinco || 'Animal', t: `Última vacina há ${dias} dias (${ult?.nome || 'Vacina'})`, v: 1 });
+      }
     }
   });
 
   const { info } = zCZ(mapa || {}, pasto || {}, especie);
-  const abaixoMedia = zAO(loteFiltrado, tol);
+  const abaixoMedia = zAO(listaRebanho, tol);
   const escala = calcularEscalaCroqui(pols);
 
   return {
@@ -262,11 +365,12 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
 }
 
 function gerarRelatorioAreaTransferencia(rebanho, nomeProdutor, cfg, ctx = {}) {
-  const totalBov = (rebanho || []).filter((a) => a.especie === 'bovinos').length;
-  const totalOv = (rebanho || []).filter((a) => a.especie === 'ovinos').length;
-  const pesoTotal = (rebanho || []).reduce((s, a) => s + (Number(a.peso) || 0), 0);
+  const lista = Array.isArray(rebanho) ? rebanho : [];
+  const totalBov = lista.filter((a) => a?.especie === 'bovinos').length;
+  const totalOv = lista.filter((a) => a?.especie === 'ovinos').length;
+  const pesoTotal = lista.reduce((s, a) => s + (Number(a?.peso) || 0), 0);
   const d = construirDadosTelaRelatorio(
-    rebanho,
+    lista,
     ctx.mapa || {},
     ctx.pasto || {},
     ctx.especie || 'bovinos',
@@ -292,12 +396,12 @@ function gerarRelatorioAreaTransferencia(rebanho, nomeProdutor, cfg, ctx = {}) {
     })
     : ['  • Sem pesagens registradas no período'];
 
-  const linhasAnimais = (rebanho || []).map((a) => {
-    const g = gmd(a.pesagens || []);
+  const linhasAnimais = lista.map((a) => {
+    const g = gmd(a?.pesagens || []);
     const gmdTxt = g ? `${(g.g / 1000).toFixed(2)} kg/dia` : '—';
-    const vacs = Array.isArray(a.vacinacoes) ? a.vacinacoes : [];
-    const ultVac = vacs.length ? vacs[vacs.length - 1].nome : (a.vacinou ? a.vacinaNome || 'Sim' : 'Pendente');
-    return `  • ${a.brinco} [${a.especie === 'ovinos' ? 'Ovino' : 'Bovino'} · ${a.raca || '-'}] — ${a.peso} kg | Lote: ${a.lote || 'Sem lote'} | GMD: ${gmdTxt} | Vacina: ${ultVac}`;
+    const vacs = Array.isArray(a?.vacinacoes) ? a.vacinacoes : [];
+    const ultVac = vacs.length ? vacs[vacs.length - 1]?.nome : (a?.vacinou ? a?.vacinaNome || 'Sim' : 'Pendente');
+    return `  • ${a?.brinco || '-'} [${a?.especie === 'ovinos' ? 'Ovino' : 'Bovino'} · ${a?.raca || '-'}] — ${Number(a?.peso) || 0} kg | Lote: ${a?.lote || 'Sem lote'} | GMD: ${gmdTxt} | Vacina: ${ultVac}`;
   });
 
   const alertaSanitario = d.sani.length
@@ -314,7 +418,7 @@ function gerarRelatorioAreaTransferencia(rebanho, nomeProdutor, cfg, ctx = {}) {
     `📈 *INDICADORES DO PERÍODO*`,
     `  • *GPD / GMD Médio:* ${d.gpdMedio === null ? '—' : `${d.gpdMedio.toFixed(0)} g/dia`}`,
     `  • *Carga Animal:* ${d.cargaUaHa === null ? '—' : `${d.cargaUaHa.toFixed(2)} ${d.unidade}`}`,
-    `  • *Rebanho Total:* ${rebanho.length} (${totalBov} bovinos · ${totalOv} ovinos) · *Peso somado:* ${pesoTotal.toFixed(1)} kg`,
+    `  • *Rebanho Total:* ${lista.length} (${totalBov} bovinos · ${totalOv} ovinos) · *Peso somado:* ${pesoTotal.toFixed(1)} kg`,
     ``,
     `🗺️ *CROQUI DE PIQUETES (VOISIN)*`,
     ...resumoPiquetes,
@@ -350,7 +454,7 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
     svgCroqui = `
       <svg viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" style="width:100%;max-height:250px;display:block;margin:8px auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
         ${d.pols.map((q, i) => {
-          const ptsStr = q.map((c) => `${c[0]},${c[1]}`).join(' ');
+          const ptsStr = q.map((c) => `${Number(c?.[0]) || 0},${Number(c?.[1]) || 0}`).join(' ');
           const c = zCM(q);
           const inf = d.info?.[i];
           const nm = d.nomes?.[i] || `Piquete ${i + 1}`;
@@ -360,7 +464,7 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
             ${inf ? `<text x="${c[0]}" y="${c[1] + 4.5 * u}" font-size="${6.2 * u}" text-anchor="middle" fill="#ffffff">${inf.d} d</text>` : ''}
           `;
         }).join('')}
-        ${(d.prc || []).map((q) => `<rect x="${q.x - q.lado / 2}" y="${q.y - q.lado / 2}" width="${q.lado}" height="${q.lado}" fill="#0284c7" stroke="#ffffff" stroke-width="${u * 0.9}"/>`).join('')}
+        ${(d.prc || []).map((q) => `<rect x="${(Number(q?.x) || 0) - (Number(q?.lado) || 0) / 2}" y="${(Number(q?.y) || 0) - (Number(q?.lado) || 0) / 2}" width="${Number(q?.lado) || 0}" height="${Number(q?.lado) || 0}" fill="#0284c7" stroke="#ffffff" stroke-width="${u * 0.9}"/>`).join('')}
         <line x1="${ex1}" y1="${ey}" x2="${ex2}" y2="${ey}" stroke="#0f172a" stroke-width="${u * 1.4}"/>
         <line x1="${ex1}" y1="${ey - 3 * u}" x2="${ex1}" y2="${ey + 3 * u}" stroke="#0f172a" stroke-width="${u * 1.2}"/>
         <line x1="${ex2}" y1="${ey - 3 * u}" x2="${ex2}" y2="${ey + 3 * u}" stroke="#0f172a" stroke-width="${u * 1.2}"/>
@@ -462,15 +566,17 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
 }
 
 function baixarArquivo(conteudo, nomeArquivo, mimeType) {
-  const blob = new Blob([conteudo], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nomeArquivo;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    const blob = new Blob([conteudo], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nomeArquivo;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {}
 }
 
 async function copiarParaAreaDeTransferencia(texto) {
@@ -881,15 +987,15 @@ function ModuloRebanhoAvancado({
     nomeVacina,
   });
 
-  const filtrados = rebanho.filter((a) => {
+  const filtrados = (Array.isArray(rebanho) ? rebanho : []).filter((a) => {
     const t = busca.trim().toLowerCase();
     if (!t) return true;
     return (
-      String(a.brinco || '').toLowerCase().includes(t) ||
-      String(a.raca || '').toLowerCase().includes(t) ||
-      String(a.lote || '').toLowerCase().includes(t) ||
-      String(a.vacinaNome || '').toLowerCase().includes(t) ||
-      String(a.especie || '').toLowerCase().includes(t)
+      String(a?.brinco || '').toLowerCase().includes(t) ||
+      String(a?.raca || '').toLowerCase().includes(t) ||
+      String(a?.lote || '').toLowerCase().includes(t) ||
+      String(a?.vacinaNome || '').toLowerCase().includes(t) ||
+      String(a?.especie || '').toLowerCase().includes(t)
     );
   });
 
@@ -1182,7 +1288,7 @@ function ModuloRebanhoAvancado({
               />
             )}
             <div style={{ flex: 1 }}>
-              <div><strong>[{a.especie.toUpperCase()}] {a.brinco}</strong> — {a.peso} kg ({a.raca}, {a.sexo})</div>
+              <div><strong>[{String(a.especie || '').toUpperCase()}] {a.brinco}</strong> — {a.peso} kg ({a.raca}, {a.sexo})</div>
               <small className="muted">
                 {a.lote ? `Lote: ${a.lote} · ` : ''}
                 Vacina: {a.vacinou ? `Sim (${a.vacinaNome})` : 'Não'}
@@ -1198,15 +1304,26 @@ function ModuloRebanhoAvancado({
 }
 
 function zBA(zY, valorArroba) {
-  const zCN = zY.especie === 'ovinos' ? 0.48 : 0.52;
-  const pesoCarcaca = zY.peso * zCN;
+  const zCN = zY?.especie === 'ovinos' ? 0.48 : 0.52;
+  const pesoCarcaca = (Number(zY?.peso) || 0) * zCN;
   const arrobas = pesoCarcaca / 15;
-  return { brinco: zY.brinco, especie: zY.especie, pesoVivo: zY.peso, pesoCarcaca, arrobas, valorArroba, valorTotal: arrobas * valorArroba };
+  return { brinco: zY?.brinco, especie: zY?.especie, pesoVivo: Number(zY?.peso) || 0, pesoCarcaca, arrobas, valorArroba, valorTotal: arrobas * valorArroba };
 }
 
 function zO(chave, zCW) {
   const [zDM, zDN] = useState(() => {
-    try { const s = localStorage.getItem(chave); return s ? JSON.parse(s) : zCW; } catch { return zCW; }
+    try {
+      const s = localStorage.getItem(chave);
+      if (!s) return zCW;
+      const parsed = JSON.parse(s);
+      if (Array.isArray(zCW) && !Array.isArray(parsed)) return zCW;
+      if (zCW && typeof zCW === 'object' && !Array.isArray(zCW) && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) {
+        return zCW;
+      }
+      return parsed;
+    } catch {
+      return zCW;
+    }
   });
   useEffect(() => { try { localStorage.setItem(chave, JSON.stringify(zDM)); } catch {} }, [chave, zDM]);
   return [zDM, zDN];
@@ -1227,20 +1344,22 @@ const ABAS = [
   ['Perfil', '👤 Perfil'],
 ];
 
-const zAD = (poly, prc) => (prc || []).reduce((t, q) => t - zF(zBG(zBG(poly, 0, q.x - q.lado / 2, q.x + q.lado / 2), 1, q.y - q.lado / 2, q.y + q.lado / 2)), zF(poly));
+const zAD = (poly, prc) => (Array.isArray(prc) ? prc : []).reduce((t, q) => t - zF(zBG(zBG(poly, 0, (Number(q?.x) || 0) - (Number(q?.lado) || 0) / 2, (Number(q?.x) || 0) + (Number(q?.lado) || 0) / 2), 1, (Number(q?.y) || 0) - (Number(q?.lado) || 0) / 2, (Number(q?.y) || 0) + (Number(q?.lado) || 0) / 2)), zF(poly));
 const zBH = (esp, animais, peso) => (esp === 'ovinos' ? (animais * peso * 35) / 1000 : (animais * peso * 1125) / 45000);
 const zBI = (zEQ, prod, cons) => (cons > 0 ? Math.floor((zEQ * prod * zH) / cons) : 0);
 
 function Grafico({ pesagens }) {
-  if (pesagens.length < 2) return <p className="muted">Registre mais uma pesagem para ver a curva de evolução.</p>;
-  const o = zI(pesagens);
+  const lista = Array.isArray(pesagens) ? pesagens : [];
+  if (lista.length < 2) return <p className="muted">Registre mais uma pesagem para ver a curva de evolução.</p>;
+  const o = zI(lista).filter((p) => !Number.isNaN(zB(p?.data).getTime()));
+  if (o.length < 2) return <p className="muted">Registre mais uma pesagem válida para ver a curva de evolução.</p>;
   const t = o.map((p) => zB(p.data).getTime());
-  const v = o.map((p) => p.peso);
+  const v = o.map((p) => Number(p.peso) || 0);
   const dt = t[t.length - 1] - t[0];
   const lo = Math.min(...v), hi = Math.max(...v), pad = (hi - lo || 1) * 0.15;
   const y0 = lo - pad, y1 = hi + pad;
   const X = (i) => 38 + (dt ? (t[i] - t[0]) / dt : i / (t.length - 1)) * 250;
-  const Y = (p) => 120 - ((p - y0) / (y1 - y0)) * 105;
+  const Y = (p) => 120 - ((p - y0) / (y1 - y0 || 1)) * 105;
   const pts = v.map((p, i) => [X(i), Y(p)]);
   const zEW = hi - lo < 10 ? 1 : 0;
   return (
@@ -1251,8 +1370,8 @@ function Grafico({ pesagens }) {
       <polygon points={pts.map((q) => q.join(',')).join(' ') + ' ' + pts[pts.length - 1][0] + ',120 ' + pts[0][0] + ',120'} fill="#114b2d" opacity="0.1" />
       <polyline points={pts.map((q) => q.join(',')).join(' ')} fill="none" stroke="#114b2d" strokeWidth="2" />
       {pts.map((q, i) => <circle key={i} cx={q[0]} cy={q[1]} r="3.5" fill="#fff" stroke="#114b2d" strokeWidth="2" />)}
-      <text x="38" y="138" fontSize="9" fill="#6b7a72">{o[0].data.slice(0, 5)}</text>
-      <text x="290" y="138" fontSize="9" textAnchor="end" fill="#6b7a72">{o[o.length - 1].data.slice(0, 5)}</text>
+      <text x="38" y="138" fontSize="9" fill="#6b7a72">{String(o[0]?.data || '').slice(0, 5)}</text>
+      <text x="290" y="138" fontSize="9" textAnchor="end" fill="#6b7a72">{String(o[o.length - 1]?.data || '').slice(0, 5)}</text>
     </svg>
   );
 }
@@ -1260,21 +1379,25 @@ function Grafico({ pesagens }) {
 const mt8 = { marginTop: 8 };
 function zAO(rebanho, tol) {
   const out = [];
+  const lista = Array.isArray(rebanho) ? rebanho : [];
   ['bovinos', 'ovinos'].forEach((esp) => {
-    const g = rebanho.filter((a) => a.especie === esp);
+    const g = lista.filter((a) => a?.especie === esp);
     if (g.length < 2) return;
-    const media = g.reduce((t, a) => t + a.peso, 0) / g.length;
+    const media = g.reduce((t, a) => t + (Number(a?.peso) || 0), 0) / g.length;
     g.forEach((a) => {
-      const pct = ((media - a.peso) / media) * 100;
-      if (pct > 0 && pct >= tol) out.push({ brinco: a.brinco, esp, peso: a.peso, media, pct, chave: a.brinco + ':' + a.peso });
+      const pesoVal = Number(a?.peso) || 0;
+      const pct = media > 0 ? ((media - pesoVal) / media) * 100 : 0;
+      if (pct > 0 && pct >= tol) out.push({ brinco: a?.brinco, esp, peso: pesoVal, media, pct, chave: `${a?.brinco}:${pesoVal}` });
     });
   });
   return out.sort((x, y) => y.pct - x.pct);
 }
 function zCZ(mapa, pasto, especie) {
-  const pols = mapa.pols || [], prc = mapa.pracas || [], lots = mapa.lots || [];
+  const pols = (Array.isArray(mapa?.pols) ? mapa.pols : []).filter(Array.isArray);
+  const prc = Array.isArray(mapa?.pracas) ? mapa.pracas : [];
+  const lots = Array.isArray(mapa?.lots) ? mapa.lots : [];
   const areas = pols.map((q) => zAD(q, prc) / 10000);
-  const nG = num(pasto.cabecas), pG = num(pasto.pesoMedio), prG = num(pasto.prod);
+  const nG = num(pasto?.cabecas), pG = num(pasto?.pesoMedio), prG = num(pasto?.prod);
   const zED = nG > 0 && pG > 0 ? zBH(especie, nG, pG) : 0;
   const temLots = lots.some((x) => x);
   const info = pols.map((q, i) => {
@@ -1287,7 +1410,8 @@ function zCZ(mapa, pasto, especie) {
 }
 
 function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
-  if (!pols || !pols.length) {
+  const validos = (Array.isArray(pols) ? pols : []).filter(Array.isArray);
+  if (!validos.length) {
     return (
       <div className="box">
         <strong>Croqui vetorial dos piquetes</strong>
@@ -1298,7 +1422,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
     );
   }
 
-  const vb = zU(pols.flat());
+  const vb = zU(validos.flat());
   const u = vb.w / 300;
   const escalaX1 = vb.x + 12 * u;
   const escalaY = vb.y + vb.h - 12 * u;
@@ -1325,8 +1449,8 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
           display: 'block',
         }}
       >
-        {pols.map((q, i) => {
-          const pts = q.map((c) => `${c[0]},${c[1]}`).join(' ');
+        {validos.map((q, i) => {
+          const pts = q.map((c) => `${Number(c?.[0]) || 0},${Number(c?.[1]) || 0}`).join(' ');
           const c = zCM(q);
           const inf = info?.[i];
           const rotulo = nomes?.[i] || `Piquete ${i + 1}`;
@@ -1358,13 +1482,13 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
           );
         })}
 
-        {(prc || []).map((q, i) => (
+        {(Array.isArray(prc) ? prc : []).map((q, i) => (
           <rect
             key={`prc-${i}`}
-            x={q.x - q.lado / 2}
-            y={q.y - q.lado / 2}
-            width={q.lado}
-            height={q.lado}
+            x={(Number(q?.x) || 0) - (Number(q?.lado) || 0) / 2}
+            y={(Number(q?.y) || 0) - (Number(q?.lado) || 0) / 2}
+            width={Number(q?.lado) || 0}
+            height={Number(q?.lado) || 0}
             fill="#0284c7"
             stroke="#ffffff"
             strokeWidth={u * 0.9}
@@ -1397,18 +1521,18 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
 }
 
 function GraficoPesoPorLote({ seriesPorLote }) {
-  const validas = (seriesPorLote || []).filter((s) => s.pontos && s.pontos.length > 0);
+  const validas = (Array.isArray(seriesPorLote) ? seriesPorLote : []).filter((s) => Array.isArray(s?.pontos) && s.pontos.length > 0);
   if (!validas.length) {
     return <p className="muted">Nenhuma pesagem registrada para o período selecionado.</p>;
   }
 
   const todasDatas = [];
   validas.forEach((s) => s.pontos.forEach((p) => {
-    if (!todasDatas.includes(p.data)) todasDatas.push(p.data);
+    if (p?.data && !todasDatas.includes(p.data)) todasDatas.push(p.data);
   }));
   todasDatas.sort((a, b) => zB(a) - zB(b));
 
-  const todosPesos = validas.flatMap((s) => s.pontos.map((p) => p.peso));
+  const todosPesos = validas.flatMap((s) => s.pontos.map((p) => Number(p?.peso) || 0));
   const minP = Math.min(...todosPesos);
   const maxP = Math.max(...todosPesos);
   const deltaP = maxP - minP || 10;
@@ -1435,7 +1559,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
         ))}
 
         {validas.map((serie) => {
-          const pts = serie.pontos.map((p) => `${xPos(p.data).toFixed(1)},${yPos(p.peso).toFixed(1)}`).join(' ');
+          const pts = serie.pontos.map((p) => `${xPos(p.data).toFixed(1)},${yPos(Number(p.peso) || 0).toFixed(1)}`).join(' ');
           return (
             <g key={serie.lote}>
               {serie.pontos.length > 1 && (
@@ -1445,7 +1569,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
                 <circle
                   key={`${serie.lote}-${i}`}
                   cx={xPos(p.data)}
-                  cy={yPos(p.peso)}
+                  cy={yPos(Number(p.peso) || 0)}
                   r="3.5"
                   fill="#ffffff"
                   stroke={serie.cor}
@@ -1456,9 +1580,9 @@ function GraficoPesoPorLote({ seriesPorLote }) {
           );
         })}
 
-        <text x="46" y="140" fontSize="8.5" fill="#6b7a72">{todasDatas[0]?.slice(0, 5)}</text>
+        <text x="46" y="140" fontSize="8.5" fill="#6b7a72">{String(todasDatas[0] || '').slice(0, 5)}</text>
         <text x="286" y="140" fontSize="8.5" textAnchor="end" fill="#6b7a72">
-          {todasDatas[todasDatas.length - 1]?.slice(0, 5)}
+          {String(todasDatas[todasDatas.length - 1] || '').slice(0, 5)}
         </text>
       </svg>
 
@@ -1466,7 +1590,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
         {validas.map((s) => (
           <span key={s.lote} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <i style={{ width: 10, height: 10, borderRadius: '50%', background: s.cor, display: 'inline-block' }} />
-            <strong>{s.lote}</strong> ({s.pontos[s.pontos.length - 1]?.peso.toFixed(1)} kg)
+            <strong>{s.lote}</strong> ({(Number(s.pontos[s.pontos.length - 1]?.peso) || 0).toFixed(1)} kg)
           </span>
         ))}
       </div>
@@ -1475,7 +1599,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
 }
 
 function MiniMapa({ mapa, pasto, especie, status }) {
-  const pols = mapa.pols || [];
+  const pols = (Array.isArray(mapa?.pols) ? mapa.pols : []).filter(Array.isArray);
   if (pols.length === 0) {
     return (
       <div className="card">
@@ -1484,11 +1608,11 @@ function MiniMapa({ mapa, pasto, especie, status }) {
       </div>
     );
   }
-  const prc = mapa.pracas || [];
+  const prc = Array.isArray(mapa?.pracas) ? mapa.pracas : [];
   const { info, temLots } = zCZ(mapa, pasto, especie);
   const vb = zU(pols.flat());
   const u = vb.w / 300;
-  const pts = (q) => q.map((c) => `${c[0]},${c[1]}`).join(' ');
+  const pts = (q) => q.map((c) => `${Number(c?.[0]) || 0},${Number(c?.[1]) || 0}`).join(' ');
   const cor = (i) => {
     if (!status) return COR[i % COR.length];
     const x = info[i];
@@ -1501,16 +1625,17 @@ function MiniMapa({ mapa, pasto, especie, status }) {
         {pols.map((q, i) => {
           const c = zCM(q);
           const inf = info[i];
-          const zEE = Math.max(...q.map((p) => p[0])) - Math.min(...q.map((p) => p[0])) > 26 * u;
+          const xs = q.map((p) => Number(p?.[0]) || 0);
+          const zEE = (Math.max(...xs) - Math.min(...xs)) > 26 * u;
           return (
             <g key={i}>
               <polygon points={pts(q)} fill={cor(i)} fillOpacity="0.8" stroke="#fff" strokeWidth={u} />
-              {zEE && <text x={c[0]} y={c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{mapa.nomes[i]}</text>}
+              {zEE && <text x={c[0]} y={c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{mapa?.nomes?.[i]}</text>}
               {zEE && inf && <text x={c[0]} y={c[1] + 4 * u} fontSize={7 * u} textAnchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
             </g>
           );
         })}
-        {prc.map((q, i) => <rect key={'p' + i} x={q.x - q.lado / 2} y={q.y - q.lado / 2} width={q.lado} height={q.lado} fill="#22a6d9" stroke="#fff" strokeWidth={u} />)}
+        {prc.map((q, i) => <rect key={'p' + i} x={(Number(q?.x) || 0) - (Number(q?.lado) || 0) / 2} y={(Number(q?.y) || 0) - (Number(q?.lado) || 0) / 2} width={Number(q?.lado) || 0} height={Number(q?.lado) || 0} fill="#22a6d9" stroke="#fff" strokeWidth={u} />)}
       </svg>
       {status
         ? <p className="muted">🟩 5 dias ou mais de capim · 🟨 menos de 5 · 🟥 menos de 1 (sobrecarga) · ⬜ sem lote</p>
@@ -1544,7 +1669,7 @@ function TelaRelatorio({
     setModoA4Impressao(true);
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        window.print();
+        try { window.print(); } catch {}
         setTimeout(() => setModoA4Impressao(false), 300);
       });
     });
@@ -1605,7 +1730,7 @@ function TelaRelatorio({
                   <label>Data inicial:</label>
                   <input
                     type="date"
-                    value={filtroPeriodo.inicio || ''}
+                    value={filtroPeriodo?.inicio || ''}
                     onChange={(e) => setFiltroPeriodo({ ...filtroPeriodo, inicio: e.target.value })}
                   />
                 </div>
@@ -1613,7 +1738,7 @@ function TelaRelatorio({
                   <label>Data final:</label>
                   <input
                     type="date"
-                    value={filtroPeriodo.fim || ''}
+                    value={filtroPeriodo?.fim || ''}
                     onChange={(e) => setFiltroPeriodo({ ...filtroPeriodo, fim: e.target.value })}
                   />
                 </div>
@@ -1712,7 +1837,7 @@ function TelaRelatorio({
   );
 }
 
-export default function App() {
+function TaurinosConteudo() {
   const [zM, zAY] = zO('taurinos:usuario', '');
   const [zEN, zBM] = useState(false);
   const [aba, zDT] = useState('Inicio');
@@ -1740,7 +1865,8 @@ export default function App() {
   const [diag, zDB] = useState(null);
   const [zDC, zCI] = zO('taurinos:alertas_off', []);
 
-  const [rebanho, zAA] = zO('taurinos:rebanho', zAP);
+  const [rebanhoBruto, zAA] = zO('taurinos:rebanho', zAP);
+  const rebanho = Array.isArray(rebanhoBruto) ? rebanhoBruto : zAP;
 
   const notificar = (texto, erro = false) => {
     zCH({ texto, erro });
@@ -1754,7 +1880,8 @@ export default function App() {
   const [zBO, zAI] = useState('');
   const [zP, zK] = useState(null);
   const [pf, zDU] = useState({ data: zAR(), peso: '' });
-  const [mapa, setMapa] = zO('taurinos:mapa2', { modo: 'manual', larg: '400', pts: [], o: null, fechada: false, rot: true, n: '', pols: [], nomes: [] });
+  const [mapaBruto, setMapa] = zO('taurinos:mapa2', { modo: 'manual', larg: '400', pts: [], o: null, fechada: false, rot: true, n: '', pols: [], nomes: [] });
+  const mapa = mapaBruto && typeof mapaBruto === 'object' ? mapaBruto : { modo: 'manual', larg: '400', pts: [], o: null, fechada: false, rot: true, n: '', pols: [], nomes: [] };
 
   const [zEF, zDV] = useState('');
   const [zL, zJ] = useState(null);
@@ -1763,19 +1890,19 @@ export default function App() {
   const [zBQ, zCJ] = useState({ brinco: '', arroba: '310' });
   const [zA, zAJ] = useState(null);
 
-  const zD = (b) => rebanho.find((a) => a.brinco === b);
+  const zD = (b) => rebanho.find((a) => a?.brinco === b);
   const zG = zL && zD(zL);
-  const zX = (brinco, fn) => zAA(rebanho.map((a) => (a.brinco === brinco ? fn(a) : a)));
+  const zX = (brinco, fn) => zAA(rebanho.map((a) => (a?.brinco === brinco ? fn(a) : a)));
 
-  const bovinos = rebanho.filter((a) => a.especie === 'bovinos');
-  const zDD = bovinos.reduce((s, a) => s + a.peso, 0) / 450;
-  const zDE = zE.tol === undefined || zE.tol === '' || isNaN(num(zE.tol)) ? 10 : num(zE.tol);
+  const bovinos = rebanho.filter((a) => a?.especie === 'bovinos');
+  const zDD = bovinos.reduce((s, a) => s + (Number(a?.peso) || 0), 0) / 450;
+  const zDE = zE?.tol === undefined || zE?.tol === '' || Number.isNaN(num(zE?.tol)) ? 10 : num(zE.tol);
   const zDF = zAO(rebanho, zDE);
-  const zEG = zDF.filter((x) => !zDC.includes(x.chave));
+  const zEG = zDF.filter((x) => !(Array.isArray(zDC) ? zDC : []).includes(x.chave));
 
   const zEO = (e) => {
     e.preventDefault();
-    if (!zM.trim()) return notificar('Digite seu nome.', true);
+    if (!String(zM || '').trim()) return notificar('Digite seu nome.', true);
     zBM(true);
   };
 
@@ -1802,7 +1929,7 @@ export default function App() {
   };
 
   const conectarGoogleDrive = async () => {
-    const gId = (zE.googleClientId || GOOGLE_CLIENT_ID || '').trim();
+    const gId = (zE?.googleClientId || GOOGLE_CLIENT_ID || '').trim();
     if (!gId) {
       notificar('Client ID do Google Drive não configurado. Relatório disponível para salvar localmente.', true);
       return '';
@@ -1821,12 +1948,12 @@ export default function App() {
   const gerarESalvarRelatorioNoDrive = async () => {
     setSalvandoDrive(true);
     const dataArq = hoje().replace(/\//g, '-');
-    const nomePasta = (zE.pasta || '').trim() || 'Relatorios Taurinos';
+    const nomePasta = (zE?.pasta || '').trim() || 'Relatorios Taurinos';
     const nomeRelHtml = `relatorio-tecnico-${dataArq}.html`;
     const htmlConteudo = gerarRelatorioHtml(rebanho, mapa, pasto, especie, zM, filtroPeriodo, zDE);
 
     let tokenAtivo = googleToken;
-    const gId = (zE.googleClientId || GOOGLE_CLIENT_ID || '').trim();
+    const gId = (zE?.googleClientId || GOOGLE_CLIENT_ID || '').trim();
 
     if (!tokenAtivo && gId && navigator.onLine) {
       try {
@@ -1886,8 +2013,8 @@ export default function App() {
   };
 
   const criarPastaFluxo = () => {
-    if (!zE.drive) return notificar('Escolha primeiro Google Drive ou OneDrive.', true);
-    const nomePasta = (zE.pasta || '').trim();
+    if (!zE?.drive) return notificar('Escolha primeiro Google Drive ou OneDrive.', true);
+    const nomePasta = (zE?.pasta || '').trim();
     if (!nomePasta) return notificar('Digite o nome da pasta para criar.', true);
     zT({ ...zE, pasta: nomePasta, pastaCriada: true });
     setJanelaEmailAberta(true);
@@ -1903,9 +2030,9 @@ export default function App() {
   };
 
   const enviarRelatorioEPlanilhaDrive = async () => {
-    if (!zE.drive) return notificar('Escolha Google Drive ou OneDrive.', true);
-    const nomePasta = (zE.pasta || '').trim() || 'Relatorios Taurinos';
-    const emailConta = (zE.email || '').trim();
+    if (!zE?.drive) return notificar('Escolha Google Drive ou OneDrive.', true);
+    const nomePasta = (zE?.pasta || '').trim() || 'Relatorios Taurinos';
+    const emailConta = (zE?.email || '').trim();
     if (!emailConta || !emailConta.includes('@')) {
       setJanelaEmailAberta(true);
       return notificar('Informe o e-mail conectado à conta do Drive.', true);
@@ -1929,7 +2056,7 @@ export default function App() {
       if (!navigator.onLine) {
         avisoFallback = 'Sem internet no momento: relatório e planilha salvos localmente como fallback seguro.';
       } else if (zE.drive === 'Google Drive') {
-        const gId = (zE.googleClientId || GOOGLE_CLIENT_ID || '').trim();
+        const gId = (zE?.googleClientId || GOOGLE_CLIENT_ID || '').trim();
         if (!gId) {
           avisoFallback = 'Client ID do Google Drive não configurado: arquivos salvos localmente como fallback seguro.';
         } else {
@@ -1970,14 +2097,17 @@ export default function App() {
     const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioAreaTransferencia(rebanho, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
     try { await copiarParaAreaDeTransferencia(texto); } catch {}
     const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    try { window.open(url, '_blank', 'noopener,noreferrer'); } catch {}
   };
 
   const zCK = async () => {
-    const pop = window.open('', '_blank', 'width=1,height=1');
-    if (pop) pop.close();
+    let popOk = false;
+    try {
+      const pop = window.open('', '_blank', 'width=1,height=1');
+      if (pop) { pop.close(); popOk = true; }
+    } catch {}
     zDB(['Testando...']);
-    const r = ['Internet: ' + (navigator.onLine ? 'sim' : 'não'), 'Janela de login (popup): ' + (pop ? 'permitida' : 'bloqueada')];
+    const r = ['Internet: ' + (navigator.onLine ? 'sim' : 'não'), 'Janela de login (popup): ' + (popOk ? 'permitida' : 'bloqueada')];
     const ping = async (nm, url) => {
       try { const x = await fetch(url); r.push(nm + ': ' + (x.ok ? 'acessível' : 'erro ' + x.status)); } catch { r.push(nm + ': bloqueado'); }
     };
@@ -2025,7 +2155,7 @@ export default function App() {
 
   const zBB = (brinco) => {
     if (!window.confirm(`Remover o animal ${brinco}?`)) return;
-    zAA(rebanho.filter((a) => a.brinco !== brinco));
+    zAA(rebanho.filter((a) => a?.brinco !== brinco));
     if (zP === brinco) zK(null);
     if (zL === brinco) zJ(null);
   };
@@ -2043,9 +2173,9 @@ export default function App() {
     if (!pf.data) return notificar('Informe a data da pesagem.', true);
     if (!(peso > 0)) return notificar('O peso deve ser maior que zero.', true);
     const data = zBF(pf.data);
-    if (zD(zP).pesagens.some((p) => p.data === data)) return notificar('Já existe uma pesagem nessa data.', true);
+    if ((zD(zP)?.pesagens || []).some((p) => p?.data === data)) return notificar('Já existe uma pesagem nessa data.', true);
     zX(zP, (a) => {
-      const pesagens = zI([...a.pesagens, { data, peso }]);
+      const pesagens = zI([...(a?.pesagens || []), { data, peso }]);
       return { ...a, pesagens, peso: pesagens[pesagens.length - 1].peso };
     });
     zDU({ data: zAR(), peso: '' });
@@ -2062,7 +2192,7 @@ export default function App() {
   const zAQ = (e) => {
     e.preventDefault();
     if (!zCU.trim()) return notificar('Informe o nome da vacina.', true);
-    zX(zL, (a) => ({ ...a, vacinou: true, vacinaNome: zCU.trim(), vacinacoes: [...a.vacinacoes, { nome: zCU.trim(), data: hoje() }] }));
+    zX(zL, (a) => ({ ...a, vacinou: true, vacinaNome: zCU.trim(), vacinacoes: [...(a?.vacinacoes || []), { nome: zCU.trim(), data: hoje() }] }));
     zBP('');
     notificar('Vacina registrada.');
   };
@@ -2109,7 +2239,7 @@ export default function App() {
       <div className="col">
         {aba !== 'Mapa' && (
           <header className="head">
-            <div><h1>Painel de Gestão · Campo Grande</h1><small>Senar MS · v25 RELATORIO</small></div>
+            <div><h1>Painel de Gestão · Campo Grande</h1><small>Senar MS · v26 RELATORIO</small></div>
             <div className="user">{zM}</div>
           </header>)}
 
@@ -2118,16 +2248,16 @@ export default function App() {
             {zEG.map((x) => (
               <div key={x.chave} className="alerta">
                 <span>⚠️ <strong>{x.brinco}</strong>: {x.peso} kg, {x.pct.toFixed(0)}% abaixo da média do lote ({x.media.toFixed(0)} kg)</span>
-                <button onClick={() => zCI(zDC.concat([x.chave]))}>✕</button>
+                <button onClick={() => zCI((Array.isArray(zDC) ? zDC : []).concat([x.chave]))}>✕</button>
               </div>
             ))}
           </div>
         )}
         <main className={aba === 'Mapa' ? 'main cheio' : 'main'}>
           {aba === 'Inicio' && (() => {
-            const zQ = (mapa.pols || []).reduce((t, q) => t + zAD(q, mapa.pracas) / 10000, 0);
+            const zQ = (Array.isArray(mapa?.pols) ? mapa.pols : []).reduce((t, q) => t + zAD(q, mapa?.pracas) / 10000, 0);
             const uaHa = zQ > 0 ? zDD / zQ : 0;
-            const zDZ = Math.max(...rebanho.map((a) => a.peso), 1);
+            const zDZ = Math.max(...rebanho.map((a) => Number(a?.peso) || 0), 1);
             return (
               <>
                 <div className="kpis">
@@ -2139,7 +2269,7 @@ export default function App() {
                 <div className="card">
                   <h3>Peso por animal</h3>
                   {rebanho.map((a) => (
-                    <div key={a.brinco} className="bar-row"><span>{a.brinco}</span><div className="bar"><i style={{ width: `${(a.peso / zDZ) * 100}%` }} /></div><b>{a.peso} kg</b></div>
+                    <div key={a.brinco} className="bar-row"><span>{a.brinco}</span><div className="bar"><i style={{ width: `${((Number(a?.peso) || 0) / zDZ) * 100}%` }} /></div><b>{Number(a?.peso) || 0} kg</b></div>
                   ))}
                 </div>
                 <div className="card accent">
@@ -2216,7 +2346,7 @@ export default function App() {
                     <button className="btn sm" type="submit">Buscar</button>
                   </form>
                 </div>
-                {an && (
+                {an && ent && zCE && (
                   <>
                     <div className="card accent">
                       <h3>{an.brinco}</h3>
@@ -2225,7 +2355,7 @@ export default function App() {
                       <div className="kpis">
                         <div className="kpi"><span>Peso de entrada · {ent.data}</span><strong>{ent.peso}<small> kg</small></strong></div>
                         <div className="kpi"><span>Peso atual · {zCE.data}</span><strong>{zCE.peso}<small> kg</small></strong></div>
-                        <div className="kpi"><span>Ganho total</span><strong>{(zCE.peso - ent.peso).toFixed(1)}<small> kg</small></strong></div>
+                        <div className="kpi"><span>Ganho total</span><strong>{((Number(zCE.peso) || 0) - (Number(ent.peso) || 0)).toFixed(1)}<small> kg</small></strong></div>
                         <div className="kpi"><span>GMD acumulado</span><strong>{zEH(g)}<small> kg/dia</small></strong></div>
                       </div>
                       <p className="muted">GMD do último período: {zEH(u)} kg/dia.</p>
@@ -2246,9 +2376,9 @@ export default function App() {
                       {o.map((p, i) => {
                         const ant = o[i - 1];
                         const dias = ant ? Math.round((zB(p.data) - zB(ant.data)) / 86400000) : 0;
-                        const dif = ant ? p.peso - ant.peso : 0;
+                        const dif = ant ? (Number(p.peso) || 0) - (Number(ant.peso) || 0) : 0;
                         return (
-                          <div key={p.data} className="hrow">
+                          <div key={`${p.data}-${i}`} className="hrow">
                             <span>{p.data}</span><b>{p.peso} kg</b>
                             <span className="muted">{ant ? `${dif >= 0 ? '+' : ''}${dif.toFixed(1)} kg em ${dias} d${dias > 0 ? ` · ${(dif / dias).toFixed(2)} kg/dia` : ''}` : 'peso de entrada'}</span>
                           </div>
@@ -2270,11 +2400,11 @@ export default function App() {
               </form>
               {zG && (
                 <div className="box" style={{ marginTop: 10 }}>
-                  <div><strong>Brinco {zG.brinco}</strong> ({zG.especie.toUpperCase()})</div>
+                  <div><strong>Brinco {zG.brinco}</strong> ({String(zG.especie || '').toUpperCase()})</div>
                   <div style={{ margin: '6px 0' }}>
                     <strong>Histórico de Vacinas:</strong>
-                    {zG.vacinacoes.length === 0 && <p className="muted">Nenhuma vacina registrada.</p>}
-                    {zG.vacinacoes.map((v, i) => <div key={i} style={{ color: '#059669' }}>• {v.nome} em {v.data}</div>)}
+                    {!(Array.isArray(zG.vacinacoes) && zG.vacinacoes.length) && <p className="muted">Nenhuma vacina registrada.</p>}
+                    {(Array.isArray(zG.vacinacoes) ? zG.vacinacoes : []).map((v, i) => <div key={i} style={{ color: '#059669' }}>• {v?.nome} em {v?.data}</div>)}
                   </div>
                   <form className="row" onSubmit={zAQ}>
                     <input value={zCU} onChange={(e) => zBP(e.target.value)} placeholder="Nome da Vacina (Ex: Aftosa)" />
@@ -2297,7 +2427,7 @@ export default function App() {
               </form>
               {zA && (
                 <div className="box blue" style={{ marginTop: 10 }}>
-                  <div><strong>Abate - Brinco {zA.brinco} ({zA.especie.toUpperCase()})</strong></div>
+                  <div><strong>Abate - Brinco {zA.brinco} ({String(zA.especie || '').toUpperCase()})</strong></div>
                   <div>• Peso Vivo: <strong>{zA.pesoVivo} kg</strong></div>
                   <div>• Carcaça Estimada: <strong>{zA.pesoCarcaca.toFixed(1)} kg</strong></div>
                   <div>• Arrobas (@): <strong>{zA.arrobas.toFixed(2)} @</strong></div>
@@ -2324,26 +2454,26 @@ export default function App() {
                 <div className="row" style={{ marginBottom: 10 }}>
                   <button
                     type="button"
-                    className={`btn sel ${zE.drive === 'Google Drive' ? 'on' : ''}`}
+                    className={`btn sel ${zE?.drive === 'Google Drive' ? 'on' : ''}`}
                     onClick={() => escolherDriveFluxo('Google Drive')}
                   >
                     ☁️ Google Drive
                   </button>
                   <button
                     type="button"
-                    className={`btn sel ${zE.drive === 'OneDrive' ? 'on' : ''}`}
+                    className={`btn sel ${zE?.drive === 'OneDrive' ? 'on' : ''}`}
                     onClick={() => escolherDriveFluxo('OneDrive')}
                   >
                     ☁️ OneDrive
                   </button>
                 </div>
 
-                {zE.drive && (
+                {zE?.drive && (
                   <div className="box" style={{ marginBottom: 10 }}>
                     <label>2. Criar pasta no {zE.drive}:</label>
                     <div className="row" style={{ marginTop: 6 }}>
                       <input
-                        value={zE.pasta}
+                        value={zE.pasta || ''}
                         onChange={(e) => zT({ ...zE, pasta: e.target.value, pastaCriada: false })}
                         placeholder="Nome da pasta (Ex: Relatorios Taurinos)"
                       />
@@ -2366,19 +2496,19 @@ export default function App() {
                     <label>E-mail da conta do {zE.drive}:</label>
                     <input
                       type="email"
-                      value={zE.email}
+                      value={zE.email || ''}
                       onChange={(e) => zT({ ...zE, email: e.target.value })}
                       placeholder="seu-email@gmail.com ou outlook.com"
                     />
                   </div>
                 )}
 
-                {!janelaEmailAberta && zE.drive && (
+                {!janelaEmailAberta && zE?.drive && (
                   <div style={{ marginBottom: 10 }}>
                     <label>E-mail conectado ao {zE.drive}:</label>
                     <input
                       type="email"
-                      value={zE.email}
+                      value={zE.email || ''}
                       onChange={(e) => zT({ ...zE, email: e.target.value })}
                       placeholder="Informe o e-mail da conta"
                     />
@@ -2452,9 +2582,9 @@ export default function App() {
               <div className="card">
                 <h3>🔔 Alertas de peso</h3>
                 <label>Alertar quando o animal estiver abaixo da média do lote em (%):</label>
-                <input type="number" value={zE.tol === undefined ? '10' : zE.tol} onChange={(e) => zT({ ...zE, tol: e.target.value })} />
-                <p className="muted">{zDF.length} animal(is) abaixo da média agora; {zDC.length} dispensado(s).</p>
-                {zDC.length > 0 && <button className="btn sel" onClick={() => zCI([])}>Mostrar alertas dispensados</button>}
+                <input type="number" value={zE?.tol === undefined ? '10' : zE.tol} onChange={(e) => zT({ ...zE, tol: e.target.value })} />
+                <p className="muted">{zDF.length} animal(is) abaixo da média agora; {(Array.isArray(zDC) ? zDC : []).length} dispensado(s).</p>
+                {(Array.isArray(zDC) ? zDC : []).length > 0 && <button className="btn sel" onClick={() => zCI([])}>Mostrar alertas dispensados</button>}
               </div>
             </>
           )}
@@ -2485,6 +2615,14 @@ export default function App() {
 
       {zBN && <div className={`toast ${zBN.erro ? 'err' : ''}`}>{zBN.texto}</div>}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundaryTaurinos>
+      <TaurinosConteudo />
+    </ErrorBoundaryTaurinos>
   );
 }
 
