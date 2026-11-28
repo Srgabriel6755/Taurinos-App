@@ -1,10 +1,47 @@
-// Taurinos v27 arquivo unico com menu ⋮ no Relatorio, ErrorBoundary, croqui vetorial, PDF A4 e Drive (drive.file)
+// Taurinos v28 arquivo unico com questionario inicial de porte/animais, botao Evolucao no Perfil, menu ⋮ no Relatorio e ErrorBoundary
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
 
 const GOOGLE_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '';
 const ONEDRIVE_CLIENT_ID = import.meta.env?.VITE_ONEDRIVE_CLIENT_ID || '';
+
+const PERFIL_PADRAO = {
+  concluido: false,
+  porte: 'pequeno', // 'pequeno' | 'medio' | 'grande'
+  animais: ['bovinos'], // subconjunto de ['bovinos', 'ovinos']
+};
+
+const PORTE_INFO = {
+  pequeno: {
+    rotulo: 'Pequeno produtor',
+    desc: 'Foco em controle direto por brinco, giro rápido e manejo enxuto.',
+    uaRef: 'Até ~1,5 UA/ha de referência inicial',
+  },
+  medio: {
+    rotulo: 'Médio produtor',
+    desc: 'Equilíbrio entre lotes, pastagens rotacionadas, GMD e planejamento de saída.',
+    uaRef: '1,0 a 2,5 UA/ha de referência',
+  },
+  grande: {
+    rotulo: 'Grande produtor',
+    desc: 'Gestão multi-lote, carga animal por área, sanidade e projeção de escala.',
+    uaRef: '1,5 a 3,0+ UA/ha de referência',
+  },
+};
+
+function normalizarAnimais(lista) {
+  const arr = Array.isArray(lista) ? lista : [];
+  const limpos = Array.from(new Set(arr.filter((x) => x === 'bovinos' || x === 'ovinos')));
+  return limpos.length ? limpos : ['bovinos'];
+}
+
+function rotuloAnimais(animais) {
+  const norm = normalizarAnimais(animais);
+  if (norm.includes('bovinos') && norm.includes('ovinos')) return 'Ambos (Bovinos e Ovinos)';
+  if (norm.includes('ovinos')) return 'Ovinos';
+  return 'Bovinos';
+}
 
 class ErrorBoundaryTaurinos extends React.Component {
   constructor(props) {
@@ -62,17 +99,6 @@ class ErrorBoundaryTaurinos extends React.Component {
   }
 }
 
-const zCL = {
-  bovinos: [
-    { max: 35, diametro: '2,00 m', capacidade: '~2.000 a 2.500 L' },
-    { max: 80, diametro: '3,00 m', capacidade: '~5.600 a 7.000 L' },
-    { max: 140, diametro: '4,00 m', capacidade: '~10.000 a 12.500 L' },
-  ],
-  ovinos: [
-    { max: 50, diametro: '1,50 m', capacidade: '~800 a 1.000 L' },
-    { max: 120, diametro: '2,00 m', capacidade: '~1.500 a 2.000 L' },
-  ],
-};
 const zEA = {
   bovinos: ['Nelore', 'Angus', 'Brahman', 'Brangus', 'Cruzado', 'Outra'],
   ovinos: ['Dorper', 'Santa Inês', 'Texel', 'Cruzado', 'Outra'],
@@ -725,10 +751,195 @@ function avaliarDiagnosticoDorsal({ desvioLinhasPct, pesoKg, especie, sexo, vaci
   return { desvio, linhasTortas, nivelSaude, resumo, statusPeso, statusVacina };
 }
 
+function QuestionarioInicial({
+  nomeInicial,
+  perfilPecuaria,
+  onConcluir,
+  notificar,
+}) {
+  const [nomeInput, setNomeInput] = useState(nomeInicial || '');
+  const [porte, setPorte] = useState(perfilPecuaria?.porte || 'pequeno');
+  const [modoAnimais, setModoAnimais] = useState(() => {
+    const a = normalizarAnimais(perfilPecuaria?.animais);
+    if (a.includes('bovinos') && a.includes('ovinos')) return 'ambos';
+    return a[0] || 'bovinos';
+  });
+
+  const confirmarQuestionario = (e) => {
+    e.preventDefault();
+    const nomeLimpo = String(nomeInput || '').trim();
+    if (!nomeLimpo) {
+      notificar('Digite seu nome para iniciar o questionário.', true);
+      return;
+    }
+    const animaisEscolhidos = modoAnimais === 'ambos' ? ['bovinos', 'ovinos'] : [modoAnimais];
+    onConcluir({
+      nome: nomeLimpo,
+      porte,
+      animais: animaisEscolhidos,
+    });
+  };
+
+  return (
+    <div className="app">
+      <div className="login">
+        <div className="login-box" style={{ maxWidth: 460, textAlign: 'left' }}>
+          <div style={{ textAlign: 'center', marginBottom: 14 }}>
+            <div style={{ fontSize: 42, marginBottom: 6 }}>🐂🐑</div>
+            <h2 style={{ color: '#114b2d', margin: '0 0 4px' }}>Perfil da Propriedade</h2>
+            <p className="muted" style={{ margin: 0 }}>
+              Questionário rápido para moldar o Taurinos ao seu manejo antes de abrir o app.
+            </p>
+          </div>
+
+          <form className="form" onSubmit={confirmarQuestionario}>
+            <label>Seu nome:</label>
+            <input
+              value={nomeInput}
+              onChange={(e) => setNomeInput(e.target.value)}
+              placeholder="Ex: Gabriel"
+            />
+
+            <label style={{ marginTop: 6 }}>1. Qual o seu porte na pecuária?</label>
+            <div className="row">
+              {(['pequeno', 'medio', 'grande']).map((chavePorte) => (
+                <button
+                  key={chavePorte}
+                  type="button"
+                  className={`btn sm sel ${porte === chavePorte ? 'on' : ''}`}
+                  onClick={() => setPorte(chavePorte)}
+                >
+                  {chavePorte === 'pequeno' ? 'Pequeno' : chavePorte === 'medio' ? 'Médio' : 'Grande'}
+                </button>
+              ))}
+            </div>
+            <small className="muted">{PORTE_INFO[porte]?.desc}</small>
+
+            <label style={{ marginTop: 8 }}>2. Com quais animais você trabalha?</label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <button
+                type="button"
+                className={`btn sm sel ${modoAnimais === 'bovinos' ? 'on' : ''}`}
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => setModoAnimais('bovinos')}
+              >
+                🐄 Apenas Bovinos
+              </button>
+              <button
+                type="button"
+                className={`btn sm sel ${modoAnimais === 'ovinos' ? 'on' : ''}`}
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => setModoAnimais('ovinos')}
+              >
+                🐑 Apenas Ovinos
+              </button>
+              <button
+                type="button"
+                className={`btn sm sel ${modoAnimais === 'ambos' ? 'on' : ''}`}
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => setModoAnimais('ambos')}
+              >
+                🐂🐑 Ambos (Bovinos e Ovinos)
+              </button>
+            </div>
+
+            <button className="btn green" type="submit" style={{ marginTop: 12 }}>
+              Moldar e Abrir Taurinos App
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PainelEvolucaoPerfil({
+  perfilPecuaria,
+  onSalvarEvolucao,
+  onFechar,
+}) {
+  const [porteDraft, setPorteDraft] = useState(perfilPecuaria?.porte || 'pequeno');
+  const [animaisDraft, setAnimaisDraft] = useState(() => normalizarAnimais(perfilPecuaria?.animais));
+
+  const alternarAnimal = (esp) => {
+    setAnimaisDraft((prev) => {
+      const atual = normalizarAnimais(prev);
+      const existe = atual.includes(esp);
+      if (existe) {
+        if (atual.length === 1) return atual;
+        return atual.filter((x) => x !== esp);
+      }
+      return [...atual, esp];
+    });
+  };
+
+  return (
+    <div className="box blue" style={{ marginTop: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <strong>📈 Evolução do Produtor e Ramos</strong>
+        <button type="button" className="btn sm" onClick={onFechar}>✕</button>
+      </div>
+      <p className="muted" style={{ margin: '6px 0 10px' }}>
+        Ajuste o porte da propriedade ou acrescente/remova bovinos e ovinos conforme sua evolução.
+      </p>
+
+      <label>Porte atual:</label>
+      <div className="row" style={{ marginBottom: 10 }}>
+        {(['pequeno', 'medio', 'grande']).map((p) => (
+          <button
+            key={p}
+            type="button"
+            className={`btn sm sel ${porteDraft === p ? 'on' : ''}`}
+            onClick={() => setPorteDraft(p)}
+          >
+            {p === 'pequeno' ? 'Pequeno' : p === 'medio' ? 'Médio' : 'Grande'}
+          </button>
+        ))}
+      </div>
+
+      <label>Animais ativos no app (toque para adicionar ou tirar):</label>
+      <div className="row" style={{ marginBottom: 10 }}>
+        <button
+          type="button"
+          className={`btn sm sel ${animaisDraft.includes('bovinos') ? 'on' : ''}`}
+          onClick={() => alternarAnimal('bovinos')}
+        >
+          {animaisDraft.includes('bovinos') ? '✓ Bovinos' : '+ Bovinos'}
+        </button>
+        <button
+          type="button"
+          className={`btn sm sel ${animaisDraft.includes('ovinos') ? 'on' : ''}`}
+          onClick={() => alternarAnimal('ovinos')}
+        >
+          {animaisDraft.includes('ovinos') ? '✓ Ovinos' : '+ Ovinos'}
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn sm green"
+          onClick={() => onSalvarEvolucao({ porte: porteDraft, animais: normalizarAnimais(animaisDraft) })}
+        >
+          Salvar Evolução
+        </button>
+        <button
+          type="button"
+          className="btn sm"
+          onClick={onFechar}
+        >
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ModuloRebanhoAvancado({
   rebanho,
   novo,
   setNovo,
+  animaisPermitidos,
   onAlterarEspecie,
   onSalvarAnimal,
   onSelecionarPesar,
@@ -761,6 +972,8 @@ function ModuloRebanhoAvancado({
   const [desvioLinhasPct, setDesvioLinhasPct] = useState(4.2);
   const [analiseCongelada, setAnaliseCongelada] = useState(null);
   const [busca, setBusca] = useState('');
+
+  const permitidos = normalizarAnimais(animaisPermitidos);
 
   function pararCamera() {
     if (animFrameRef.current) { cancelAnimationFrame(animFrameRef.current); animFrameRef.current = null; }
@@ -987,17 +1200,19 @@ function ModuloRebanhoAvancado({
     nomeVacina,
   });
 
-  const filtrados = (Array.isArray(rebanho) ? rebanho : []).filter((a) => {
-    const t = busca.trim().toLowerCase();
-    if (!t) return true;
-    return (
-      String(a?.brinco || '').toLowerCase().includes(t) ||
-      String(a?.raca || '').toLowerCase().includes(t) ||
-      String(a?.lote || '').toLowerCase().includes(t) ||
-      String(a?.vacinaNome || '').toLowerCase().includes(t) ||
-      String(a?.especie || '').toLowerCase().includes(t)
-    );
-  });
+  const filtrados = (Array.isArray(rebanho) ? rebanho : [])
+    .filter((a) => permitidos.includes(a?.especie))
+    .filter((a) => {
+      const t = busca.trim().toLowerCase();
+      if (!t) return true;
+      return (
+        String(a?.brinco || '').toLowerCase().includes(t) ||
+        String(a?.raca || '').toLowerCase().includes(t) ||
+        String(a?.lote || '').toLowerCase().includes(t) ||
+        String(a?.vacinaNome || '').toLowerCase().includes(t) ||
+        String(a?.especie || '').toLowerCase().includes(t)
+      );
+    });
 
   return (
     <>
@@ -1075,8 +1290,8 @@ function ModuloRebanhoAvancado({
         <form className="form" onSubmit={submeterFormulario}>
           <label>Espécie:</label>
           <select value={novo.especie} onChange={(e) => onAlterarEspecie(e.target.value)}>
-            <option value="bovinos">Bovino (Gado)</option>
-            <option value="ovinos">Ovino</option>
+            {permitidos.includes('bovinos') && <option value="bovinos">Bovino (Gado)</option>}
+            {permitidos.includes('ovinos') && <option value="ovinos">Ovino</option>}
           </select>
 
           <input
@@ -1100,7 +1315,7 @@ function ModuloRebanhoAvancado({
             <div>
               <label>Raça:</label>
               <select value={novo.raca} onChange={(e) => setNovo({ ...novo, raca: e.target.value })}>
-                {zEA[novo.especie].map((x) => <option key={x}>{x}</option>)}
+                {(zEA[novo.especie] || zEA.bovinos).map((x) => <option key={x}>{x}</option>)}
               </select>
             </div>
             <div>
@@ -1472,7 +1687,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
                   x={c[0]}
                   y={c[1] + 4.5 * u}
                   fontSize={6.2 * u}
-                  text-anchor="middle"
+                  textAnchor="middle"
                   fill="#ffffff"
                 >
                   {inf.d} d
@@ -1503,7 +1718,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
           y={escalaY - 4.5 * u}
           fontSize={6.5 * u}
           fontWeight="700"
-          text-anchor="middle"
+          textAnchor="middle"
           fill="#0f172a"
         >
           Escala: {escala.rotulo}
@@ -1552,7 +1767,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
         {[yMin, (yMin + yMax) / 2, yMax].map((tick, i) => (
           <g key={i}>
             <line x1="46" x2="286" y1={yPos(tick)} y2={yPos(tick)} stroke="#d9e4dd" />
-            <text x="41" y={yPos(tick) + 3} fontSize="8.5" text-anchor="end" fill="#6b7a72">
+            <text x="41" y={yPos(tick) + 3} fontSize="8.5" textAnchor="end" fill="#6b7a72">
               {tick.toFixed(0)} kg
             </text>
           </g>
@@ -1563,7 +1778,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
           return (
             <g key={serie.lote}>
               {serie.pontos.length > 1 && (
-                <polyline points={pts} fill="none" stroke={serie.cor} stroke-width="2.2" />
+                <polyline points={pts} fill="none" stroke={serie.cor} strokeWidth="2.2" />
               )}
               {serie.pontos.map((p, i) => (
                 <circle
@@ -1573,7 +1788,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
                   r="3.5"
                   fill="#ffffff"
                   stroke={serie.cor}
-                  stroke-width="2"
+                  strokeWidth="2"
                 />
               ))}
             </g>
@@ -1581,7 +1796,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
         })}
 
         <text x="46" y="140" fontSize="8.5" fill="#6b7a72">{String(todasDatas[0] || '').slice(0, 5)}</text>
-        <text x="286" y="140" fontSize="8.5" text-anchor="end" fill="#6b7a72">
+        <text x="286" y="140" fontSize="8.5" textAnchor="end" fill="#6b7a72">
           {String(todasDatas[todasDatas.length - 1] || '').slice(0, 5)}
         </text>
       </svg>
@@ -1630,8 +1845,8 @@ function MiniMapa({ mapa, pasto, especie, status }) {
           return (
             <g key={i}>
               <polygon points={pts(q)} fill={cor(i)} fillOpacity="0.8" stroke="#fff" strokeWidth={u} />
-              {zEE && <text x={c[0]} y={c[1] - 4 * u} fontSize={7 * u} fontWeight="700" text-anchor="middle" fill="#fff">{mapa?.nomes?.[i]}</text>}
-              {zEE && inf && <text x={c[0]} y={c[1] + 4 * u} fontSize={7 * u} text-anchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
+              {zEE && <text x={c[0]} y={c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{mapa?.nomes?.[i]}</text>}
+              {zEE && inf && <text x={c[0]} y={c[1] + 4 * u} fontSize={7 * u} textAnchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
             </g>
           );
         })}
@@ -1910,7 +2125,9 @@ function TelaRelatorio({
 
 function TaurinosConteudo() {
   const [zM, zAY] = zO('taurinos:usuario', '');
-  const [zEN, zBM] = useState(false);
+  const [perfilPecuaria, setPerfilPecuaria] = zO('taurinos:perfil_pecuaria', PERFIL_PADRAO);
+  const [evolucaoAberta, setEvolucaoAberta] = useState(false);
+
   const [aba, zDT] = useState('Inicio');
   const [zV, zR] = useState(true);
   const [zBN, zCH] = useState(null);
@@ -1944,10 +2161,18 @@ function TaurinosConteudo() {
     setTimeout(() => zCH(null), 3500);
   };
 
-  const [especie, setEspecie] = zO('taurinos:especie2', 'bovinos');
+  const animaisPermitidos = normalizarAnimais(perfilPecuaria?.animais);
+  const [especie, setEspecie] = zO('taurinos:especie2', animaisPermitidos[0] || 'bovinos');
   const [pasto, setPasto] = zO('taurinos:pasto2', { ha: '', cabecas: '10', pesoMedio: '350', prod: '2000', pd: '28', po: '1', agua: '50' });
 
-  const [novo, zW] = useState({ especie: 'bovinos', brinco: '', peso: '', raca: 'Nelore', sexo: 'Macho', data: zAR() });
+  const [novo, zW] = useState({
+    especie: animaisPermitidos[0] || 'bovinos',
+    brinco: '',
+    peso: '',
+    raca: zEA[animaisPermitidos[0] || 'bovinos'][0],
+    sexo: 'Macho',
+    data: zAR(),
+  });
   const [zBO, zAI] = useState('');
   const [zP, zK] = useState(null);
   const [pf, zDU] = useState({ data: zAR(), peso: '' });
@@ -1961,21 +2186,45 @@ function TaurinosConteudo() {
   const [zBQ, zCJ] = useState({ brinco: '', arroba: '310' });
   const [zA, zAJ] = useState(null);
 
+  const aplicarMoldePerfil = ({ porte, animais }) => {
+    const norm = normalizarAnimais(animais);
+    const espPadrao = norm.includes(especie) ? especie : norm[0];
+    setPerfilPecuaria({
+      concluido: true,
+      porte: PORTE_INFO[porte] ? porte : 'pequeno',
+      animais: norm,
+    });
+    setEspecie(espPadrao);
+    zW((prev) => ({
+      ...prev,
+      especie: espPadrao,
+      raca: (zEA[espPadrao] || zEA.bovinos)[0],
+    }));
+  };
+
+  const concluirQuestionarioInicial = ({ nome, porte, animais }) => {
+    zAY(nome);
+    aplicarMoldePerfil({ porte, animais });
+    notificar(`App moldado para ${PORTE_INFO[porte]?.rotulo || porte} (${rotuloAnimais(animais)}).`);
+  };
+
+  const salvarEvolucaoPerfil = ({ porte, animais }) => {
+    aplicarMoldePerfil({ porte, animais });
+    setEvolucaoAberta(false);
+    notificar(`Evolução salva: ${PORTE_INFO[porte]?.rotulo || porte} · ${rotuloAnimais(animais)}.`);
+  };
+
   const zD = (b) => rebanho.find((a) => a?.brinco === b);
   const zG = zL && zD(zL);
   const zX = (brinco, fn) => zAA(rebanho.map((a) => (a?.brinco === brinco ? fn(a) : a)));
 
-  const bovinos = rebanho.filter((a) => a?.especie === 'bovinos');
-  const zDD = bovinos.reduce((s, a) => s + (Number(a?.peso) || 0), 0) / 450;
+  const rebanhoVisivel = rebanho.filter((a) => animaisPermitidos.includes(a?.especie));
+  const bovinosVisiveis = rebanhoVisivel.filter((a) => a?.especie === 'bovinos');
+  const ovinosVisiveis = rebanhoVisivel.filter((a) => a?.especie === 'ovinos');
+  const zDD = bovinosVisiveis.reduce((s, a) => s + (Number(a?.peso) || 0), 0) / 450;
   const zDE = zE?.tol === undefined || zE?.tol === '' || Number.isNaN(num(zE?.tol)) ? 10 : num(zE.tol);
-  const zDF = zAO(rebanho, zDE);
+  const zDF = zAO(rebanhoVisivel, zDE);
   const zEG = zDF.filter((x) => !(Array.isArray(zDC) ? zDC : []).includes(x.chave));
-
-  const zEO = (e) => {
-    e.preventDefault();
-    if (!String(zM || '').trim()) return notificar('Digite seu nome.', true);
-    zBM(true);
-  };
 
   const sairModuloRelatorio = () => {
     setModoA4Impressao(false);
@@ -1986,7 +2235,7 @@ function TaurinosConteudo() {
   };
 
   const copiarRelatorioAreaTransferencia = async () => {
-    const texto = gerarRelatorioAreaTransferencia(rebanho, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
+    const texto = gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
     try {
       const ok = await copiarParaAreaDeTransferencia(texto);
       if (ok) {
@@ -2021,7 +2270,7 @@ function TaurinosConteudo() {
     const dataArq = hoje().replace(/\//g, '-');
     const nomePasta = (zE?.pasta || '').trim() || 'Relatorios Taurinos';
     const nomeRelHtml = `relatorio-tecnico-${dataArq}.html`;
-    const htmlConteudo = gerarRelatorioHtml(rebanho, mapa, pasto, especie, zM, filtroPeriodo, zDE);
+    const htmlConteudo = gerarRelatorioHtml(rebanhoVisivel, mapa, pasto, especie, zM, filtroPeriodo, zDE);
 
     let tokenAtivo = googleToken;
     const gId = (zE?.googleClientId || GOOGLE_CLIENT_ID || '').trim();
@@ -2094,7 +2343,7 @@ function TaurinosConteudo() {
   };
 
   const baixarPlanilhaRebanhoAgora = () => {
-    const csv = gerarPlanilhaRebanhoCsv(rebanho);
+    const csv = gerarPlanilhaRebanhoCsv(rebanhoVisivel);
     const dataArq = hoje().replace(/\//g, '-');
     baixarArquivo(csv, `planilha-rebanho-taurinos-${dataArq}.csv`, 'text/csv;charset=utf-8;');
     notificar('Planilha do rebanho gerada e baixada.');
@@ -2113,9 +2362,9 @@ function TaurinosConteudo() {
     const dataArq = hoje().replace(/\//g, '-');
     const cfgAtual = { ...zE, pasta: nomePasta, email: emailConta };
     const ctxRel = { mapa, pasto, especie, filtroPeriodo, tol: zDE };
-    const csvConteudo = gerarPlanilhaRebanhoCsv(rebanho);
-    const relHtmlConteudo = gerarRelatorioHtml(rebanho, mapa, pasto, especie, zM, filtroPeriodo, zDE);
-    const relResumoTexto = gerarRelatorioAreaTransferencia(rebanho, zM, cfgAtual, ctxRel);
+    const csvConteudo = gerarPlanilhaRebanhoCsv(rebanhoVisivel);
+    const relHtmlConteudo = gerarRelatorioHtml(rebanhoVisivel, mapa, pasto, especie, zM, filtroPeriodo, zDE);
+    const relResumoTexto = gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, cfgAtual, ctxRel);
     const nomeCsv = `planilha-rebanho-${dataArq}.csv`;
     const nomeRelHtml = `relatorio-tecnico-${dataArq}.html`;
     const nomeRelTxt = `relatorio-rebanho-${dataArq}.txt`;
@@ -2165,7 +2414,7 @@ function TaurinosConteudo() {
   };
 
   const compartilharNoWhatsApp = async () => {
-    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioAreaTransferencia(rebanho, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
+    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
     try { await copiarParaAreaDeTransferencia(texto); } catch {}
     const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
     try { window.open(url, '_blank', 'noopener,noreferrer'); } catch {}
@@ -2188,7 +2437,7 @@ function TaurinosConteudo() {
     r.push('Script de login do Google: ' + (ok ? 'carregou' : 'bloqueado'));
     zDB(r);
   };
-  const zAN = (esp) => zW({ ...novo, especie: esp, raca: zEA[esp][0] });
+  const zAN = (esp) => zW({ ...novo, especie: esp, raca: (zEA[esp] || zEA.bovinos)[0] });
 
   const salvarAnimalComExtras = ({ lote, vacinou, vacinaNome, diagnosticoSaude, desvioLinhasPct, observacoes, foto }) => {
     const brinco = novo.brinco.trim().toUpperCase();
@@ -2277,32 +2526,29 @@ function TaurinosConteudo() {
     zAJ(zBA(zY, arroba));
   };
 
-  if (!zEN) {
+  if (!perfilPecuaria?.concluido || !String(zM || '').trim()) {
     return (
-      <div className="app">
-        <div className="login">
-          <div className="login-box">
-            <div style={{ fontSize: 48, marginBottom: 10 }}>🐂🐑</div>
-            <h2 style={{ color: '#114b2d', margin: '0 0 5px' }}>Taurinos App</h2>
-            <p className="muted" style={{ marginBottom: 20 }}>Pecuária de Precisão · Senar MS</p>
-            <form className="form" onSubmit={zEO}>
-              <input value={zM} onChange={(e) => zAY(e.target.value)} placeholder="Digite seu nome (Ex: Gabriel)" />
-              <button className="btn" type="submit">Entrar no Sistema</button>
-            </form>
-          </div>
-        </div>
+      <>
+        <QuestionarioInicial
+          nomeInicial={zM}
+          perfilPecuaria={perfilPecuaria}
+          onConcluir={concluirQuestionarioInicial}
+          notificar={notificar}
+        />
         {zBN && <div className={`toast ${zBN.erro ? 'err' : ''}`}>{zBN.texto}</div>}
-      </div>
+      </>
     );
   }
+
+  const porteAtualInfo = PORTE_INFO[perfilPecuaria?.porte] || PORTE_INFO.pequeno;
 
   return (
     <div className="app">
       {zV && (
         <aside className="side">
           <div className="logo">🐂 Taurinos</div>
-          {ABAS.map(([id, nome]) => (
-            <button key={id} className={aba === id ? 'on' : ''} onClick={() => { zDT(id); zR(id !== 'Mapa'); }}><span className="ic">{nome.split(' ')[0]}</span>{nome.split(' ').slice(1).join(' ')}</button>
+          {ABAS.map(([id, nomeAba]) => (
+            <button key={id} className={aba === id ? 'on' : ''} onClick={() => { zDT(id); zR(id !== 'Mapa'); }}><span className="ic">{nomeAba.split(' ')[0]}</span>{nomeAba.split(' ').slice(1).join(' ')}</button>
           ))}
         </aside>)}
       <button className={zV ? 'menu-seta' : 'menu-seta fechado'} onClick={() => zR(!zV)}>{zV ? '‹' : '›'}</button>
@@ -2310,7 +2556,10 @@ function TaurinosConteudo() {
       <div className="col">
         {aba !== 'Mapa' && (
           <header className="head">
-            <div><h1>Painel de Gestão · Campo Grande</h1><small>Senar MS · v27 RELATORIO</small></div>
+            <div>
+              <h1>Painel de Gestão · Campo Grande</h1>
+              <small>Senar MS · v28 · {porteAtualInfo.rotulo} · {rotuloAnimais(animaisPermitidos)}</small>
+            </div>
             <div className="user">{zM}</div>
           </header>)}
 
@@ -2328,24 +2577,28 @@ function TaurinosConteudo() {
           {aba === 'Inicio' && (() => {
             const zQ = (Array.isArray(mapa?.pols) ? mapa.pols : []).reduce((t, q) => t + zAD(q, mapa?.pracas) / 10000, 0);
             const uaHa = zQ > 0 ? zDD / zQ : 0;
-            const zDZ = Math.max(...rebanho.map((a) => Number(a?.peso) || 0), 1);
+            const zDZ = Math.max(...rebanhoVisivel.map((a) => Number(a?.peso) || 0), 1);
             return (
               <>
                 <div className="kpis">
-                  <div className="kpi"><span>Bovinos</span><strong>{bovinos.length}</strong></div>
-                  <div className="kpi"><span>Ovinos</span><strong>{rebanho.length - bovinos.length}</strong></div>
+                  {animaisPermitidos.includes('bovinos') && (
+                    <div className="kpi"><span>Bovinos</span><strong>{bovinosVisiveis.length}</strong></div>
+                  )}
+                  {animaisPermitidos.includes('ovinos') && (
+                    <div className="kpi"><span>Ovinos</span><strong>{ovinosVisiveis.length}</strong></div>
+                  )}
                   <div className="kpi"><span>Carga bovina</span><strong>{zDD.toFixed(2)}<small> UA</small></strong></div>
                   <div className="kpi"><span>Lotação bovina</span><strong>{uaHa.toFixed(2)}<small> UA/ha</small></strong></div>
                 </div>
                 <div className="card">
-                  <h3>Peso por animal</h3>
-                  {rebanho.map((a) => (
+                  <h3>Peso por animal ({rotuloAnimais(animaisPermitidos)})</h3>
+                  {rebanhoVisivel.map((a) => (
                     <div key={a.brinco} className="bar-row"><span>{a.brinco}</span><div className="bar"><i style={{ width: `${((Number(a?.peso) || 0) / zDZ) * 100}%` }} /></div><b>{Number(a?.peso) || 0} kg</b></div>
                   ))}
                 </div>
                 <div className="card accent">
-                  <h3>Como ler esses números</h3>
-                  <p><strong>UA</strong> (unidade animal) equivale a 450 kg de peso vivo. <strong>Lotação</strong> é a UA dos bovinos dividida pelos hectares dos piquetes. Para pasto de braquiária, 1 a 3 UA/ha costuma ser a faixa de referência; confirme com o técnico.</p>
+                  <h3>Perfil moldado · {porteAtualInfo.rotulo}</h3>
+                  <p><strong>Ramo ativo:</strong> {rotuloAnimais(animaisPermitidos)}. <strong>Referência:</strong> {porteAtualInfo.uaRef}. Para alterar ou evoluir o perfil, abra <em>Perfil</em> e toque em <em>Evolução</em>.</p>
                 </div>
                 <MiniMapa mapa={mapa} pasto={pasto} especie={especie} />
               </>
@@ -2354,7 +2607,7 @@ function TaurinosConteudo() {
 
           {aba === 'Mapa' && (
             <MapaGpsPasto
-              rebanho={rebanho}
+              rebanho={rebanhoVisivel}
               notificar={notificar}
               mapa={mapa}
               setMapa={setMapa}
@@ -2367,9 +2620,10 @@ function TaurinosConteudo() {
 
           {aba === 'Gado' && (
             <ModuloRebanhoAvancado
-              rebanho={rebanho}
+              rebanho={rebanhoVisivel}
               novo={novo}
               setNovo={zW}
+              animaisPermitidos={animaisPermitidos}
               onAlterarEspecie={zAN}
               onSalvarAnimal={salvarAnimalComExtras}
               onSelecionarPesar={(brinco) => { zAI(brinco); zK(brinco); zDT('Pesagem'); zR(true); }}
@@ -2380,7 +2634,7 @@ function TaurinosConteudo() {
 
           {aba === 'Relatorio' && (
             <TelaRelatorio
-              rebanho={rebanho}
+              rebanho={rebanhoVisivel}
               mapa={mapa}
               pasto={pasto}
               especie={especie}
@@ -2413,7 +2667,7 @@ function TaurinosConteudo() {
                   <h3>⚖️ Pesagem por brinco</h3>
                   <form className="row" onSubmit={zBC}>
                     <input list="lista-brincos" value={zBO} onChange={(e) => zAI(e.target.value)} placeholder="Digite o nº do brinco..." />
-                    <datalist id="lista-brincos">{rebanho.map((a) => <option key={a.brinco} value={a.brinco} />)}</datalist>
+                    <datalist id="lista-brincos">{rebanhoVisivel.map((a) => <option key={a.brinco} value={a.brinco} />)}</datalist>
                     <button className="btn sm" type="submit">Buscar</button>
                   </form>
                 </div>
@@ -2512,151 +2766,199 @@ function TaurinosConteudo() {
           {aba === 'Perfil' && (
             <>
               <div className="card">
-                <h3>👤 Perfil do Produtor</h3>
-                <p><strong>Nome:</strong> {zM}</p>
-                <p><strong>Região:</strong> Mato Grosso do Sul · Senar MS</p>
-                <button className="btn red" style={{ marginTop: 12 }} onClick={() => zBM(false)}>Sair da Conta</button>
-              </div>
-
-              <div className="card">
-                <h3>☁️ Relatório + Planilha do Rebanho (Google Drive / OneDrive)</h3>
-
-                <label>1. Escolha qual Drive vai receber o relatório e a planilha:</label>
-                <div className="row" style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>👤 Perfil do Produtor</h3>
+                    <small className="muted">Mato Grosso do Sul · Senar MS</small>
+                  </div>
                   <button
                     type="button"
-                    className={`btn sel ${zE?.drive === 'Google Drive' ? 'on' : ''}`}
-                    onClick={() => escolherDriveFluxo('Google Drive')}
+                    className="btn green sm"
+                    onClick={() => setEvolucaoAberta((prev) => !prev)}
                   >
-                    ☁️ Google Drive
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn sel ${zE?.drive === 'OneDrive' ? 'on' : ''}`}
-                    onClick={() => escolherDriveFluxo('OneDrive')}
-                  >
-                    ☁️ OneDrive
+                    📈 Evolução
                   </button>
                 </div>
-
-                {zE?.drive && (
-                  <div className="box" style={{ marginBottom: 10 }}>
-                    <label>2. Criar pasta no {zE.drive}:</label>
-                    <div className="row" style={{ marginTop: 6 }}>
-                      <input
-                        value={zE.pasta || ''}
-                        onChange={(e) => zT({ ...zE, pasta: e.target.value, pastaCriada: false })}
-                        placeholder="Nome da pasta (Ex: Relatorios Taurinos)"
-                      />
-                      <button type="button" className="btn sm green" onClick={criarPastaFluxo}>
-                        Criar pasta
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {janelaEmailAberta && (
-                  <div className="box blue" style={{ marginBottom: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong>3. E-mail conectado ao {zE.drive}</strong>
-                      <button type="button" className="btn sm" onClick={() => setJanelaEmailAberta(false)}>✕</button>
-                    </div>
-                    <p className="muted" style={{ margin: '6px 0' }}>
-                      Pasta: <strong>{zE.pasta}</strong>
-                    </p>
-                    <label>E-mail da conta do {zE.drive}:</label>
-                    <input
-                      type="email"
-                      value={zE.email || ''}
-                      onChange={(e) => zT({ ...zE, email: e.target.value })}
-                      placeholder="seu-email@gmail.com ou outlook.com"
-                    />
-                  </div>
-                )}
-
-                {!janelaEmailAberta && zE?.drive && (
-                  <div style={{ marginBottom: 10 }}>
-                    <label>E-mail conectado ao {zE.drive}:</label>
-                    <input
-                      type="email"
-                      value={zE.email || ''}
-                      onChange={(e) => zT({ ...zE, email: e.target.value })}
-                      placeholder="Informe o e-mail da conta"
-                    />
-                  </div>
-                )}
-
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button
-                    type="button"
-                    className="btn green"
-                    disabled={enviandoDrive}
-                    onClick={enviarRelatorioEPlanilhaDrive}
-                  >
-                    {enviandoDrive ? 'Enviando...' : '🚀 Enviar Relatório + Planilha'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn sel"
-                    onClick={baixarPlanilhaRebanhoAgora}
-                  >
-                    📊 Baixar Planilha (.CSV)
-                  </button>
-                </div>
-
-                {enviadoDriveOk && (
-                  <div className="ok" style={{ marginTop: 12 }}>
-                    <div>
-                      <strong>
-                        {enviadoDriveOk.enviadoNuvem
-                          ? `✅ Relatório e planilha já estão no ${enviadoDriveOk.drive}!`
-                          : `✅ Relatório e planilha salvos localmente (fallback offline/local seguro)!`}
-                      </strong>
-                    </div>
-                    <small>
-                      Conta: {enviadoDriveOk.email} · Pasta: {enviadoDriveOk.pasta}
-                    </small>
-                    {enviadoDriveOk.avisoFallback && (
-                      <div className="muted" style={{ marginTop: 4 }}>{enviadoDriveOk.avisoFallback}</div>
-                    )}
-
-                    <div className="row" style={{ marginTop: 10 }}>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => zAH(true)}
-                      >
-                        📄 PDF (Imprimir / Salvar)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn sm green"
-                        onClick={compartilharNoWhatsApp}
-                      >
-                        💬 WhatsApp
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 <div style={{ marginTop: 10 }}>
-                  <button type="button" className="btn sel" onClick={() => zAH(true)}>
-                    📄 Abrir Visualização em PDF
+                  <p style={{ margin: '4px 0' }}><strong>Nome:</strong> {zM}</p>
+                  <p style={{ margin: '4px 0' }}><strong>Porte:</strong> {porteAtualInfo.rotulo}</p>
+                  <p style={{ margin: '4px 0' }}><strong>Animais:</strong> {rotuloAnimais(animaisPermitidos)}</p>
+                </div>
+
+                {evolucaoAberta && (
+                  <PainelEvolucaoPerfil
+                    perfilPecuaria={perfilPecuaria}
+                    onSalvarEvolucao={salvarEvolucaoPerfil}
+                    onFechar={() => setEvolucaoAberta(false)}
+                  />
+                )}
+
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn sel sm"
+                    onClick={() => setPerfilPecuaria((prev) => ({ ...prev, concluido: false }))}
+                  >
+                    Refazer questionário inicial
                   </button>
-                  <button type="button" className="btn sel" style={mt8} onClick={zCK}>
-                    🔧 Testar conexão com o Drive
+                  <button
+                    type="button"
+                    className="btn red sm"
+                    onClick={() => setPerfilPecuaria((prev) => ({ ...prev, concluido: false }))}
+                  >
+                    Sair da Conta
                   </button>
                 </div>
-                {diag && diag.map((l, i) => <p key={i} className="muted">{l}</p>)}
               </div>
 
-              <div className="card">
-                <h3>🔔 Alertas de peso</h3>
-                <label>Alertar quando o animal estiver abaixo da média do lote em (%):</label>
-                <input type="number" value={zE?.tol === undefined ? '10' : zE.tol} onChange={(e) => zT({ ...zE, tol: e.target.value })} />
-                <p className="muted">{zDF.length} animal(is) abaixo da média agora; {(Array.isArray(zDC) ? zDC : []).length} dispensado(s).</p>
-                {(Array.isArray(zDC) ? zDC : []).length > 0 && <button className="btn sel" onClick={() => zCI([])}>Mostrar alertas dispensados</button>}
-              </div>
+              <details className="card">
+                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+                  ☁️ Relatório + Planilha (Google Drive / OneDrive)
+                </summary>
+
+                <div style={{ marginTop: 10 }}>
+                  <label>1. Escolha qual Drive vai receber o relatório e a planilha:</label>
+                  <div className="row" style={{ marginBottom: 10 }}>
+                    <button
+                      type="button"
+                      className={`btn sel ${zE?.drive === 'Google Drive' ? 'on' : ''}`}
+                      onClick={() => escolherDriveFluxo('Google Drive')}
+                    >
+                      ☁️ Google Drive
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn sel ${zE?.drive === 'OneDrive' ? 'on' : ''}`}
+                      onClick={() => escolherDriveFluxo('OneDrive')}
+                    >
+                      ☁️ OneDrive
+                    </button>
+                  </div>
+
+                  {zE?.drive && (
+                    <div className="box" style={{ marginBottom: 10 }}>
+                      <label>2. Criar pasta no {zE.drive}:</label>
+                      <div className="row" style={{ marginTop: 6 }}>
+                        <input
+                          value={zE.pasta || ''}
+                          onChange={(e) => zT({ ...zE, pasta: e.target.value, pastaCriada: false })}
+                          placeholder="Nome da pasta (Ex: Relatorios Taurinos)"
+                        />
+                        <button type="button" className="btn sm green" onClick={criarPastaFluxo}>
+                          Criar pasta
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {janelaEmailAberta && (
+                    <div className="box blue" style={{ marginBottom: 10 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong>3. E-mail conectado ao {zE.drive}</strong>
+                        <button type="button" className="btn sm" onClick={() => setJanelaEmailAberta(false)}>✕</button>
+                      </div>
+                      <p className="muted" style={{ margin: '6px 0' }}>
+                        Pasta: <strong>{zE.pasta}</strong>
+                      </p>
+                      <label>E-mail da conta do {zE.drive}:</label>
+                      <input
+                        type="email"
+                        value={zE.email || ''}
+                        onChange={(e) => zT({ ...zE, email: e.target.value })}
+                        placeholder="seu-email@gmail.com ou outlook.com"
+                      />
+                    </div>
+                  )}
+
+                  {!janelaEmailAberta && zE?.drive && (
+                    <div style={{ marginBottom: 10 }}>
+                      <label>E-mail conectado ao {zE.drive}:</label>
+                      <input
+                        type="email"
+                        value={zE.email || ''}
+                        onChange={(e) => zT({ ...zE, email: e.target.value })}
+                        placeholder="Informe o e-mail da conta"
+                      />
+                    </div>
+                  )}
+
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn green"
+                      disabled={enviandoDrive}
+                      onClick={enviarRelatorioEPlanilhaDrive}
+                    >
+                      {enviandoDrive ? 'Enviando...' : '🚀 Enviar Relatório + Planilha'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sel"
+                      onClick={baixarPlanilhaRebanhoAgora}
+                    >
+                      📊 Baixar Planilha (.CSV)
+                    </button>
+                  </div>
+
+                  {enviadoDriveOk && (
+                    <div className="ok" style={{ marginTop: 12 }}>
+                      <div>
+                        <strong>
+                          {enviadoDriveOk.enviadoNuvem
+                            ? `✅ Relatório e planilha já estão no ${enviadoDriveOk.drive}!`
+                            : `✅ Relatório e planilha salvos localmente (fallback offline/local seguro)!`}
+                        </strong>
+                      </div>
+                      <small>
+                        Conta: {enviadoDriveOk.email} · Pasta: {enviadoDriveOk.pasta}
+                      </small>
+                      {enviadoDriveOk.avisoFallback && (
+                        <div className="muted" style={{ marginTop: 4 }}>{enviadoDriveOk.avisoFallback}</div>
+                      )}
+
+                      <div className="row" style={{ marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          onClick={() => zAH(true)}
+                        >
+                          📄 PDF (Imprimir / Salvar)
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm green"
+                          onClick={compartilharNoWhatsApp}
+                        >
+                          💬 WhatsApp
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 10 }}>
+                    <button type="button" className="btn sel" onClick={() => zAH(true)}>
+                      📄 Abrir Visualização em PDF
+                    </button>
+                    <button type="button" className="btn sel" style={mt8} onClick={zCK}>
+                      🔧 Testar conexão com o Drive
+                    </button>
+                  </div>
+                  {diag && diag.map((l, i) => <p key={i} className="muted">{l}</p>)}
+                </div>
+              </details>
+
+              <details className="card">
+                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+                  🔔 Alertas de peso ({zDF.length})
+                </summary>
+                <div style={{ marginTop: 10 }}>
+                  <label>Alertar quando o animal estiver abaixo da média do lote em (%):</label>
+                  <input type="number" value={zE?.tol === undefined ? '10' : zE.tol} onChange={(e) => zT({ ...zE, tol: e.target.value })} />
+                  <p className="muted">{zDF.length} animal(is) abaixo da média agora; {(Array.isArray(zDC) ? zDC : []).length} dispensado(s).</p>
+                  {(Array.isArray(zDC) ? zDC : []).length > 0 && <button className="btn sel" onClick={() => zCI([])}>Mostrar alertas dispensados</button>}
+                </div>
+              </details>
             </>
           )}
         </main>
@@ -2664,7 +2966,7 @@ function TaurinosConteudo() {
 
       {zDJ && (
         <TelaRelatorio
-          rebanho={rebanho}
+          rebanho={rebanhoVisivel}
           mapa={mapa}
           pasto={pasto}
           especie={especie}
