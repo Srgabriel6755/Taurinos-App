@@ -1,4 +1,4 @@
-// Taurinos v24 arquivo unico com tela Relatorio, croqui vetorial, PDF A4, envio Drive (drive.file) e planilha
+// Taurinos v25 arquivo unico com tela Relatorio, sair do modulo, area de transferencia estruturada, PDF A4 e Drive (drive.file)
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
@@ -55,11 +55,21 @@ const zBR = (p, eixo, val, zEP) => {
 };
 const zBG = (p, eixo, de, ate) => zBR(zBR(p, eixo, de, false), eixo, ate, true);
 function zU(pts) {
-  if (!pts.length) return { x: 0, y: 0, w: 400, h: 500 };
-  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
-  let w = (Math.max(...xs) - Math.min(...xs) || 20) * 13 / 10, h = (Math.max(...ys) - Math.min(...ys) || 20) * 13 / 10;
-  if (w / h > 4 / 5) h = (w * 5) / 4; else w = (h * 4) / 5;
-  return { x: (Math.max(...xs) + Math.min(...xs)) / 2 - w / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 - h / 2, w, h };
+  if (!pts.length) return { x: 0, y: 0, w: 400, h: 300 };
+  const xs = pts.map((q) => Number(q[0]) || 0);
+  const ys = pts.map((q) => Number(q[1]) || 0);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const spanX = Math.max(maxX - minX, 20) * 1.25;
+  const spanY = Math.max(maxY - minY, 20) * 1.25;
+  const w = Math.max(spanX, spanY * 1.2);
+  const h = Math.max(spanY, w * 0.65);
+  return {
+    x: (minX + maxX) / 2 - w / 2,
+    y: (minY + maxY) / 2 - h / 2,
+    w,
+    h,
+  };
 }
 const brl = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
 
@@ -251,7 +261,7 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
   };
 }
 
-function gerarRelatorioTexto(rebanho, nomeProdutor, cfg, ctx = {}) {
+function gerarRelatorioAreaTransferencia(rebanho, nomeProdutor, cfg, ctx = {}) {
   const totalBov = (rebanho || []).filter((a) => a.especie === 'bovinos').length;
   const totalOv = (rebanho || []).filter((a) => a.especie === 'ovinos').length;
   const pesoTotal = (rebanho || []).reduce((s, a) => s + (Number(a.peso) || 0), 0);
@@ -265,23 +275,57 @@ function gerarRelatorioTexto(rebanho, nomeProdutor, cfg, ctx = {}) {
     ctx.tol ?? 10
   );
 
+  const resumoPiquetes = (d.pols || []).length
+    ? (d.pols || []).map((_, i) => {
+      const nm = d.nomes?.[i] || `Piquete ${i + 1}`;
+      const inf = d.info?.[i];
+      const statusTxt = !inf ? 'Sem lote' : inf.d < 1 ? 'Sobrecarga' : inf.d < 5 ? 'Próx. descanso' : 'Ideal';
+      const diasTxt = inf ? `${inf.d} d` : '—';
+      return `  • ${nm}: ${statusTxt} (${diasTxt})`;
+    })
+    : ['  • Sem piquetes desenhados no croqui'];
+
+  const resumoLotes = (d.seriesPorLote || []).length
+    ? (d.seriesPorLote || []).map((s) => {
+      const ultimoPeso = s.pontos.length ? `${s.pontos[s.pontos.length - 1].peso.toFixed(1)} kg` : '—';
+      return `  • ${s.lote}: último registro ${ultimoPeso}`;
+    })
+    : ['  • Sem pesagens registradas no período'];
+
   const linhasAnimais = (rebanho || []).map((a) => {
     const g = gmd(a.pesagens || []);
     const gmdTxt = g ? `${(g.g / 1000).toFixed(2)} kg/dia` : '—';
-    return `- ${a.brinco} (${a.especie === 'ovinos' ? 'Ovino' : 'Bovino'}, ${a.raca || '-'}): ${a.peso} kg | Lote: ${a.lote || 'Sem lote'} | GMD: ${gmdTxt}`;
+    const vacs = Array.isArray(a.vacinacoes) ? a.vacinacoes : [];
+    const ultVac = vacs.length ? vacs[vacs.length - 1].nome : (a.vacinou ? a.vacinaNome || 'Sim' : 'Pendente');
+    return `  • ${a.brinco} [${a.especie === 'ovinos' ? 'Ovino' : 'Bovino'} · ${a.raca || '-'}] — ${a.peso} kg | Lote: ${a.lote || 'Sem lote'} | GMD: ${gmdTxt} | Vacina: ${ultVac}`;
   });
 
+  const alertaSanitario = d.sani.length
+    ? d.sani.map((s) => `  • ${s.v === 2 ? '🔴' : '🟡'} ${s.b}: ${s.t}`)
+    : ['  • 🟢 Nenhuma pendência sanitária no lote'];
+
   return [
-    `RELATÓRIO TÉCNICO EXECUTIVO · ${d.produtor}`,
-    `Período: ${d.rotuloPeriodo} | Emissão: ${d.dataEmissao} | Setor: ${d.setor} | Taurinos App`,
-    `Destino: ${cfg.drive || 'Local'} | Pasta: ${cfg.pasta || 'Relatorios Taurinos'} | Conta: ${cfg.email || 'Não informada'}`,
-    `GPD/GMD Médio: ${d.gpdMedio === null ? '—' : `${d.gpdMedio.toFixed(0)} g/dia`} | Carga: ${d.cargaUaHa === null ? '—' : `${d.cargaUaHa.toFixed(2)} ${d.unidade}`} | Sanidade pendente: ${d.sani.length}`,
-    `Total de animais: ${rebanho.length} (${totalBov} bovinos, ${totalOv} ovinos) | Peso vivo somado: ${pesoTotal.toFixed(1)} kg`,
+    `🐂 *TAURINOS APP — RELATÓRIO TÉCNICO*`,
+    `👤 *Produtor:* ${d.produtor}`,
+    `📅 *Período:* ${d.rotuloPeriodo} · *Emissão:* ${d.dataEmissao}`,
+    `🏷️ *Setor:* ${d.setor} · *Escala croqui:* ${d.escala.rotulo}`,
+    `☁️ *Destino:* ${cfg?.drive || 'Local'} · *Pasta:* ${cfg?.pasta || 'Relatorios Taurinos'}`,
     ``,
-    `Alerta Sanitário:`,
-    ...(d.sani.length ? d.sani.map((s) => `- ${s.b}: ${s.t}`) : ['- Sem pendências sanitárias']),
+    `📈 *INDICADORES DO PERÍODO*`,
+    `  • *GPD / GMD Médio:* ${d.gpdMedio === null ? '—' : `${d.gpdMedio.toFixed(0)} g/dia`}`,
+    `  • *Carga Animal:* ${d.cargaUaHa === null ? '—' : `${d.cargaUaHa.toFixed(2)} ${d.unidade}`}`,
+    `  • *Rebanho Total:* ${rebanho.length} (${totalBov} bovinos · ${totalOv} ovinos) · *Peso somado:* ${pesoTotal.toFixed(1)} kg`,
     ``,
-    `Detalhamento do rebanho:`,
+    `🗺️ *CROQUI DE PIQUETES (VOISIN)*`,
+    ...resumoPiquetes,
+    ``,
+    `⚖️ *PESO POR LOTE*`,
+    ...resumoLotes,
+    ``,
+    `💉 *ALERTA SANITÁRIO*`,
+    ...alertaSanitario,
+    ``,
+    `📋 *DETALHAMENTO DO REBANHO*`,
     ...linhasAnimais,
   ].join('\n');
 }
@@ -294,7 +338,7 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
     const vb = zU(d.pols.flat());
     const u = vb.w / 300;
     const ex1 = vb.x + 12 * u;
-    const ey = 0 - (vb.y + vb.h) + vb.h - 14 * u;
+    const ey = vb.y + vb.h - 12 * u;
     const ex2 = ex1 + d.escala.metros;
     const corVoisin = (i) => {
       const inf = d.info?.[i];
@@ -304,19 +348,19 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
       return '#16a34a';
     };
     svgCroqui = `
-      <svg viewBox="${vb.x} ${0 - (vb.y + vb.h)} ${vb.w} ${vb.h}" style="width:100%;max-height:250px;display:block;margin:8px auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
+      <svg viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" style="width:100%;max-height:250px;display:block;margin:8px auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
         ${d.pols.map((q, i) => {
-          const ptsStr = q.map((c) => `${c[0]},${0 - c[1]}`).join(' ');
+          const ptsStr = q.map((c) => `${c[0]},${c[1]}`).join(' ');
           const c = zCM(q);
           const inf = d.info?.[i];
           const nm = d.nomes?.[i] || `Piquete ${i + 1}`;
           return `
             <polygon points="${ptsStr}" fill="${corVoisin(i)}" fill-opacity="0.82" stroke="#ffffff" stroke-width="${u * 1.1}"/>
-            <text x="${c[0]}" y="${0 - c[1] - 3.5 * u}" font-size="${7.2 * u}" font-weight="700" text-anchor="middle" fill="#ffffff">${escaparHtml(nm)}</text>
-            ${inf ? `<text x="${c[0]}" y="${0 - c[1] + 4.5 * u}" font-size="${6.2 * u}" text-anchor="middle" fill="#ffffff">${inf.d} d</text>` : ''}
+            <text x="${c[0]}" y="${c[1] - 3.5 * u}" font-size="${7.2 * u}" font-weight="700" text-anchor="middle" fill="#ffffff">${escaparHtml(nm)}</text>
+            ${inf ? `<text x="${c[0]}" y="${c[1] + 4.5 * u}" font-size="${6.2 * u}" text-anchor="middle" fill="#ffffff">${inf.d} d</text>` : ''}
           `;
         }).join('')}
-        ${(d.prc || []).map((q) => `<rect x="${q.x - q.lado / 2}" y="${0 - q.y - q.lado / 2}" width="${q.lado}" height="${q.lado}" fill="#0284c7" stroke="#ffffff" stroke-width="${u * 0.9}"/>`).join('')}
+        ${(d.prc || []).map((q) => `<rect x="${q.x - q.lado / 2}" y="${q.y - q.lado / 2}" width="${q.lado}" height="${q.lado}" fill="#0284c7" stroke="#ffffff" stroke-width="${u * 0.9}"/>`).join('')}
         <line x1="${ex1}" y1="${ey}" x2="${ex2}" y2="${ey}" stroke="#0f172a" stroke-width="${u * 1.4}"/>
         <line x1="${ex1}" y1="${ey - 3 * u}" x2="${ex1}" y2="${ey + 3 * u}" stroke="#0f172a" stroke-width="${u * 1.2}"/>
         <line x1="${ex2}" y1="${ey - 3 * u}" x2="${ex2}" y2="${ey + 3 * u}" stroke="#0f172a" stroke-width="${u * 1.2}"/>
@@ -427,6 +471,23 @@ function baixarArquivo(conteudo, nomeArquivo, mimeType) {
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function copiarParaAreaDeTransferencia(texto) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    await navigator.clipboard.writeText(texto);
+    return true;
+  }
+  const area = document.createElement('textarea');
+  area.value = texto;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(area);
+  return ok;
 }
 
 function solicitarTokenGoogleDriveFile(clientId, promptMode = '') {
@@ -1240,7 +1301,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
   const vb = zU(pols.flat());
   const u = vb.w / 300;
   const escalaX1 = vb.x + 12 * u;
-  const escalaY = 0 - (vb.y + vb.h) + vb.h - 14 * u;
+  const escalaY = vb.y + vb.h - 12 * u;
   const escalaX2 = escalaX1 + escala.metros;
 
   const corVoisin = (i) => {
@@ -1254,7 +1315,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
   return (
     <div data-rendered="mapa-croqui">
       <svg
-        viewBox={`${vb.x} ${0 - (vb.y + vb.h)} ${vb.w} ${vb.h}`}
+        viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
         style={{
           width: '100%',
           maxHeight: 280,
@@ -1265,7 +1326,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
         }}
       >
         {pols.map((q, i) => {
-          const pts = q.map((c) => `${c[0]},${0 - c[1]}`).join(' ');
+          const pts = q.map((c) => `${c[0]},${c[1]}`).join(' ');
           const c = zCM(q);
           const inf = info?.[i];
           const rotulo = nomes?.[i] || `Piquete ${i + 1}`;
@@ -1274,7 +1335,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
               <polygon points={pts} fill={corVoisin(i)} fillOpacity="0.82" stroke="#ffffff" strokeWidth={u * 1.1} />
               <text
                 x={c[0]}
-                y={0 - c[1] - 3.5 * u}
+                y={c[1] - 3.5 * u}
                 fontSize={7.2 * u}
                 fontWeight="700"
                 textAnchor="middle"
@@ -1285,7 +1346,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
               {inf && (
                 <text
                   x={c[0]}
-                  y={0 - c[1] + 4.5 * u}
+                  y={c[1] + 4.5 * u}
                   fontSize={6.2 * u}
                   textAnchor="middle"
                   fill="#ffffff"
@@ -1301,7 +1362,7 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
           <rect
             key={`prc-${i}`}
             x={q.x - q.lado / 2}
-            y={0 - q.y - q.lado / 2}
+            y={q.y - q.lado / 2}
             width={q.lado}
             height={q.lado}
             fill="#0284c7"
@@ -1427,7 +1488,7 @@ function MiniMapa({ mapa, pasto, especie, status }) {
   const { info, temLots } = zCZ(mapa, pasto, especie);
   const vb = zU(pols.flat());
   const u = vb.w / 300;
-  const pts = (q) => q.map((c) => c[0] + ',' + (0 - c[1])).join(' ');
+  const pts = (q) => q.map((c) => `${c[0]},${c[1]}`).join(' ');
   const cor = (i) => {
     if (!status) return COR[i % COR.length];
     const x = info[i];
@@ -1436,7 +1497,7 @@ function MiniMapa({ mapa, pasto, especie, status }) {
   return (
     <div className="card">
       <h3>🗺️ {status ? 'Mapa de lotação (piquetes)' : 'Mapa dos piquetes'}</h3>
-      <svg viewBox={`${vb.x} ${0 - (vb.y + vb.h)} ${vb.w} ${vb.h}`} className="mapa">
+      <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className="mapa">
         {pols.map((q, i) => {
           const c = zCM(q);
           const inf = info[i];
@@ -1444,12 +1505,12 @@ function MiniMapa({ mapa, pasto, especie, status }) {
           return (
             <g key={i}>
               <polygon points={pts(q)} fill={cor(i)} fillOpacity="0.8" stroke="#fff" strokeWidth={u} />
-              {zEE && <text x={c[0]} y={0 - c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{mapa.nomes[i]}</text>}
-              {zEE && inf && <text x={c[0]} y={0 - c[1] + 4 * u} fontSize={7 * u} textAnchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
+              {zEE && <text x={c[0]} y={c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{mapa.nomes[i]}</text>}
+              {zEE && inf && <text x={c[0]} y={c[1] + 4 * u} fontSize={7 * u} textAnchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
             </g>
           );
         })}
-        {prc.map((q, i) => <rect key={'p' + i} x={q.x - q.lado / 2} y={0 - q.y - q.lado / 2} width={q.lado} height={q.lado} fill="#22a6d9" stroke="#fff" strokeWidth={u} />)}
+        {prc.map((q, i) => <rect key={'p' + i} x={q.x - q.lado / 2} y={q.y - q.lado / 2} width={q.lado} height={q.lado} fill="#22a6d9" stroke="#fff" strokeWidth={u} />)}
       </svg>
       {status
         ? <p className="muted">🟩 5 dias ou mais de capim · 🟨 menos de 5 · 🟥 menos de 1 (sobrecarga) · ⬜ sem lote</p>
@@ -1470,11 +1531,12 @@ function TelaRelatorio({
   driveConectado,
   onConectarDrive,
   onGerarESalvarDrive,
+  onCopiarAreaTransferencia,
+  onSairModulo,
   salvandoDrive,
   resultadoDrive,
   modoA4Impressao,
   setModoA4Impressao,
-  onFecharModal,
 }) {
   const d = construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nome, filtroPeriodo, tol);
 
@@ -1492,6 +1554,9 @@ function TelaRelatorio({
     <div className={modoA4Impressao ? 'rel rel-a4-print' : 'rel'}>
       {!modoA4Impressao && (
         <div className="barra noprint">
+          <button type="button" className="btn red sm" onClick={onSairModulo}>
+            ← Sair do módulo
+          </button>
           <button type="button" className="btn green" onClick={acionarGerarPdfA4}>
             📄 Gerar PDF (A4)
           </button>
@@ -1510,11 +1575,13 @@ function TelaRelatorio({
           >
             {salvandoDrive ? 'Enviando...' : '☁️ Gerar e salvar no Drive'}
           </button>
-          {onFecharModal && (
-            <button type="button" className="btn sel" onClick={onFecharModal}>
-              Fechar
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn sel"
+            onClick={onCopiarAreaTransferencia}
+          >
+            📋 Copiar p/ área de transferência
+          </button>
         </div>
       )}
 
@@ -1712,6 +1779,28 @@ export default function App() {
     zBM(true);
   };
 
+  const sairModuloRelatorio = () => {
+    setModoA4Impressao(false);
+    zAH(false);
+    zDT('Inicio');
+    zR(true);
+    notificar('Saiu do módulo Relatório.');
+  };
+
+  const copiarRelatorioAreaTransferencia = async () => {
+    const texto = gerarRelatorioAreaTransferencia(rebanho, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
+    try {
+      const ok = await copiarParaAreaDeTransferencia(texto);
+      if (ok) {
+        notificar('Relatório formatado copiado para a área de transferência.');
+      } else {
+        notificar('Não foi possível copiar automaticamente.', true);
+      }
+    } catch {
+      notificar('Não foi possível copiar para a área de transferência.', true);
+    }
+  };
+
   const conectarGoogleDrive = async () => {
     const gId = (zE.googleClientId || GOOGLE_CLIENT_ID || '').trim();
     if (!gId) {
@@ -1828,7 +1917,7 @@ export default function App() {
     const ctxRel = { mapa, pasto, especie, filtroPeriodo, tol: zDE };
     const csvConteudo = gerarPlanilhaRebanhoCsv(rebanho);
     const relHtmlConteudo = gerarRelatorioHtml(rebanho, mapa, pasto, especie, zM, filtroPeriodo, zDE);
-    const relResumoTexto = gerarRelatorioTexto(rebanho, zM, cfgAtual, ctxRel);
+    const relResumoTexto = gerarRelatorioAreaTransferencia(rebanho, zM, cfgAtual, ctxRel);
     const nomeCsv = `planilha-rebanho-${dataArq}.csv`;
     const nomeRelHtml = `relatorio-tecnico-${dataArq}.html`;
     const nomeRelTxt = `relatorio-rebanho-${dataArq}.txt`;
@@ -1877,8 +1966,9 @@ export default function App() {
     }
   };
 
-  const compartilharNoWhatsApp = () => {
-    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioTexto(rebanho, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
+  const compartilharNoWhatsApp = async () => {
+    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioAreaTransferencia(rebanho, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
+    try { await copiarParaAreaDeTransferencia(texto); } catch {}
     const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
@@ -2019,7 +2109,7 @@ export default function App() {
       <div className="col">
         {aba !== 'Mapa' && (
           <header className="head">
-            <div><h1>Painel de Gestão · Campo Grande</h1><small>Senar MS · v24 RELATORIO</small></div>
+            <div><h1>Painel de Gestão · Campo Grande</h1><small>Senar MS · v25 RELATORIO</small></div>
             <div className="user">{zM}</div>
           </header>)}
 
@@ -2100,6 +2190,8 @@ export default function App() {
               driveConectado={Boolean(googleToken)}
               onConectarDrive={conectarGoogleDrive}
               onGerarESalvarDrive={gerarESalvarRelatorioNoDrive}
+              onCopiarAreaTransferencia={copiarRelatorioAreaTransferencia}
+              onSairModulo={sairModuloRelatorio}
               salvandoDrive={salvandoDrive}
               resultadoDrive={resultadoDrive}
               modoA4Impressao={modoA4Impressao}
@@ -2382,11 +2474,12 @@ export default function App() {
           driveConectado={Boolean(googleToken)}
           onConectarDrive={conectarGoogleDrive}
           onGerarESalvarDrive={gerarESalvarRelatorioNoDrive}
+          onCopiarAreaTransferencia={copiarRelatorioAreaTransferencia}
+          onSairModulo={sairModuloRelatorio}
           salvandoDrive={salvandoDrive}
           resultadoDrive={resultadoDrive}
           modoA4Impressao={modoA4Impressao}
           setModoA4Impressao={setModoA4Impressao}
-          onFecharModal={() => zAH(false)}
         />
       )}
 
