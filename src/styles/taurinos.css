@@ -1,0 +1,201 @@
+:root {
+  --verde-escuro: #14452f;
+  --verde-medio: #1e6041;
+  --verde-claro: #e9f3ed;
+  --fundo-tela: #f5f7f4;
+  --borda-suave: #d5dfd8;
+  --texto-principal: #16221b;
+  --texto-secundario: #4b5d52;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--fundo-tela);
+  color: var(--texto-principal);
+}
+
+/* Capa / Splash com a imagem enviada e relevo */
+.capa-taurinos {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: radial-gradient(circle at top, #ffffff 0%, #e7efe9 100%);
+  text-align: center;
+}
+
+.capa-emblema-relevo {
+  width: 170px;
+  height: 170px;
+  border-radius: 28px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border: 1px solid var(--borda-suave);
+  box-shadow:
+    0 12px 24px rgba(20, 69, 47, 0.14),
+    inset 0 2px 3px rgba(255, 255, 255, 0.9),
+    inset 0 -3px 6px rgba(20, 69, 47, 0.12);
+}
+
+.capa-emblema-relevo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.22));
+}
+
+.capa-titulo {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: var(--verde-escuro);
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9),
+    0 3px 8px rgba(20, 69, 47, 0.15);
+}
+
+.btn-entrar {
+  background: var(--verde-escuro);
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  padding: 12px 24px;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(20, 69, 47, 0.25);
+}
+
+/* Layout principal com barra lateral sem corte no nome Taurinos */
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar-taurinos {
+  width: 124px;
+  min-width: 124px;
+  flex-shrink: 0;
+  background: var(--verde-escuro);
+  color: #ffffff;
+  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brand-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.brand-logo-relevo {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 3px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.brand-logo-relevo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.brand-nome {
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  letter-spacing: -0.2px;
+}
+
+.nav-btn {
+  width: 100%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  border: none;
+  border-radius: 10px;
+  padding: 9px 8px;
+  text-align: left;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nav-btn.ativo {
+  background: #ffffff;
+  color: var(--verde-escuro);
+  font-weight: 700;
+}
+
+.conteudo-principal {
+  flex: 1;
+  min-width: 0;
+  padding: 16px;
+}
+
+.cartao-relevo {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--borda-suave);
+  box-shadow:
+    0 6px 16px rgba(22, 34, 27, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* Grelha uniformizada dos piquetes */
+.grid-piquetes {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.piquete-celula {
+  border-radius: 12px;
+  padding: 12px;
+  border: 2px solid var(--verde-medio);
+  background: var(--verde-claro);
+  box-shadow:
+    0 4px 10px rgba(20, 69, 47, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.piquete-titulo {
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: var(--verde-escuro);
+}
+
+.piquete-medida {
+  margin-top: 4px;
+  font-size: 0.85rem;
+  color: var(--texto-secundario);
+  font-weight: 600;
+}
+
