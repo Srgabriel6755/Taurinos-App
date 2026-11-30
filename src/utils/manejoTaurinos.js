@@ -1,7 +1,3 @@
-/**
- * Gera piquetes com área e medidas uniformes a partir da área útil (em hectares),
- * mantendo divisão alinhada mesmo quando o contorno original tem irregularidades.
- */
 export function gerarPiquetesUniformes({ areaTotalHa, quantidadePiquetes }) {
   const totalHa = Math.max(0.01, Number(areaTotalHa) || 0);
   const qtd = Math.max(1, Math.min(60, Math.floor(Number(quantidadePiquetes) || 1)));
@@ -30,10 +26,6 @@ export function gerarPiquetesUniformes({ areaTotalHa, quantidadePiquetes }) {
   };
 }
 
-/**
- * Calcula a lâmina (mm) e o volume total de água (litros e m³)
- * provenientes da irrigação e da chuva na área considerada.
- */
 export function calcularAguaRelatorio({
   areaHa,
   chuvaMm = 0,
@@ -46,7 +38,6 @@ export function calcularAguaRelatorio({
   const eficiencia =
     Math.min(100, Math.max(10, Number(eficienciaIrrigacaoPct) || 85)) / 100;
 
-  // 1 mm de lâmina equivale a 1 litro por m²
   const litrosChuva = areaM2 * chuva;
   const litrosIrrigacaoBruta = areaM2 * irrigacao;
   const litrosIrrigacaoUtil = litrosIrrigacaoBruta * eficiencia;
