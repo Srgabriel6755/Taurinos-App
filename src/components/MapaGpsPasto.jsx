@@ -3,8 +3,101 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import * as turf from "@turf/turf";
 import { calcularTaxaLotacao } from "../utils/geometriaMapa";
+import { solicitarGPS } from "../modules/taurinosCore.js";
 
 const CORES = ["#2f9e6b", "#3b82c4", "#d6a21e", "#8b5cc4", "#d64545", "#4f9d9d"];
+
+function IconeMapa({ nome, size = 15 }) {
+  const props = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.9,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    style: { flexShrink: 0, display: "inline-block", verticalAlign: "middle" },
+    "aria-hidden": "true",
+  };
+
+  switch (nome) {
+    case "gps":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3" />
+          <path d="M12 19v3" />
+          <path d="M2 12h3" />
+          <path d="M19 12h3" />
+          <circle cx="12" cy="12" r="8" />
+        </svg>
+      );
+    case "trash":
+      return (
+        <svg {...props}>
+          <polyline points="3 6 5 6 21 6" />
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        </svg>
+      );
+    case "ruler":
+      return (
+        <svg {...props}>
+          <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" />
+          <path d="m14.5 12.5 2-2" />
+          <path d="m11.5 9.5 2-2" />
+          <path d="m8.5 6.5 2-2" />
+          <path d="m17.5 15.5 2-2" />
+        </svg>
+      );
+    case "droplet":
+      return (
+        <svg {...props}>
+          <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+        </svg>
+      );
+    case "grid":
+      return (
+        <svg {...props}>
+          <rect x="3" y="3" width="7" height="7" />
+          <rect x="14" y="3" width="7" height="7" />
+          <rect x="14" y="14" width="7" height="7" />
+          <rect x="3" y="14" width="7" height="7" />
+        </svg>
+      );
+    case "file":
+      return (
+        <svg {...props}>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+        </svg>
+      );
+    case "herd":
+      return (
+        <svg {...props}>
+          <rect x="3" y="7" width="18" height="12" rx="2" />
+          <path d="M7 7V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2" />
+          <path d="M8 12h8" />
+        </svg>
+      );
+    case "alert":
+      return (
+        <svg {...props}>
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+          <line x1="12" y1="9" x2="12" y2="13" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+      );
+    case "check":
+      return (
+        <svg {...props}>
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
 
 function numSeguro(val, fallback = 0) {
   const n = Number(val);
@@ -820,7 +913,7 @@ export default function MapaGpsPasto({
             justify-content:center;
             box-shadow:0 1px 4px rgba(0,0,0,0.4);
             transform:translate(-3px,-3px);
-          ">〜</div>`,
+          ">~</div>`,
         });
 
         const ctrlMarker = L.marker([numSeguro(ctrl.lat), numSeguro(ctrl.lng)], {
@@ -947,7 +1040,7 @@ export default function MapaGpsPasto({
           fillOpacity: 0.65,
         })
           .bindPopup(
-            `<strong>💧 ${pr.nome || `Praça ${i + 1}`}</strong><br/>Água + Cocho (${pr.cochoM || pracaCentralM} m)`
+            `<strong>${pr.nome || `Praça ${i + 1}`}</strong><br/>Água + Cocho (${pr.cochoM || pracaCentralM} m)`
           )
           .addTo(camadaPracasRef.current);
       });
@@ -968,7 +1061,7 @@ export default function MapaGpsPasto({
             white-space:nowrap;
             transform:translate(-50%,-50%);
             cursor:grab;
-          ">💧 ${pr.cochoM || pracaCentralM}m</div>`,
+          ">P${i + 1} · ${pr.cochoM || pracaCentralM}m</div>`,
         }),
       })
         .bindTooltip(`Arraste ${pr.nome || `Praça ${i + 1}`} para reposicionar`)
@@ -1144,35 +1237,24 @@ export default function MapaGpsPasto({
     });
   }
 
-  function buscarPosicaoGps(adicionarComoPonto = false) {
+  async function buscarPosicaoGps(adicionarComoPonto = false) {
     setErroGps("");
-    if (!navigator.geolocation) {
-      setErroGps("Geolocalização não suportada neste dispositivo.");
+    const res = await solicitarGPS();
+    if (!res.ok) {
+      setErroGps(res.mensagem);
       return;
     }
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const coords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        };
-        setPosicaoAtual(coords);
-        setPrecisaoGpsM(pos.coords.accuracy || null);
-        instaciaMapaRef.current?.setView([coords.lat, coords.lng], 18);
-        if (adicionarComoPonto) {
-          setPontos((prev) => {
-            const next = [...prev, coords];
-            setPontoSelecionado(next.length - 1);
-            return next;
-          });
-        }
-      },
-      () => {
-        setErroGps("Não foi possível obter o GPS. Verifique a permissão de localização.");
-      },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
-    );
+    const coords = { lat: res.lat, lng: res.lng };
+    setPosicaoAtual(coords);
+    setPrecisaoGpsM(res.precisao || null);
+    instaciaMapaRef.current?.setView([coords.lat, coords.lng], 18);
+    if (adicionarComoPonto) {
+      setPontos((prev) => {
+        const next = [...prev, coords];
+        setPontoSelecionado(next.length - 1);
+        return next;
+      });
+    }
   }
 
   function alternarGpsContinuo() {
@@ -1371,21 +1453,23 @@ export default function MapaGpsPasto({
       <div className="card">
         <h3>1. Marcar e editar área no GPS / Satélite</h3>
 
-        <div className="row" style={{ marginBottom: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8, marginBottom: 8 }}>
           <button
             type="button"
             className="btn sm green"
+            style={{ minHeight: 40, justifyContent: "center", gap: 6 }}
             onClick={() => buscarPosicaoGps(false)}
           >
-            📍 Minha Posição
+            <IconeMapa nome="gps" size={14} /> Minha Posição
           </button>
           <button
             type="button"
             className="btn sm red"
+            style={{ minHeight: 40, justifyContent: "center", gap: 6 }}
             onClick={limparTudoComSeguranca}
             disabled={pontos.length === 0 && pracas.length === 0}
           >
-            🗑 Limpar
+            <IconeMapa nome="trash" size={14} /> Limpar
           </button>
         </div>
 
@@ -1459,7 +1543,7 @@ export default function MapaGpsPasto({
                   border: "1px solid #d1d5db",
                   borderRadius: "12px",
                   padding: "10px",
-                  width: "220px",
+                  width: "225px",
                   maxHeight: "275px",
                   overflowY: "auto",
                   boxShadow: "0 6px 18px rgba(0,0,0,0.25)",
@@ -1469,11 +1553,11 @@ export default function MapaGpsPasto({
                 }}
               >
                 <small style={{ fontWeight: 700, color: "#374151" }}>Camada do mapa</small>
-                <div style={{ display: "flex", gap: 4 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4 }}>
                   <button
                     type="button"
                     className={`btn sm sel ${tipoMapa === "satelite" ? "on" : ""}`}
-                    style={{ flex: 1, padding: "5px 6px", fontSize: 11 }}
+                    style={{ justifyContent: "center", padding: "5px 6px", fontSize: 11 }}
                     onClick={() => setTipoMapa("satelite")}
                   >
                     Satélite
@@ -1481,7 +1565,7 @@ export default function MapaGpsPasto({
                   <button
                     type="button"
                     className={`btn sm sel ${tipoMapa === "hibrido" ? "on" : ""}`}
-                    style={{ flex: 1, padding: "5px 6px", fontSize: 11 }}
+                    style={{ justifyContent: "center", padding: "5px 6px", fontSize: 11 }}
                     onClick={() => setTipoMapa("hibrido")}
                   >
                     Híbrido
@@ -1489,7 +1573,7 @@ export default function MapaGpsPasto({
                   <button
                     type="button"
                     className={`btn sm sel ${tipoMapa === "rua" ? "on" : ""}`}
-                    style={{ flex: 1, padding: "5px 6px", fontSize: 11 }}
+                    style={{ justifyContent: "center", padding: "5px 6px", fontSize: 11 }}
                     onClick={() => setTipoMapa("rua")}
                   >
                     Rua
@@ -1502,19 +1586,19 @@ export default function MapaGpsPasto({
                   style={{ justifyContent: "flex-start", fontSize: 12 }}
                   onClick={() => setNitidezAlta((v) => !v)}
                 >
-                  ✨ {nitidezAlta ? "Nitidez: Alta" : "Nitidez: Normal"}
+                  {nitidezAlta ? "Nitidez: Alta" : "Nitidez: Normal"}
                 </button>
 
                 <button
                   type="button"
                   className={`btn sm sel ${gpsContinuoAtivo ? "on" : ""}`}
-                  style={{ justifyContent: "flex-start", fontSize: 12 }}
+                  style={{ justifyContent: "flex-start", gap: 6, fontSize: 12 }}
                   onClick={() => {
                     alternarGpsContinuo();
                     setMenuMapaAberto(false);
                   }}
                 >
-                  📡 {gpsContinuoAtivo ? "GPS Contínuo: ON" : "GPS Contínuo"}
+                  <IconeMapa nome="gps" size={13} /> {gpsContinuoAtivo ? "GPS Contínuo: ON" : "GPS Contínuo"}
                 </button>
 
                 <button
@@ -1526,7 +1610,7 @@ export default function MapaGpsPasto({
                     setMenuMapaAberto(false);
                   }}
                 >
-                  ➕ Capturar Ponto GPS
+                  + Capturar Ponto GPS
                 </button>
 
                 <button
@@ -1535,7 +1619,7 @@ export default function MapaGpsPasto({
                   style={{ justifyContent: "flex-start", fontSize: 12 }}
                   onClick={() => setModoEdicaoPontos((m) => !m)}
                 >
-                  ✋ {modoEdicaoPontos ? "Arrastar pontos: ATIVO" : "Arrastar pontos: OFF"}
+                  {modoEdicaoPontos ? "Arrastar pontos: ATIVO" : "Arrastar pontos: OFF"}
                 </button>
 
                 <button
@@ -1550,7 +1634,7 @@ export default function MapaGpsPasto({
                     setMenuMapaAberto(false);
                   }}
                 >
-                  ↩ Desfazer Ponto
+                  Desfazer Ponto
                 </button>
               </div>
             )}
@@ -1558,13 +1642,13 @@ export default function MapaGpsPasto({
         </div>
 
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <div className="kpi">
+          <div className="kpi" style={{ minHeight: 74 }}>
             <span>Pontos / Perímetro</span>
             <strong>
               {pontos.length} <small>· {geometriaTurf.perimetroMetros.toFixed(0)} m</small>
             </strong>
           </div>
-          <div className="kpi">
+          <div className="kpi" style={{ minHeight: 74 }}>
             <span>Área total / Útil</span>
             <strong>
               {areaTotalHa.toFixed(2)} <small>ha · útil {areaUtilHa.toFixed(2)} ha</small>
@@ -1578,36 +1662,44 @@ export default function MapaGpsPasto({
           <strong>{geometriaTurf.areaUtilM2.toFixed(0)} m²</strong>
         </p>
 
-        <div className="row" style={{ alignItems: "flex-end", marginBottom: 10 }}>
-          <div>
-            <label>Ajustar área total (ha):</label>
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              value={areaAlvoInput}
-              onChange={(e) => setAreaAlvoInput(e.target.value)}
-              placeholder={areaTotalHa > 0 ? areaTotalHa.toFixed(2) : "Ex: 22.84"}
-            />
-          </div>
+        <div style={{ marginBottom: 8 }}>
+          <label>Ajustar área total (ha):</label>
+          <input
+            type="number"
+            step="0.01"
+            min="0.01"
+            value={areaAlvoInput}
+            onChange={(e) => setAreaAlvoInput(e.target.value)}
+            placeholder={areaTotalHa > 0 ? areaTotalHa.toFixed(2) : "Ex: 22.84"}
+          />
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 10 }}>
           <button
             type="button"
             className="btn sm"
+            style={{ minHeight: 40, justifyContent: "center", gap: 5 }}
             onClick={aplicarAreaAlvo}
             disabled={pontos.length < 3 || !(areaTotalHa > 0)}
           >
-            📐 Ajustar área
-          </button>
-          <button type="button" className="btn sm blue" onClick={adicionarPracaNoCentro}>
-            💧 + Praça (água/cocho)
+            <IconeMapa nome="ruler" size={14} /> Ajustar área
           </button>
           <button
             type="button"
             className="btn sm blue"
+            style={{ minHeight: 40, justifyContent: "center", gap: 5 }}
+            onClick={adicionarPracaNoCentro}
+          >
+            <IconeMapa nome="droplet" size={14} /> + Praça
+          </button>
+          <button
+            type="button"
+            className="btn sm blue"
+            style={{ minHeight: 40, justifyContent: "center", gap: 5 }}
             onClick={gerarPracasNosPiquetes}
             disabled={!geometriaTurf.piquetes.length}
           >
-            🚰 Praças nos piquetes
+            <IconeMapa nome="grid" size={14} /> Nos piquetes
           </button>
         </div>
 
@@ -1616,7 +1708,7 @@ export default function MapaGpsPasto({
             <strong>Praças de alimentação (água e cocho):</strong>
             {pracas.map((pr, idx) => (
               <div key={idx} className="crow">
-                <span>💧 {pr?.nome || `Praça ${idx + 1}`}</span>
+                <span>{pr?.nome || `Praça ${idx + 1}`}</span>
                 <span>Lado: {numSeguro(pr?.cochoM || pracaCentralM, 10)} m</span>
                 <button
                   type="button"
@@ -1634,37 +1726,13 @@ export default function MapaGpsPasto({
 
         {pontos.length > 0 && (
           <div className="box" style={{ marginBottom: 8 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <strong>Editar ponto P{pontoSelecionado + 1}</strong>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn sm sel"
-                  onClick={() => moverPontoSelecionado(0.00003, 0)}
-                >
-                  ↑ Norte
-                </button>
-                <button
-                  type="button"
-                  className="btn sm sel"
-                  onClick={() => moverPontoSelecionado(-0.00003, 0)}
-                >
-                  ↓ Sul
-                </button>
-                <button
-                  type="button"
-                  className="btn sm sel"
-                  onClick={() => moverPontoSelecionado(0, -0.00003)}
-                >
-                  ← Oeste
-                </button>
-                <button
-                  type="button"
-                  className="btn sm sel"
-                  onClick={() => moverPontoSelecionado(0, 0.00003)}
-                >
-                  → Leste
-                </button>
+              <div style={{ display: "flex", gap: 4 }}>
+                <button type="button" className="btn sm sel" onClick={() => moverPontoSelecionado(0.00003, 0)}>↑ Norte</button>
+                <button type="button" className="btn sm sel" onClick={() => moverPontoSelecionado(-0.00003, 0)}>↓ Sul</button>
+                <button type="button" className="btn sm sel" onClick={() => moverPontoSelecionado(0, -0.00003)}>← Oeste</button>
+                <button type="button" className="btn sm sel" onClick={() => moverPontoSelecionado(0, 0.00003)}>→ Leste</button>
               </div>
             </div>
 
@@ -1704,7 +1772,7 @@ export default function MapaGpsPasto({
                         onClick={() => alternarCurvaTrecho(idx)}
                         title="Alternar trecho entre Reta e Curva (rio/córrego)"
                       >
-                        {ehCurva ? `〜 Curva P${idx + 1}→P${proxIdx + 1}` : `— Reta`}
+                        {ehCurva ? `Curva P${idx + 1}→P${proxIdx + 1}` : `Reta`}
                       </button>
                     )}
                     <button
@@ -1720,7 +1788,7 @@ export default function MapaGpsPasto({
             })}
             {Object.values(trechosCurvos || {}).some(Boolean) && (
               <p className="muted" style={{ marginTop: 6 }}>
-                Arraste o marcador azul <strong>〜</strong> no mapa para moldar a curva do rio ou córrego.
+                Arraste o marcador azul <strong>~</strong> no mapa para moldar a curva do rio ou córrego.
               </p>
             )}
           </div>
@@ -1730,44 +1798,49 @@ export default function MapaGpsPasto({
       <div className="card">
         <h3>2. Dividir em piquetes (Rotação · Turf)</h3>
 
-        <div className="row" style={{ marginBottom: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8, marginBottom: 8 }}>
           <button
             type="button"
             className={`btn sm sel ${objetivoDimensionamento === "area_total" ? "on" : ""}`}
+            style={{ minHeight: 40, justifyContent: "center" }}
             onClick={() => setObjetivoDimensionamento("area_total")}
           >
-            🗺️ Dividir toda a área
+            Dividir toda a área
           </button>
           <button
             type="button"
             className={`btn sm sel ${objetivoDimensionamento === "lotacao" ? "on" : ""}`}
+            style={{ minHeight: 40, justifyContent: "center" }}
             onClick={() => setObjetivoDimensionamento("lotacao")}
           >
-            ⚖️ Dimensionar pela lotação
+            Dimensionar pela lotação
           </button>
         </div>
 
-        <div className="row" style={{ marginBottom: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 8 }}>
           <button
             type="button"
             className={`btn sm sel ${modoDivisao === "quadrados" ? "on" : ""}`}
+            style={{ minHeight: 38, justifyContent: "center" }}
             onClick={() => setModoDivisao("quadrados")}
           >
-            ▦ Quadrados (rotação)
+            Quadrados
           </button>
           <button
             type="button"
             className={`btn sm sel ${modoDivisao === "faixas" ? "on" : ""}`}
+            style={{ minHeight: 38, justifyContent: "center" }}
             onClick={() => setModoDivisao("faixas")}
           >
-            ▮ Faixas
+            Faixas
           </button>
           <button
             type="button"
             className={`btn sm sel ${modoDivisao === "continuo" ? "on" : ""}`}
+            style={{ minHeight: 38, justifyContent: "center" }}
             onClick={() => setModoDivisao("continuo")}
           >
-            □ Contínuo
+            Contínuo
           </button>
         </div>
 
@@ -1813,12 +1886,18 @@ export default function MapaGpsPasto({
               <strong>{(numSeguro(areaAlvoTotalM2) / 10000).toFixed(2)} ha</strong> no total).
             </p>
             {diferencaAreaAlvoHa < 0 ? (
-              <div className="alert">
-                ⚠️ Falta área útil: faltam <strong>{Math.abs(diferencaAreaAlvoHa).toFixed(2)} ha</strong> para atingir {numSeguro(lotacaoAlvoUaHa, 2).toFixed(1)} UA/ha em {numPiquetes} piquetes.
+              <div className="alert" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <IconeMapa nome="alert" size={15} />
+                <span>
+                  Falta área útil: faltam <strong>{Math.abs(diferencaAreaAlvoHa).toFixed(2)} ha</strong> para atingir {numSeguro(lotacaoAlvoUaHa, 2).toFixed(1)} UA/ha em {numPiquetes} piquetes.
+                </span>
               </div>
             ) : (
-              <div className="ok">
-                ✅ Área útil atende a meta e sobram <strong>{diferencaAreaAlvoHa.toFixed(2)} ha</strong> fora do recorte de lotação.
+              <div className="ok" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <IconeMapa nome="check" size={15} />
+                <span>
+                  Área útil atende a meta e sobram <strong>{diferencaAreaAlvoHa.toFixed(2)} ha</strong> fora do recorte de lotação.
+                </span>
               </div>
             )}
           </div>
@@ -1859,7 +1938,7 @@ export default function MapaGpsPasto({
 
         {pontos.length >= 3 && (
           <div className="box" style={{ marginTop: 8 }}>
-            <strong>Auditoria geométrica (União & Diferença):</strong>
+            <strong>Auditoria geométrica (União &amp; Diferença):</strong>
             <p className="muted">
               Sem cobrir na área útil:{" "}
               <strong>{(geometriaTurf.auditoria.naoCobertaM2 / 10000).toFixed(3)} ha</strong> (
@@ -1941,19 +2020,20 @@ export default function MapaGpsPasto({
           <button
             type="button"
             className="btn sel"
+            style={{ minHeight: 40, justifyContent: "center", gap: 6 }}
             onClick={() => usarRebanhoNoPiquete(piqueteAtivoIdx)}
           >
-            🐄 Usar animais do meu rebanho
+            <IconeMapa nome="herd" size={15} /> Usar animais do meu rebanho
           </button>
 
           <div className="kpis">
-            <div className="kpi">
+            <div className="kpi" style={{ minHeight: 74 }}>
               <span>Lotação no piquete</span>
               <strong>
                 {lotacaoPiquete.toFixed(2)} <small>UA/ha</small>
               </strong>
             </div>
-            <div className="kpi">
+            <div className="kpi" style={{ minHeight: 74 }}>
               <span>Capim sustenta</span>
               <strong>
                 {diasSustenta} <small>dias</small>
@@ -1970,7 +2050,7 @@ export default function MapaGpsPasto({
       <div className="card">
         <h3>3. Rotação e dias por piquete</h3>
         <div className="row" style={{ marginBottom: 10 }}>
-          <div className="kpi">
+          <div className="kpi" style={{ minHeight: 74 }}>
             <span>Dias por piquete</span>
             <strong>
               <input
@@ -1983,7 +2063,7 @@ export default function MapaGpsPasto({
               <small>dias</small>
             </strong>
           </div>
-          <div className="kpi">
+          <div className="kpi" style={{ minHeight: 74 }}>
             <span>Descanso do capim</span>
             <strong>
               {descansoDias} <small>dias</small>
@@ -2008,15 +2088,19 @@ export default function MapaGpsPasto({
         })}
 
         {descansoDias < descansoRecomendado && (
-          <div className="alert" style={{ marginTop: 8 }}>
-            ⚠️ Descanso de {descansoDias} dias, abaixo dos {descansoRecomendado} recomendados.
-            Com {piquetesSugeridosVoisin} piquetes o descanso fecha.
+          <div className="alert" style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6 }}>
+            <IconeMapa nome="alert" size={15} />
+            <span>
+              Descanso de {descansoDias} dias, abaixo dos {descansoRecomendado} recomendados. Com {piquetesSugeridosVoisin} piquetes o descanso fecha.
+            </span>
           </div>
         )}
       </div>
 
       <div className="card">
-        <h3>📋 Relatório do pasto, água e cocho</h3>
+        <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <IconeMapa nome="file" size={18} /> Relatório do pasto, água e cocho
+        </h3>
         <p>
           <strong>Área total:</strong> {areaTotalHa.toFixed(2)} ha · <strong>Área útil:</strong>{" "}
           {areaUtilHa.toFixed(2)} ha · <strong>Piquetes:</strong> {piquetesComDados.length} no mapa · Voisin sugere{" "}
@@ -2029,24 +2113,27 @@ export default function MapaGpsPasto({
         <p>
           <strong>Matéria seca diária estimada:</strong> {consumoMsDia.toFixed(0)} kg por dia
         </p>
-        <h3 style={{ marginTop: 10 }}>💧 Água</h3>
+        <h3 style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6 }}>
+          <IconeMapa nome="droplet" size={16} /> Água
+        </h3>
         <p>
           Consumo estimado do lote: <strong>{consumoAguaDia} L por dia</strong> (
           {(consumoAguaDia * 30).toLocaleString("pt-BR")} L por mês). Praças/bebedouros:{" "}
           <strong>{pracas.length}</strong>.
         </p>
-        <h3 style={{ marginTop: 10 }}>🌾 Cocho</h3>
+        <h3 style={{ marginTop: 10 }}>Cocho</h3>
         <p>
           Necessário: <strong>{cochoNecessarioM.toFixed(1)} m lineares</strong> · Disponível nas praças:{" "}
           <strong>{cochoDisponivelM.toFixed(1)} m</strong>.
         </p>
         {pracas.length > 0 && cochoDisponivelM >= cochoNecessarioM ? (
-          <div className="ok">
-            ✅ Praças cadastradas ({pracas.length}) atendem o dimensionamento de cocho do lote.
+          <div className="ok" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <IconeMapa nome="check" size={15} />
+            <span>Praças cadastradas ({pracas.length}) atendem o dimensionamento de cocho do lote.</span>
           </div>
         ) : (
           <div className="alert">
-            Adicione praças com <strong>+ Praça (água/cocho)</strong> ou <strong>Praças nos piquetes</strong> para descontar a área e planejar água/cocho.
+            Adicione praças com <strong>+ Praça</strong> ou <strong>Nos piquetes</strong> para descontar a área e planejar água/cocho.
           </div>
         )}
       </div>

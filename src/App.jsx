@@ -1,11 +1,86 @@
-// Taurinos v29 arquivo unico com questionario inicial de porte/animais, botao Evolucao no Perfil, checagem de atualizacao e ErrorBoundary
+// Taurinos v30 — UI padronizada sem emojis, permissões nativas (GPS/Notificações/Câmera),
+// diagnóstico por relevo, módulo de irrigação/pastejo técnico e clima + pluviômetro.
+
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
 import { APP_VERSION, VERSION_CHECK_URL } from './version';
+import {
+  RELEVO_DIAGNOSTICO,
+  FORRAGEIRAS_MANEJO,
+  calcularChuvaLitros,
+  calcularIrrigacaoForrageira,
+  solicitarGPS,
+  solicitarNotificacoes,
+} from './modules/taurinosCore.js';
 
 const GOOGLE_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '';
 const ONEDRIVE_CLIENT_ID = import.meta.env?.VITE_ONEDRIVE_CLIENT_ID || '';
+
+// Ícones vetoriais SVG uniformes (substituindo todos os emojis)
+function Icone({ nome, size = 16 }) {
+  const props = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.85,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    style: { flexShrink: 0, display: 'inline-block', verticalAlign: 'middle' },
+    'aria-hidden': 'true',
+  };
+
+  switch (nome) {
+    case 'home':
+      return <svg {...props}><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /></svg>;
+    case 'map':
+      return <svg {...props}><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" /><line x1="9" y1="3" x2="9" y2="18" /><line x1="15" y1="6" x2="15" y2="21" /></svg>;
+    case 'sprout':
+      return <svg {...props}><path d="M7 20h10" /><path d="M10 20c5.5-2.5.8-6.4 3-10" /><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z" /><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z" /></svg>;
+    case 'herd':
+      return <svg {...props}><rect x="3" y="7" width="18" height="12" rx="2" /><path d="M7 7V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2" /><path d="M8 12h8" /><path d="M8 16h5" /></svg>;
+    case 'scale':
+      return <svg {...props}><path d="M12 3v18" /><path d="M5 7h14" /><path d="m5 7-3 6h6l-3-6Z" /><path d="m19 7-3 6h6l-3-6Z" /><path d="M8 21h8" /></svg>;
+    case 'syringe':
+      return <svg {...props}><path d="m18 2 4 4" /><path d="m17 7 3-3" /><path d="M19 9 8.7 19.3c-1 1-2.5 1-3.4 0l-.6-.6c-1-1-1-2.5 0-3.4L15 5" /><path d="m9 11 4 4" /><path d="m5 19-3 3" /></svg>;
+    case 'truck':
+      return <svg {...props}><path d="M1 3h15v13H1z" /><path d="M16 8h4l3 3v5h-7V8z" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></svg>;
+    case 'chart':
+      return <svg {...props}><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></svg>;
+    case 'user':
+      return <svg {...props}><circle cx="12" cy="8" r="4" /><path d="M4 20c1.8-3.6 5-5 8-5s6.2 1.4 8 5" /></svg>;
+    case 'gps':
+      return <svg {...props}><circle cx="12" cy="12" r="3" /><path d="M12 2v3" /><path d="M12 19v3" /><path d="M2 12h3" /><path d="M19 12h3" /><circle cx="12" cy="12" r="8" /></svg>;
+    case 'bell':
+      return <svg {...props}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg>;
+    case 'camera':
+      return <svg {...props}><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>;
+    case 'cloud':
+      return <svg {...props}><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></svg>;
+    case 'rain':
+      return <svg {...props}><path d="M17.5 17H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /><line x1="8" y1="19" x2="7" y2="22" /><line x1="12" y1="19" x2="11" y2="22" /><line x1="16" y1="19" x2="15" y2="22" /></svg>;
+    case 'droplet':
+      return <svg {...props}><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" /></svg>;
+    case 'mountain':
+      return <svg {...props}><path d="m8 3 4 8 5-5 5 15H2L8 3z" /></svg>;
+    case 'file':
+      return <svg {...props}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>;
+    case 'alert':
+      return <svg {...props}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>;
+    case 'check':
+      return <svg {...props}><polyline points="20 6 9 17 4 12" /></svg>;
+    case 'plus':
+      return <svg {...props}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>;
+    case 'trash':
+      return <svg {...props}><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>;
+    case 'trend':
+      return <svg {...props}><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></svg>;
+    default:
+      return <svg {...props}><circle cx="12" cy="12" r="9" /></svg>;
+  }
+}
 
 const PERFIL_PADRAO = {
   concluido: false,
@@ -77,7 +152,7 @@ class ErrorBoundaryTaurinos extends React.Component {
         <div style={{ padding: 24, fontFamily: 'Arial, sans-serif', maxWidth: 520, margin: '40px auto', background: '#fff', borderRadius: 12, border: '1px solid #fecaca' }}>
           <h2 style={{ color: '#b91c1c', marginTop: 0 }}>Ocorreu um erro ao carregar a tela</h2>
           <p style={{ color: '#334155', fontSize: 14 }}>{this.state.errorMsg}</p>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 16 }}>
             <button
               type="button"
               onClick={() => this.setState({ hasError: false, errorMsg: '' })}
@@ -285,7 +360,7 @@ function gerarPlanilhaRebanhoCsv(rebanho) {
   return '\uFEFF' + [cabecalho.map(escaparCsv).join(';'), ...linhas].join('\r\n');
 }
 
-function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor, filtroPeriodo, tol) {
+function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor, filtroPeriodo, tol, relevoKey = 'plano') {
   const dataIni = filtroPeriodo?.inicio || '';
   const dataFim = filtroPeriodo?.fim || '';
   const rotuloPeriodo = dataIni || dataFim
@@ -370,6 +445,7 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
   const { info } = zCZ(mapa || {}, pasto || {}, especie);
   const abaixoMedia = zAO(listaRebanho, tol);
   const escala = calcularEscalaCroqui(pols);
+  const relevoDiag = RELEVO_DIAGNOSTICO[relevoKey] || RELEVO_DIAGNOSTICO.plano;
 
   return {
     produtor: nomeProdutor || 'Produtor',
@@ -388,6 +464,7 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
     prc,
     info,
     escala,
+    relevoDiag,
   };
 }
 
@@ -403,7 +480,8 @@ function gerarRelatorioAreaTransferencia(rebanho, nomeProdutor, cfg, ctx = {}) {
     ctx.especie || 'bovinos',
     nomeProdutor,
     ctx.filtroPeriodo || { inicio: '', fim: '' },
-    ctx.tol ?? 10
+    ctx.tol ?? 10,
+    ctx.relevo || 'plano'
   );
 
   const resumoPiquetes = (d.pols || []).length
@@ -432,37 +510,41 @@ function gerarRelatorioAreaTransferencia(rebanho, nomeProdutor, cfg, ctx = {}) {
   });
 
   const alertaSanitario = d.sani.length
-    ? d.sani.map((s) => `  • ${s.v === 2 ? '🔴' : '🟡'} ${s.b}: ${s.t}`)
-    : ['  • 🟢 Nenhuma pendência sanitária no lote'];
+    ? d.sani.map((s) => `  • [${s.v === 2 ? 'URGENTE' : 'ATENÇÃO'}] ${s.b}: ${s.t}`)
+    : ['  • [OK] Nenhuma pendência sanitária no lote'];
 
   return [
-    `🐂 *TAURINOS APP — RELATÓRIO TÉCNICO*`,
-    `👤 *Produtor:* ${d.produtor}`,
-    `📅 *Período:* ${d.rotuloPeriodo} · *Emissão:* ${d.dataEmissao}`,
-    `🏷️ *Setor:* ${d.setor} · *Escala croqui:* ${d.escala.rotulo}`,
-    `☁️ *Destino:* ${cfg?.drive || 'Local'} · *Pasta:* ${cfg?.pasta || 'Relatorios Taurinos'}`,
+    `*TAURINOS APP — RELATÓRIO TÉCNICO*`,
+    `*Produtor:* ${d.produtor}`,
+    `*Período:* ${d.rotuloPeriodo} · *Emissão:* ${d.dataEmissao}`,
+    `*Setor:* ${d.setor} · *Escala croqui:* ${d.escala.rotulo}`,
+    `*Destino:* ${cfg?.drive || 'Local'} · *Pasta:* ${cfg?.pasta || 'Relatorios Taurinos'}`,
     ``,
-    `📈 *INDICADORES DO PERÍODO*`,
+    `*INDICADORES DO PERÍODO*`,
     `  • *GPD / GMD Médio:* ${d.gpdMedio === null ? '—' : `${d.gpdMedio.toFixed(0)} g/dia`}`,
     `  • *Carga Animal:* ${d.cargaUaHa === null ? '—' : `${d.cargaUaHa.toFixed(2)} ${d.unidade}`}`,
     `  • *Rebanho Total:* ${lista.length} (${totalBov} bovinos · ${totalOv} ovinos) · *Peso somado:* ${pesoTotal.toFixed(1)} kg`,
     ``,
-    `🗺️ *CROQUI DE PIQUETES (VOISIN)*`,
+    `*DIAGNÓSTICO DE RELEVO E MANEJO (${d.relevoDiag.label})*`,
+    `  • ${d.relevoDiag.resumo}`,
+    ...d.relevoDiag.manejo.map((m) => `  • ${m}`),
+    ``,
+    `*CROQUI DE PIQUETES (VOISIN)*`,
     ...resumoPiquetes,
     ``,
-    `⚖️ *PESO POR LOTE*`,
+    `*PESO POR LOTE*`,
     ...resumoLotes,
     ``,
-    `💉 *ALERTA SANITÁRIO*`,
+    `*ALERTA SANITÁRIO*`,
     ...alertaSanitario,
     ``,
-    `📋 *DETALHAMENTO DO REBANHO*`,
+    `*DETALHAMENTO DO REBANHO*`,
     ...linhasAnimais,
   ].join('\n');
 }
 
-function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroPeriodo, tol) {
-  const d = construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor, filtroPeriodo, tol);
+function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroPeriodo, tol, relevoKey = 'plano') {
+  const d = construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor, filtroPeriodo, tol, relevoKey);
 
   let svgCroqui = '<p style="color:#64748b;font-size:13px;">Nenhum polígono de piquete cadastrado.</p>';
   if (d.pols.length > 0) {
@@ -498,10 +580,10 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
         <text x="${(ex1 + ex2) / 2}" y="${ey - 4.5 * u}" font-size="${6.5 * u}" font-weight="700" text-anchor="middle" fill="#0f172a">Escala: ${escaparHtml(d.escala.rotulo)}</text>
       </svg>
       <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#334155;margin-top:6px;">
-        <span>🟩 Ideal (≥ 5 dias)</span>
-        <span>🟨 Próx. descanso (&lt; 5 dias)</span>
-        <span>🟥 Sobrecarga / ação imediata (&lt; 1 dia)</span>
-        <span>🟦 Praça / água</span>
+        <span><strong style="color:#16a34a;">■</strong> Ideal (≥ 5 dias)</span>
+        <span><strong style="color:#eab308;">■</strong> Próx. descanso (&lt; 5 dias)</span>
+        <span><strong style="color:#dc2626;">■</strong> Sobrecarga / ação imediata (&lt; 1 dia)</span>
+        <span><strong style="color:#0284c7;">■</strong> Praça / água</span>
       </div>
     `;
   }
@@ -569,7 +651,7 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
         <h1>RELATÓRIO TÉCNICO · ${escaparHtml(d.produtor)}</h1>
         <div class="meta">PERÍODO: ${escaparHtml(d.rotuloPeriodo)} · EMISSÃO: ${escaparHtml(d.dataEmissao)} · SETOR: ${escaparHtml(d.setor)}</div>
       </div>
-      <div class="brand">🐂 Taurinos App</div>
+      <div class="brand">Taurinos App</div>
     </div>
     <div class="section">
       <h2>Indicadores do Período</h2>
@@ -578,6 +660,13 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
         <div class="kpi"><small>CARGA ANIMAL</small><strong>${d.cargaUaHa === null ? '—' : `${d.cargaUaHa.toFixed(2)} ${d.unidade}`}</strong></div>
         <div class="kpi ${d.sani.length ? 'warn' : ''}"><small>SANIDADE</small><strong>${d.sani.length} Pendente(s)</strong></div>
       </div>
+    </div>
+    <div class="section">
+      <h2>Diagnóstico de Relevo e Manejo · ${escaparHtml(d.relevoDiag.label)}</h2>
+      <p style="font-size:13px;margin:0 0 8px;">${escaparHtml(d.relevoDiag.resumo)}</p>
+      <ul style="margin:0;padding-left:18px;font-size:12px;color:#334155;">
+        ${d.relevoDiag.manejo.map((m) => `<li style="margin-bottom:4px;">${escaparHtml(m)}</li>`).join('')}
+      </ul>
     </div>
     <div class="section">
       <h2>Croqui Vetorial dos Piquetes</h2>
@@ -786,7 +875,9 @@ function QuestionarioInicial({
       <div className="login">
         <div className="login-box" style={{ maxWidth: 460, textAlign: 'left' }}>
           <div style={{ textAlign: 'center', marginBottom: 14 }}>
-            <div style={{ fontSize: 42, marginBottom: 6 }}>🐂🐑</div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 52, height: 52, borderRadius: 14, background: '#dcfce7', color: '#114b2d', marginBottom: 8 }}>
+              <Icone nome="sprout" size={28} />
+            </div>
             <h2 style={{ color: '#114b2d', margin: '0 0 4px' }}>Perfil da Propriedade</h2>
             <p className="muted" style={{ margin: 0 }}>
               Questionário rápido para moldar o Taurinos ao seu manejo antes de abrir o app.
@@ -802,12 +893,13 @@ function QuestionarioInicial({
             />
 
             <label style={{ marginTop: 6 }}>1. Qual o seu porte na pecuária?</label>
-            <div className="row">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
               {(['pequeno', 'medio', 'grande']).map((chavePorte) => (
                 <button
                   key={chavePorte}
                   type="button"
                   className={`btn sm sel ${porte === chavePorte ? 'on' : ''}`}
+                  style={{ minHeight: 40, justifyContent: 'center' }}
                   onClick={() => setPorte(chavePorte)}
                 >
                   {chavePorte === 'pequeno' ? 'Pequeno' : chavePorte === 'medio' ? 'Médio' : 'Grande'}
@@ -817,34 +909,34 @@ function QuestionarioInicial({
             <small className="muted">{PORTE_INFO[porte]?.desc}</small>
 
             <label style={{ marginTop: 8 }}>2. Com quais animais você trabalha?</label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
               <button
                 type="button"
                 className={`btn sm sel ${modoAnimais === 'bovinos' ? 'on' : ''}`}
-                style={{ justifyContent: 'flex-start' }}
+                style={{ minHeight: 40, justifyContent: 'flex-start' }}
                 onClick={() => setModoAnimais('bovinos')}
               >
-                🐄 Apenas Bovinos
+                Apenas Bovinos
               </button>
               <button
                 type="button"
                 className={`btn sm sel ${modoAnimais === 'ovinos' ? 'on' : ''}`}
-                style={{ justifyContent: 'flex-start' }}
+                style={{ minHeight: 40, justifyContent: 'flex-start' }}
                 onClick={() => setModoAnimais('ovinos')}
               >
-                🐑 Apenas Ovinos
+                Apenas Ovinos
               </button>
               <button
                 type="button"
                 className={`btn sm sel ${modoAnimais === 'ambos' ? 'on' : ''}`}
-                style={{ justifyContent: 'flex-start' }}
+                style={{ minHeight: 40, justifyContent: 'flex-start' }}
                 onClick={() => setModoAnimais('ambos')}
               >
-                🐂🐑 Ambos (Bovinos e Ovinos)
+                Ambos (Bovinos e Ovinos)
               </button>
             </div>
 
-            <button className="btn green" type="submit" style={{ marginTop: 12 }}>
+            <button className="btn green" type="submit" style={{ marginTop: 12, minHeight: 44 }}>
               Moldar e Abrir Taurinos App
             </button>
           </form>
@@ -877,20 +969,23 @@ function PainelEvolucaoPerfil({
   return (
     <div className="box blue" style={{ marginTop: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <strong>📈 Evolução do Produtor e Ramos</strong>
-        <button type="button" className="btn sm" onClick={onFechar}>✕</button>
+        <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icone nome="trend" size={16} /> Evolução do Produtor e Ramos
+        </strong>
+        <button type="button" className="btn sm" onClick={onFechar}>Fechar</button>
       </div>
       <p className="muted" style={{ margin: '6px 0 10px' }}>
         Ajuste o porte da propriedade ou acrescente/remova bovinos e ovinos conforme sua evolução.
       </p>
 
       <label>Porte atual:</label>
-      <div className="row" style={{ marginBottom: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 10 }}>
         {(['pequeno', 'medio', 'grande']).map((p) => (
           <button
             key={p}
             type="button"
             className={`btn sm sel ${porteDraft === p ? 'on' : ''}`}
+            style={{ minHeight: 40, justifyContent: 'center' }}
             onClick={() => setPorteDraft(p)}
           >
             {p === 'pequeno' ? 'Pequeno' : p === 'medio' ? 'Médio' : 'Grande'}
@@ -898,28 +993,31 @@ function PainelEvolucaoPerfil({
         ))}
       </div>
 
-      <label>Animais ativos no app (toque para adicionar ou tirar):</label>
-      <div className="row" style={{ marginBottom: 10 }}>
+      <label>Animais ativos no app:</label>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginBottom: 10 }}>
         <button
           type="button"
           className={`btn sm sel ${animaisDraft.includes('bovinos') ? 'on' : ''}`}
+          style={{ minHeight: 40, justifyContent: 'center' }}
           onClick={() => alternarAnimal('bovinos')}
         >
-          {animaisDraft.includes('bovinos') ? '✓ Bovinos' : '+ Bovinos'}
+          {animaisDraft.includes('bovinos') ? 'Ativo: Bovinos' : 'Adicionar Bovinos'}
         </button>
         <button
           type="button"
           className={`btn sm sel ${animaisDraft.includes('ovinos') ? 'on' : ''}`}
+          style={{ minHeight: 40, justifyContent: 'center' }}
           onClick={() => alternarAnimal('ovinos')}
         >
-          {animaisDraft.includes('ovinos') ? '✓ Ovinos' : '+ Ovinos'}
+          {animaisDraft.includes('ovinos') ? 'Ativo: Ovinos' : 'Adicionar Ovinos'}
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
         <button
           type="button"
           className="btn sm green"
+          style={{ minHeight: 40, justifyContent: 'center' }}
           onClick={() => onSalvarEvolucao({ porte: porteDraft, animais: normalizarAnimais(animaisDraft) })}
         >
           Salvar Evolução
@@ -927,12 +1025,219 @@ function PainelEvolucaoPerfil({
         <button
           type="button"
           className="btn sm"
+          style={{ minHeight: 40, justifyContent: 'center' }}
           onClick={onFechar}
         >
           Cancelar
         </button>
       </div>
     </div>
+  );
+}
+
+function ModuloManejoTecnico({
+  areaTotalHa,
+  relevo,
+  setRelevo,
+  forrageira,
+  setForrageira,
+  areaIrrigada,
+  setAreaIrrigada,
+  chuvaMm,
+  setChuvaMm,
+  gpsStatus,
+  notifStatus,
+  coordsAtuais,
+  onSolicitarGps,
+  onSolicitarNotif,
+}) {
+  const [clima, setClima] = useState({ carregando: false, erro: '', dados: null });
+  const diagRelevo = RELEVO_DIAGNOSTICO[relevo] || RELEVO_DIAGNOSTICO.plano;
+  const irrigacao = calcularIrrigacaoForrageira(forrageira, areaIrrigada || areaTotalHa || 1, 0.8);
+  const chuvaCalc = calcularChuvaLitros(chuvaMm, areaTotalHa || 1);
+
+  const atualizarClimaAoVivo = async (latParam, lngParam) => {
+    const lat = Number(latParam ?? coordsAtuais?.lat ?? -20.4697);
+    const lng = Number(lngParam ?? coordsAtuais?.lng ?? -54.6201);
+    setClima({ carregando: true, erro: '', dados: null });
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m&timezone=America%2FCampo_Grande`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Falha ao consultar previsão.');
+      const json = await res.json();
+      setClima({ carregando: false, erro: '', dados: json.current || null });
+    } catch {
+      setClima({
+        carregando: false,
+        erro: 'Sem conexão com a internet no momento. O pluviômetro e os cálculos agronômicos seguem funcionando offline.',
+        dados: null,
+      });
+    }
+  };
+
+  useEffect(() => {
+    atualizarClimaAoVivo();
+  }, [coordsAtuais?.lat, coordsAtuais?.lng]);
+
+  return (
+    <>
+      <div className="card">
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icone nome="gps" size={18} /> Permissões Nativas do Aparelho
+        </h3>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Autorize localização e notificações para leitura do mapa em campo e alertas de troca de piquete.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+          <button
+            type="button"
+            className="btn green sm"
+            style={{ minHeight: 42, justifyContent: 'center', gap: 6 }}
+            onClick={onSolicitarGps}
+          >
+            <Icone nome="gps" size={15} /> Autorizar GPS
+          </button>
+          <button
+            type="button"
+            className="btn sel sm"
+            style={{ minHeight: 42, justifyContent: 'center', gap: 6 }}
+            onClick={onSolicitarNotif}
+          >
+            <Icone nome="bell" size={15} /> Autorizar Alertas
+          </button>
+        </div>
+        {gpsStatus && <div className="box" style={{ marginTop: 8 }}><small>{gpsStatus}</small></div>}
+        {notifStatus && <div className="box" style={{ marginTop: 8 }}><small>{notifStatus}</small></div>}
+      </div>
+
+      <div className="card">
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icone nome="mountain" size={18} /> Relevo e Diagnóstico de Manejo
+        </h3>
+        <label>Tipo de relevo predominante na área:</label>
+        <select value={relevo} onChange={(e) => setRelevo(e.target.value)}>
+          {Object.entries(RELEVO_DIAGNOSTICO).map(([k, item]) => (
+            <option key={k} value={k}>{item.label}</option>
+          ))}
+        </select>
+
+        <div className="box blue" style={{ marginTop: 10 }}>
+          <strong>Diagnóstico técnico · {diagRelevo.label}</strong>
+          <p style={{ margin: '6px 0' }}>{diagRelevo.resumo}</p>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {diagRelevo.manejo.map((linha, idx) => (
+              <li key={idx} style={{ marginBottom: 4 }}>{linha}</li>
+            ))}
+          </ul>
+          <small className="muted">Este parecer é incluído automaticamente no Relatório Técnico.</small>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icone nome="droplet" size={18} /> Irrigação e Pastejo Rotacionado por Forrageira
+        </h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+          <div>
+            <label>Forrageira implantada:</label>
+            <select value={forrageira} onChange={(e) => setForrageira(e.target.value)}>
+              {Object.entries(FORRAGEIRAS_MANEJO).map(([k, f]) => (
+                <option key={k} value={k}>{f.nome}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label>Área irrigada (ha):</label>
+            <input
+              type="number"
+              step="any"
+              value={areaIrrigada}
+              onChange={(e) => setAreaIrrigada(e.target.value)}
+              placeholder={areaTotalHa > 0 ? String(areaTotalHa.toFixed(2)) : 'Ex: 5.0'}
+            />
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 10 }}>
+          <div className="kpi" style={{ minHeight: 76, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <span>Lâmina bruta diária</span>
+            <strong>{irrigacao.laminaBrutaMm}<small> mm/dia</small></strong>
+          </div>
+          <div className="kpi" style={{ minHeight: 76, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <span>Volume necessário</span>
+            <strong>{irrigacao.litrosDia.toLocaleString('pt-BR')}<small> L/dia</small></strong>
+          </div>
+          <div className="kpi" style={{ minHeight: 76, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <span>Ocupação máxima</span>
+            <strong>{irrigacao.diasOcupacaoMax}<small> dias/piquete</small></strong>
+          </div>
+          <div className="kpi" style={{ minHeight: 76, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <span>Período de descanso</span>
+            <strong>{irrigacao.diasDescansoPadrao}<small> dias</small></strong>
+          </div>
+        </div>
+
+        <div className="box" style={{ marginTop: 10 }}>
+          <div><strong>Melhor janela de irrigação:</strong> {irrigacao.melhorHorario}</div>
+          <div style={{ marginTop: 6 }}><strong>Benefícios agronômicos:</strong> {irrigacao.beneficios}</div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Icone nome="rain" size={18} /> Clima ao Vivo e Pluviômetro
+          </h3>
+          <button type="button" className="btn sm sel" onClick={() => atualizarClimaAoVivo()}>
+            Atualizar
+          </button>
+        </div>
+
+        {clima.carregando && <p className="muted">Consultando condições meteorológicas...</p>}
+        {clima.erro && <div className="box" style={{ marginTop: 8 }}><small>{clima.erro}</small></div>}
+        {clima.dados && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 10 }}>
+            <div className="kpi" style={{ minHeight: 72 }}>
+              <span>Temperatura</span>
+              <strong>{clima.dados.temperature_2m}<small> °C</small></strong>
+            </div>
+            <div className="kpi" style={{ minHeight: 72 }}>
+              <span>Umidade</span>
+              <strong>{clima.dados.relative_humidity_2m}<small> %</small></strong>
+            </div>
+            <div className="kpi" style={{ minHeight: 72 }}>
+              <span>Vento</span>
+              <strong>{clima.dados.wind_speed_10m}<small> km/h</small></strong>
+            </div>
+          </div>
+        )}
+
+        <div className="box" style={{ marginTop: 12 }}>
+          <strong>Pluviômetro da Propriedade (mm para Litros)</strong>
+          <p className="muted" style={{ margin: '4px 0 8px' }}>
+            Área de referência: <strong>{(areaTotalHa || 1).toFixed(2)} ha</strong> ({((areaTotalHa || 1) * 10000).toLocaleString('pt-BR')} m²).
+          </p>
+          <label>Chuva registrada no pluviômetro (mm):</label>
+          <input
+            type="number"
+            step="any"
+            value={chuvaMm}
+            onChange={(e) => setChuvaMm(e.target.value)}
+            placeholder="Ex: 25"
+          />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 10 }}>
+            <div className="kpi" style={{ minHeight: 72 }}>
+              <span>Volume precipitado</span>
+              <strong>{chuvaCalc.litros.toLocaleString('pt-BR')}<small> litros</small></strong>
+            </div>
+            <div className="kpi" style={{ minHeight: 72 }}>
+              <span>Equivalente em m³</span>
+              <strong>{chuvaCalc.metrosCubicos.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}<small> m³</small></strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -1219,7 +1524,9 @@ function ModuloRebanhoAvancado({
     <>
       <div className="card" style={{ position: 'relative' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <h3 style={{ margin: 0 }}>➕ Cadastrar Animal por Brinco</h3>
+          <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Icone nome="plus" size={18} /> Cadastrar Animal por Brinco
+          </h3>
 
           <div style={{ position: 'relative' }}>
             <button
@@ -1263,16 +1570,16 @@ function ModuloRebanhoAvancado({
                   gap: 6,
                 }}
               >
-                <button type="button" className="btn sm" style={{ justifyContent: 'flex-start' }} onClick={conectarBalanca}>
-                  ⚖️ Conectar Balança {balancaConectada ? '(ON)' : ''}
+                <button type="button" className="btn sm" style={{ justifyContent: 'flex-start', gap: 6 }} onClick={conectarBalanca}>
+                  <Icone nome="scale" size={15} /> Conectar Balança {balancaConectada ? '(ON)' : ''}
                 </button>
                 <button
                   type="button"
                   className="btn sm green"
-                  style={{ justifyContent: 'flex-start' }}
+                  style={{ justifyContent: 'flex-start', gap: 6 }}
                   onClick={() => { setMenuAberto(false); iniciarCameraAoVivo(); }}
                 >
-                  📷 Conectar Câmera
+                  <Icone nome="camera" size={15} /> Conectar Câmera
                 </button>
               </div>
             )}
@@ -1387,12 +1694,12 @@ function ModuloRebanhoAvancado({
                   Linhas acompanham o movimento ao vivo para avaliar costas, postura e peso.
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button type="button" className="btn sm green" onClick={iniciarCameraAoVivo}>
-                  📷 Abrir Câmera ao Vivo
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, width: '100%', marginTop: 6 }}>
+                <button type="button" className="btn sm green" style={{ minHeight: 38, justifyContent: 'center', gap: 6 }} onClick={iniciarCameraAoVivo}>
+                  <Icone nome="camera" size={14} /> Câmera ao Vivo
                 </button>
-                <button type="button" className="btn sm" onClick={() => arquivoInputRef.current?.click()}>
-                  🖼 Foto / Galeria
+                <button type="button" className="btn sm" style={{ minHeight: 38, justifyContent: 'center', gap: 6 }} onClick={() => arquivoInputRef.current?.click()}>
+                  <Icone nome="file" size={14} /> Foto / Galeria
                 </button>
                 <input
                   ref={arquivoInputRef}
@@ -1429,27 +1736,29 @@ function ModuloRebanhoAvancado({
                   />
                 </div>
 
-                <div className="row" style={{ marginBottom: 8 }}>
-                  <button type="button" className="btn sm green" onClick={capturarEAnalisarAnimal}>
-                    📸 Capturar e Diagnosticar
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
+                  <button type="button" className="btn sm green" style={{ minHeight: 38, justifyContent: 'center' }} onClick={capturarEAnalisarAnimal}>
+                    Capturar
                   </button>
                   <button
                     type="button"
                     className={`btn sm sel ${acompanharMovimento && !analiseCongelada ? 'on' : ''}`}
+                    style={{ minHeight: 38, justifyContent: 'center' }}
                     onClick={() => {
                       setAnaliseCongelada(null);
                       prevFrameRef.current = null;
                       setAcompanharMovimento((prev) => !prev);
                     }}
                   >
-                    {acompanharMovimento && !analiseCongelada ? '🎯 Seguindo movimento: ON' : '🎯 Seguir movimento: OFF'}
+                    {acompanharMovimento && !analiseCongelada ? 'Rastreio: ON' : 'Rastreio: OFF'}
                   </button>
                   <button
                     type="button"
                     className="btn sm red"
+                    style={{ minHeight: 38, justifyContent: 'center' }}
                     onClick={() => { pararCamera(); setJanelaCameraAberta(false); }}
                   >
-                    ✕ Fechar Janela
+                    Fechar
                   </button>
                 </div>
 
@@ -1481,12 +1790,14 @@ function ModuloRebanhoAvancado({
             )}
           </div>
 
-          <button className="btn" type="submit">Salvar Animal no Sistema</button>
+          <button className="btn" type="submit" style={{ minHeight: 44 }}>Salvar Animal no Sistema</button>
         </form>
       </div>
 
       <div className="card">
-        <h3>📋 Rebanho Cadastrado ({filtrados.length})</h3>
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icone nome="herd" size={18} /> Rebanho Cadastrado ({filtrados.length})
+        </h3>
         <div style={{ marginBottom: 10 }}>
           <input
             value={busca}
@@ -1549,15 +1860,17 @@ const zAP = [
   { brinco: 'BR-3030', especie: 'bovinos', peso: 450, raca: 'Nelore', sexo: 'Macho', lote: 'Lote 1', vacinacoes: [{ nome: 'Aftosa', data: '01/03/2026' }], pesagens: [{ data: '01/03/2026', peso: 450 }] },
   { brinco: 'OV-101', especie: 'ovinos', peso: 42, raca: 'Dorper', sexo: 'Macho', lote: 'Lote Ovinos', vacinacoes: [{ nome: 'Clostridiose', data: '10/03/2026' }], pesagens: [{ data: '10/03/2026', peso: 42 }] },
 ];
+
 const ABAS = [
-  ['Inicio', '🏠 Início'],
-  ['Mapa', '🗺️ Pastos & Água'],
-  ['Gado', '🐄 Rebanho'],
-  ['Pesagem', '⚖️ Pesagem'],
-  ['Vacina', '💉 Vacinação'],
-  ['Envios', '🚚 Frigorífico'],
-  ['Relatorio', '📊 Relatório'],
-  ['Perfil', '👤 Perfil'],
+  { id: 'Inicio', label: 'Início', icone: 'home' },
+  { id: 'Mapa', label: 'Pastos & Água', icone: 'map' },
+  { id: 'Manejo', label: 'Manejo & Clima', icone: 'droplet' },
+  { id: 'Gado', label: 'Rebanho', icone: 'herd' },
+  { id: 'Pesagem', label: 'Pesagem', icone: 'scale' },
+  { id: 'Vacina', label: 'Vacinação', icone: 'syringe' },
+  { id: 'Envios', label: 'Frigorífico', icone: 'truck' },
+  { id: 'Relatorio', label: 'Relatório', icone: 'chart' },
+  { id: 'Perfil', label: 'Perfil', icone: 'user' },
 ];
 
 const zAD = (poly, prc) => (Array.isArray(prc) ? prc : []).reduce((t, q) => t - zF(zBG(zBG(poly, 0, (Number(q?.x) || 0) - (Number(q?.lado) || 0) / 2, (Number(q?.x) || 0) + (Number(q?.lado) || 0) / 2), 1, (Number(q?.y) || 0) - (Number(q?.lado) || 0) / 2, (Number(q?.y) || 0) + (Number(q?.lado) || 0) / 2)), zF(poly));
@@ -1727,10 +2040,10 @@ function CroquiVetorialPiquetes({ pols, nomes, prc, info, escala }) {
       </svg>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, fontSize: 12 }}>
-        <span>🟩 Ideal (≥ 5 dias)</span>
-        <span>🟨 Próx. descanso (&lt; 5 dias)</span>
-        <span>🟥 Sobrecarga / ação imediata (&lt; 1 dia)</span>
-        <span>🟦 Praça / água</span>
+        <span><strong style={{ color: '#16a34a' }}>■</strong> Ideal (≥ 5 dias)</span>
+        <span><strong style={{ color: '#eab308' }}>■</strong> Próx. descanso (&lt; 5 dias)</span>
+        <span><strong style={{ color: '#dc2626' }}>■</strong> Sobrecarga / ação imediata (&lt; 1 dia)</span>
+        <span><strong style={{ color: '#0284c7' }}>■</strong> Praça / água</span>
       </div>
     </div>
   );
@@ -1819,7 +2132,9 @@ function MiniMapa({ mapa, pasto, especie, status }) {
   if (pols.length === 0) {
     return (
       <div className="card">
-        <h3>🗺️ Mapa dos piquetes</h3>
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icone nome="map" size={18} /> Mapa dos piquetes
+        </h3>
         <p className="muted">Ainda não há piquetes. Abra Pastos &amp; Água, marque a área e gere os piquetes.</p>
       </div>
     );
@@ -1836,7 +2151,9 @@ function MiniMapa({ mapa, pasto, especie, status }) {
   };
   return (
     <div className="card">
-      <h3>🗺️ {status ? 'Mapa de lotação (piquetes)' : 'Mapa dos piquetes'}</h3>
+      <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Icone nome="map" size={18} /> {status ? 'Mapa de lotação (piquetes)' : 'Mapa dos piquetes'}
+      </h3>
       <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className="mapa">
         {pols.map((q, i) => {
           const c = zCM(q);
@@ -1847,14 +2164,14 @@ function MiniMapa({ mapa, pasto, especie, status }) {
             <g key={i}>
               <polygon points={pts(q)} fill={cor(i)} fillOpacity="0.8" stroke="#fff" strokeWidth={u} />
               {zEE && <text x={c[0]} y={c[1] - 4 * u} fontSize={7 * u} fontWeight="700" textAnchor="middle" fill="#fff">{mapa?.nomes?.[i]}</text>}
-              {zEE && inf && <text x={c[0]} y={c[1] + 4 * u} fontSize={7 * u} textAnchor="middle" fill="#fff">{inf.n > 0 ? (inf.esp === 'ovinos' ? '🐑 ' : '🐄 ') + inf.n + ' · ' : ''}{inf.d} d</text>}
+              {zEE && inf && <text x={c[0]} y={c[1] + 4 * u} fontSize={7 * u} textAnchor="middle" fill="#fff">{inf.n > 0 ? `${inf.n} cab. · ` : ''}{inf.d} d</text>}
             </g>
           );
         })}
         {prc.map((q, i) => <rect key={'p' + i} x={(Number(q?.x) || 0) - (Number(q?.lado) || 0) / 2} y={(Number(q?.y) || 0) - (Number(q?.lado) || 0) / 2} width={Number(q?.lado) || 0} height={Number(q?.lado) || 0} fill="#22a6d9" stroke="#fff" strokeWidth={u} />)}
       </svg>
       {status
-        ? <p className="muted">🟩 5 dias ou mais de capim · 🟨 menos de 5 · 🟥 menos de 1 (sobrecarga) · ⬜ sem lote</p>
+        ? <p className="muted">Verde: 5 dias ou mais de capim · Amarelo: menos de 5 · Vermelho: menos de 1 (sobrecarga) · Cinza: sem lote</p>
         : <p className="muted">{temLots ? 'Animais em cada piquete e dias de capim.' : 'Lote no piquete 1; dias = quanto pode ficar em cada piquete.'}</p>}
     </div>
   );
@@ -1869,6 +2186,7 @@ function TelaRelatorio({
   filtroPeriodo,
   setFiltroPeriodo,
   tol,
+  relevo,
   driveConectado,
   onConectarDrive,
   onGerarESalvarDrive,
@@ -1880,7 +2198,7 @@ function TelaRelatorio({
   setModoA4Impressao,
 }) {
   const [menuAcoesAberto, setMenuAcoesAberto] = useState(false);
-  const d = construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nome, filtroPeriodo, tol);
+  const d = construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nome, filtroPeriodo, tol, relevo);
 
   const acionarGerarPdfA4 = () => {
     setMenuAcoesAberto(false);
@@ -1908,10 +2226,10 @@ function TelaRelatorio({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button type="button" className="btn red sm" onClick={onSairModulo}>
-              ← Sair do módulo
+              Sair do módulo
             </button>
-            <button type="button" className="btn green sm" onClick={acionarGerarPdfA4}>
-              📄 Gerar PDF (A4)
+            <button type="button" className="btn green sm" style={{ gap: 6 }} onClick={acionarGerarPdfA4}>
+              <Icone nome="file" size={14} /> Gerar PDF (A4)
             </button>
           </div>
 
@@ -1960,27 +2278,27 @@ function TelaRelatorio({
                 <button
                   type="button"
                   className="btn sm sel"
-                  style={{ justifyContent: 'flex-start' }}
+                  style={{ justifyContent: 'flex-start', gap: 6 }}
                   onClick={() => { setMenuAcoesAberto(false); onConectarDrive(); }}
                 >
-                  {driveConectado ? '✅ Google Drive conectado' : '🔐 Conectar Google Drive'}
+                  <Icone nome="cloud" size={14} /> {driveConectado ? 'Google Drive conectado' : 'Conectar Google Drive'}
                 </button>
                 <button
                   type="button"
                   className="btn sm green"
-                  style={{ justifyContent: 'flex-start' }}
+                  style={{ justifyContent: 'flex-start', gap: 6 }}
                   disabled={salvandoDrive}
                   onClick={() => { setMenuAcoesAberto(false); onGerarESalvarDrive(); }}
                 >
-                  {salvandoDrive ? 'Enviando...' : '☁️ Gerar e salvar no Drive'}
+                  <Icone nome="cloud" size={14} /> {salvandoDrive ? 'Enviando...' : 'Gerar e salvar no Drive'}
                 </button>
                 <button
                   type="button"
                   className="btn sm"
-                  style={{ justifyContent: 'flex-start' }}
+                  style={{ justifyContent: 'flex-start', gap: 6 }}
                   onClick={() => { setMenuAcoesAberto(false); onCopiarAreaTransferencia(); }}
                 >
-                  📋 Copiar p/ área de transferência
+                  <Icone nome="file" size={14} /> Copiar p/ área de transferência
                 </button>
               </div>
             )}
@@ -1997,7 +2315,7 @@ function TelaRelatorio({
                 Período: <strong>{d.rotuloPeriodo}</strong> · Emissão: <strong>{d.dataEmissao}</strong> · Setor: <strong>{d.setor}</strong>
               </p>
             </div>
-            <strong>🐂 Taurinos App</strong>
+            <strong>Taurinos App</strong>
           </div>
 
           {!modoA4Impressao && (
@@ -2021,17 +2339,19 @@ function TelaRelatorio({
                   />
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 8 }}>
                 <button
                   type="button"
                   className="btn sm sel"
+                  style={{ minHeight: 38, justifyContent: 'center' }}
                   onClick={() => setFiltroPeriodo({ inicio: '', fim: '' })}
                 >
-                  Todo o período
+                  Todo período
                 </button>
                 <button
                   type="button"
                   className="btn sm sel"
+                  style={{ minHeight: 38, justifyContent: 'center' }}
                   onClick={() => {
                     const fim = new Date();
                     const ini = new Date(Date.now() - 30 * 86400000);
@@ -2041,11 +2361,12 @@ function TelaRelatorio({
                     });
                   }}
                 >
-                  Últimos 30 dias
+                  30 dias
                 </button>
                 <button
                   type="button"
                   className="btn sm sel"
+                  style={{ minHeight: 38, justifyContent: 'center' }}
                   onClick={() => {
                     const fim = new Date();
                     const ini = new Date(Date.now() - 90 * 86400000);
@@ -2055,7 +2376,7 @@ function TelaRelatorio({
                     });
                   }}
                 >
-                  Últimos 90 dias
+                  90 dias
                 </button>
               </div>
             </div>
@@ -2080,19 +2401,29 @@ function TelaRelatorio({
         <div className="card">
           <h3>Indicadores do período</h3>
           <div className="kpis3">
-            <div className="kpi" style={{ background: '#e3f4ea' }}>
+            <div className="kpi" style={{ background: '#e3f4ea', minHeight: 74 }}>
               <span>Ganho médio (GPD/GMD)</span>
               <strong>{d.gpdMedio === null ? '—' : d.gpdMedio.toFixed(0)}<small> g/dia</small></strong>
             </div>
-            <div className="kpi" style={{ background: '#e3f4ea' }}>
+            <div className="kpi" style={{ background: '#e3f4ea', minHeight: 74 }}>
               <span>Carga animal</span>
               <strong>{d.cargaUaHa === null ? '—' : d.cargaUaHa.toFixed(2)}<small> {d.unidade}</small></strong>
             </div>
-            <div className="kpi" style={{ background: d.sani.length ? '#fff1c9' : '#e3f4ea' }}>
+            <div className="kpi" style={{ background: d.sani.length ? '#fff1c9' : '#e3f4ea', minHeight: 74 }}>
               <span>Sanidade</span>
               <strong>{d.sani.length}<small> pendente(s)</small></strong>
             </div>
           </div>
+        </div>
+
+        <div className="card">
+          <h3>Diagnóstico de relevo e manejo · {d.relevoDiag.label}</h3>
+          <p style={{ marginTop: 4 }}>{d.relevoDiag.resumo}</p>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {d.relevoDiag.manejo.map((item, i) => (
+              <li key={i} style={{ marginBottom: 4 }}>{item}</li>
+            ))}
+          </ul>
         </div>
 
         <div className="card">
@@ -2141,6 +2472,16 @@ function TaurinosConteudo() {
     googleClientId: GOOGLE_CLIENT_ID,
     onedriveClientId: ONEDRIVE_CLIENT_ID,
   });
+
+  // Estados técnicos e permissões nativas
+  const [relevo, setRelevo] = zO('taurinos:relevo', 'plano');
+  const [forrageira, setForrageira] = zO('taurinos:forrageira', 'marandu');
+  const [areaIrrigada, setAreaIrrigada] = zO('taurinos:area_irrigada', '');
+  const [chuvaMm, setChuvaMm] = zO('taurinos:chuva_mm', '');
+  const [gpsStatus, setGpsStatus] = useState('');
+  const [notifStatus, setNotifStatus] = useState('');
+  const [coordsAtuais, setCoordsAtuais] = useState(null);
+
   const [googleToken, setGoogleToken] = useState('');
   const [salvandoDrive, setSalvandoDrive] = useState(false);
   const [resultadoDrive, setResultadoDrive] = useState(null);
@@ -2163,6 +2504,30 @@ function TaurinosConteudo() {
     setTimeout(() => zCH(null), 3500);
   };
 
+  const handleSolicitarGps = async () => {
+    setGpsStatus('Solicitando localização GPS...');
+    const res = await solicitarGPS();
+    if (!res.ok) {
+      setGpsStatus(res.mensagem);
+      notificar(res.mensagem, true);
+      return;
+    }
+    setCoordsAtuais({ lat: res.lat, lng: res.lng });
+    const msg = `GPS ativo: ${res.lat.toFixed(5)}, ${res.lng.toFixed(5)}`;
+    setGpsStatus(msg);
+    notificar('Localização GPS obtida.');
+  };
+
+  const handleSolicitarNotif = async () => {
+    setNotifStatus('Solicitando permissão de notificações...');
+    const res = await solicitarNotificacoes();
+    const msg = res.ok
+      ? 'Notificações autorizadas para alertas de pasto e rebanho.'
+      : 'Notificações não autorizadas ou bloqueadas nas configurações do aparelho.';
+    setNotifStatus(msg);
+    notificar(msg, !res.ok);
+  };
+
   useEffect(() => {
     let ativo = true;
 
@@ -2177,7 +2542,7 @@ function TaurinosConteudo() {
           setAvisoAtualizacao(remota);
         }
       } catch {
-        // Sem conexão ou arquivo ainda não publicado: segue operando offline normalmente
+        // Offline: continua operando normalmente
       }
     };
 
@@ -2263,6 +2628,7 @@ function TaurinosConteudo() {
   const zDE = zE?.tol === undefined || zE?.tol === '' || Number.isNaN(num(zE?.tol)) ? 10 : num(zE.tol);
   const zDF = zAO(rebanhoVisivel, zDE);
   const zEG = zDF.filter((x) => !(Array.isArray(zDC) ? zDC : []).includes(x.chave));
+  const areaTotalHa = (Array.isArray(mapa?.pols) ? mapa.pols : []).reduce((t, q) => t + zAD(q, mapa?.pracas) / 10000, 0);
 
   const sairModuloRelatorio = () => {
     setModoA4Impressao(false);
@@ -2273,7 +2639,7 @@ function TaurinosConteudo() {
   };
 
   const copiarRelatorioAreaTransferencia = async () => {
-    const texto = gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
+    const texto = gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE, relevo });
     try {
       const ok = await copiarParaAreaDeTransferencia(texto);
       if (ok) {
@@ -2308,7 +2674,7 @@ function TaurinosConteudo() {
     const dataArq = hoje().replace(/\//g, '-');
     const nomePasta = (zE?.pasta || '').trim() || 'Relatorios Taurinos';
     const nomeRelHtml = `relatorio-tecnico-${dataArq}.html`;
-    const htmlConteudo = gerarRelatorioHtml(rebanhoVisivel, mapa, pasto, especie, zM, filtroPeriodo, zDE);
+    const htmlConteudo = gerarRelatorioHtml(rebanhoVisivel, mapa, pasto, especie, zM, filtroPeriodo, zDE, relevo);
 
     let tokenAtivo = googleToken;
     const gId = (zE?.googleClientId || GOOGLE_CLIENT_ID || '').trim();
@@ -2399,9 +2765,9 @@ function TaurinosConteudo() {
     setEnviandoDrive(true);
     const dataArq = hoje().replace(/\//g, '-');
     const cfgAtual = { ...zE, pasta: nomePasta, email: emailConta };
-    const ctxRel = { mapa, pasto, especie, filtroPeriodo, tol: zDE };
+    const ctxRel = { mapa, pasto, especie, filtroPeriodo, tol: zDE, relevo };
     const csvConteudo = gerarPlanilhaRebanhoCsv(rebanhoVisivel);
-    const relHtmlConteudo = gerarRelatorioHtml(rebanhoVisivel, mapa, pasto, especie, zM, filtroPeriodo, zDE);
+    const relHtmlConteudo = gerarRelatorioHtml(rebanhoVisivel, mapa, pasto, especie, zM, filtroPeriodo, zDE, relevo);
     const relResumoTexto = gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, cfgAtual, ctxRel);
     const nomeCsv = `planilha-rebanho-${dataArq}.csv`;
     const nomeRelHtml = `relatorio-tecnico-${dataArq}.html`;
@@ -2452,7 +2818,7 @@ function TaurinosConteudo() {
   };
 
   const compartilharNoWhatsApp = async () => {
-    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE });
+    const texto = enviadoDriveOk?.resumoTexto || gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE, relevo });
     try { await copiarParaAreaDeTransferencia(texto); } catch {}
     const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
     try { window.open(url, '_blank', 'noopener,noreferrer'); } catch {}
@@ -2569,14 +2935,16 @@ function TaurinosConteudo() {
     return (
       <div className="box blue noprint" style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <strong>🔔 Nova atualização disponível (v{avisoAtualizacao.version})</strong>
+          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Icone nome="bell" size={16} /> Nova atualização disponível (v{avisoAtualizacao.version})
+          </strong>
           <button
             type="button"
             className="btn sm"
             onClick={() => setAvisoAtualizacao(null)}
             aria-label="Dispensar aviso de atualização"
           >
-            ✕
+            Fechar
           </button>
         </div>
         <p className="muted" style={{ margin: '6px 0 10px' }}>
@@ -2626,11 +2994,23 @@ function TaurinosConteudo() {
     <div className="app">
       {zV && (
         <aside className="side">
-          <div className="logo">🐂 Taurinos</div>
-          {ABAS.map(([id, nomeAba]) => (
-            <button key={id} className={aba === id ? 'on' : ''} onClick={() => { zDT(id); zR(id !== 'Mapa'); }}><span className="ic">{nomeAba.split(' ')[0]}</span>{nomeAba.split(' ').slice(1).join(' ')}</button>
+          <div className="logo" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Icone nome="sprout" size={18} />
+            <span>Taurinos</span>
+          </div>
+          {ABAS.map((item) => (
+            <button
+              key={item.id}
+              className={aba === item.id ? 'on' : ''}
+              onClick={() => { zDT(item.id); zR(item.id !== 'Mapa'); }}
+              style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+            >
+              <Icone nome={item.icone} size={16} />
+              <span>{item.label}</span>
+            </button>
           ))}
-        </aside>)}
+        </aside>
+      )}
       <button className={zV ? 'menu-seta' : 'menu-seta fechado'} onClick={() => zR(!zV)}>{zV ? '‹' : '›'}</button>
 
       <div className="col">
@@ -2641,47 +3021,66 @@ function TaurinosConteudo() {
               <small>Senar MS · v{APP_VERSION} · {porteAtualInfo.rotulo} · {rotuloAnimais(animaisPermitidos)}</small>
             </div>
             <div className="user">{zM}</div>
-          </header>)}
+          </header>
+        )}
 
         {aba !== 'Mapa' && zEG.length > 0 && (
           <div className="alertas">
             {zEG.map((x) => (
               <div key={x.chave} className="alerta">
-                <span>⚠️ <strong>{x.brinco}</strong>: {x.peso} kg, {x.pct.toFixed(0)}% abaixo da média do lote ({x.media.toFixed(0)} kg)</span>
-                <button onClick={() => zCI((Array.isArray(zDC) ? zDC : []).concat([x.chave]))}>✕</button>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Icone nome="alert" size={15} />
+                  <span><strong>{x.brinco}</strong>: {x.peso} kg, {x.pct.toFixed(0)}% abaixo da média do lote ({x.media.toFixed(0)} kg)</span>
+                </span>
+                <button onClick={() => zCI((Array.isArray(zDC) ? zDC : []).concat([x.chave]))}>Fechar</button>
               </div>
             ))}
           </div>
         )}
+
         <main className={aba === 'Mapa' ? 'main cheio' : 'main'}>
           {renderBannerAtualizacao()}
 
           {aba === 'Inicio' && (() => {
-            const zQ = (Array.isArray(mapa?.pols) ? mapa.pols : []).reduce((t, q) => t + zAD(q, mapa?.pracas) / 10000, 0);
-            const uaHa = zQ > 0 ? zDD / zQ : 0;
+            const uaHa = areaTotalHa > 0 ? zDD / areaTotalHa : 0;
             const zDZ = Math.max(...rebanhoVisivel.map((a) => Number(a?.peso) || 0), 1);
             return (
               <>
-                <div className="kpis">
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10, marginBottom: 12 }}>
                   {animaisPermitidos.includes('bovinos') && (
-                    <div className="kpi"><span>Bovinos</span><strong>{bovinosVisiveis.length}</strong></div>
+                    <div className="kpi" style={{ minHeight: 82, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                      <span>Bovinos</span>
+                      <strong>{bovinosVisiveis.length}</strong>
+                    </div>
                   )}
                   {animaisPermitidos.includes('ovinos') && (
-                    <div className="kpi"><span>Ovinos</span><strong>{ovinosVisiveis.length}</strong></div>
+                    <div className="kpi" style={{ minHeight: 82, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                      <span>Ovinos</span>
+                      <strong>{ovinosVisiveis.length}</strong>
+                    </div>
                   )}
-                  <div className="kpi"><span>Carga bovina</span><strong>{zDD.toFixed(2)}<small> UA</small></strong></div>
-                  <div className="kpi"><span>Lotação bovina</span><strong>{uaHa.toFixed(2)}<small> UA/ha</small></strong></div>
+                  <div className="kpi" style={{ minHeight: 82, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                    <span>Carga bovina</span>
+                    <strong>{zDD.toFixed(2)}<small> UA</small></strong>
+                  </div>
+                  <div className="kpi" style={{ minHeight: 82, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                    <span>Lotação bovina</span>
+                    <strong>{uaHa.toFixed(2)}<small> UA/ha</small></strong>
+                  </div>
                 </div>
+
                 <div className="card">
                   <h3>Peso por animal ({rotuloAnimais(animaisPermitidos)})</h3>
                   {rebanhoVisivel.map((a) => (
                     <div key={a.brinco} className="bar-row"><span>{a.brinco}</span><div className="bar"><i style={{ width: `${((Number(a?.peso) || 0) / zDZ) * 100}%` }} /></div><b>{Number(a?.peso) || 0} kg</b></div>
                   ))}
                 </div>
+
                 <div className="card accent">
                   <h3>Perfil moldado · {porteAtualInfo.rotulo}</h3>
                   <p><strong>Ramo ativo:</strong> {rotuloAnimais(animaisPermitidos)}. <strong>Referência:</strong> {porteAtualInfo.uaRef}. Para alterar ou evoluir o perfil, abra <em>Perfil</em> e toque em <em>Evolução</em>.</p>
                 </div>
+
                 <MiniMapa mapa={mapa} pasto={pasto} especie={especie} />
               </>
             );
@@ -2697,6 +3096,25 @@ function TaurinosConteudo() {
               setPasto={setPasto}
               especie={especie}
               setEspecie={setEspecie}
+            />
+          )}
+
+          {aba === 'Manejo' && (
+            <ModuloManejoTecnico
+              areaTotalHa={areaTotalHa}
+              relevo={relevo}
+              setRelevo={setRelevo}
+              forrageira={forrageira}
+              setForrageira={setForrageira}
+              areaIrrigada={areaIrrigada}
+              setAreaIrrigada={setAreaIrrigada}
+              chuvaMm={chuvaMm}
+              setChuvaMm={setChuvaMm}
+              gpsStatus={gpsStatus}
+              notifStatus={notifStatus}
+              coordsAtuais={coordsAtuais}
+              onSolicitarGps={handleSolicitarGps}
+              onSolicitarNotif={handleSolicitarNotif}
             />
           )}
 
@@ -2724,6 +3142,7 @@ function TaurinosConteudo() {
               filtroPeriodo={filtroPeriodo}
               setFiltroPeriodo={setFiltroPeriodo}
               tol={zDE}
+              relevo={relevo}
               driveConectado={Boolean(googleToken)}
               onConectarDrive={conectarGoogleDrive}
               onGerarESalvarDrive={gerarESalvarRelatorioNoDrive}
@@ -2746,7 +3165,9 @@ function TaurinosConteudo() {
             return (
               <>
                 <div className="card">
-                  <h3>⚖️ Pesagem por brinco</h3>
+                  <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Icone nome="scale" size={18} /> Pesagem por brinco
+                  </h3>
                   <form className="row" onSubmit={zBC}>
                     <input list="lista-brincos" value={zBO} onChange={(e) => zAI(e.target.value)} placeholder="Digite o nº do brinco..." />
                     <datalist id="lista-brincos">{rebanhoVisivel.map((a) => <option key={a.brinco} value={a.brinco} />)}</datalist>
@@ -2758,12 +3179,14 @@ function TaurinosConteudo() {
                     <div className="card accent">
                       <h3>{an.brinco}</h3>
                       <p className="muted">{an.especie === 'ovinos' ? 'Ovino' : 'Bovino'} · {an.raca} · {an.sexo}</p>
-                      <button className="btn red sm" onClick={() => zBB(an.brinco)}>🗑 Remover animal</button>
-                      <div className="kpis">
-                        <div className="kpi"><span>Peso de entrada · {ent.data}</span><strong>{ent.peso}<small> kg</small></strong></div>
-                        <div className="kpi"><span>Peso atual · {zCE.data}</span><strong>{zCE.peso}<small> kg</small></strong></div>
-                        <div className="kpi"><span>Ganho total</span><strong>{((Number(zCE.peso) || 0) - (Number(ent.peso) || 0)).toFixed(1)}<small> kg</small></strong></div>
-                        <div className="kpi"><span>GMD acumulado</span><strong>{zEH(g)}<small> kg/dia</small></strong></div>
+                      <button className="btn red sm" style={{ gap: 6 }} onClick={() => zBB(an.brinco)}>
+                        <Icone nome="trash" size={14} /> Remover animal
+                      </button>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 10 }}>
+                        <div className="kpi" style={{ minHeight: 74 }}><span>Peso de entrada · {ent.data}</span><strong>{ent.peso}<small> kg</small></strong></div>
+                        <div className="kpi" style={{ minHeight: 74 }}><span>Peso atual · {zCE.data}</span><strong>{zCE.peso}<small> kg</small></strong></div>
+                        <div className="kpi" style={{ minHeight: 74 }}><span>Ganho total</span><strong>{((Number(zCE.peso) || 0) - (Number(ent.peso) || 0)).toFixed(1)}<small> kg</small></strong></div>
+                        <div className="kpi" style={{ minHeight: 74 }}><span>GMD acumulado</span><strong>{zEH(g)}<small> kg/dia</small></strong></div>
                       </div>
                       <p className="muted">GMD do último período: {zEH(u)} kg/dia.</p>
                     </div>
@@ -2800,7 +3223,9 @@ function TaurinosConteudo() {
 
           {aba === 'Vacina' && (
             <div className="card">
-              <h3>💉 Controle de Vacinação por Brinco</h3>
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Icone nome="syringe" size={18} /> Controle de Vacinação por Brinco
+              </h3>
               <form className="row" onSubmit={zBZ}>
                 <input value={zEF} onChange={(e) => zDV(e.target.value)} placeholder="Digite o nº do brinco..." />
                 <button className="btn sm" type="submit">Buscar</button>
@@ -2824,7 +3249,9 @@ function TaurinosConteudo() {
 
           {aba === 'Envios' && (
             <div className="card">
-              <h3>🚚 Envio para o Frigorífico</h3>
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Icone nome="truck" size={18} /> Envio para o Frigorífico
+              </h3>
               <form className="form" onSubmit={zBE}>
                 <label>Valor da Arroba (@) do Mês (R$):</label>
                 <input type="number" step="0.01" value={zBQ.arroba} onChange={(e) => zCJ({ ...zBQ, arroba: e.target.value })} required />
@@ -2850,15 +3277,18 @@ function TaurinosConteudo() {
               <div className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <div>
-                    <h3 style={{ margin: 0 }}>👤 Perfil do Produtor</h3>
+                    <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Icone nome="user" size={18} /> Perfil do Produtor
+                    </h3>
                     <small className="muted">Mato Grosso do Sul · Senar MS</small>
                   </div>
                   <button
                     type="button"
                     className="btn green sm"
+                    style={{ gap: 6 }}
                     onClick={() => setEvolucaoAberta((prev) => !prev)}
                   >
-                    📈 Evolução
+                    <Icone nome="trend" size={14} /> Evolução
                   </button>
                 </div>
 
@@ -2876,17 +3306,19 @@ function TaurinosConteudo() {
                   />
                 )}
 
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 12 }}>
                   <button
                     type="button"
                     className="btn sel sm"
+                    style={{ minHeight: 40, justifyContent: 'center' }}
                     onClick={() => setPerfilPecuaria((prev) => ({ ...prev, concluido: false }))}
                   >
-                    Refazer questionário inicial
+                    Refazer questionário
                   </button>
                   <button
                     type="button"
                     className="btn red sm"
+                    style={{ minHeight: 40, justifyContent: 'center' }}
                     onClick={() => setPerfilPecuaria((prev) => ({ ...prev, concluido: false }))}
                   >
                     Sair da Conta
@@ -2894,27 +3326,47 @@ function TaurinosConteudo() {
                 </div>
               </div>
 
+              <details className="card" open>
+                <summary style={{ cursor: 'pointer', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Icone nome="gps" size={16} /> Permissões do Sistema (GPS e Notificações)
+                </summary>
+                <div style={{ marginTop: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+                    <button type="button" className="btn green sm" style={{ minHeight: 40, justifyContent: 'center', gap: 6 }} onClick={handleSolicitarGps}>
+                      <Icone nome="gps" size={14} /> Pedir GPS
+                    </button>
+                    <button type="button" className="btn sel sm" style={{ minHeight: 40, justifyContent: 'center', gap: 6 }} onClick={handleSolicitarNotif}>
+                      <Icone nome="bell" size={14} /> Pedir Notificações
+                    </button>
+                  </div>
+                  {gpsStatus && <p className="muted" style={{ marginTop: 8 }}>{gpsStatus}</p>}
+                  {notifStatus && <p className="muted" style={{ marginTop: 4 }}>{notifStatus}</p>}
+                </div>
+              </details>
+
               <details className="card">
-                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
-                  ☁️ Relatório + Planilha (Google Drive / OneDrive)
+                <summary style={{ cursor: 'pointer', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Icone nome="cloud" size={16} /> Relatório + Planilha (Google Drive / OneDrive)
                 </summary>
 
                 <div style={{ marginTop: 10 }}>
                   <label>1. Escolha qual Drive vai receber o relatório e a planilha:</label>
-                  <div className="row" style={{ marginBottom: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginBottom: 10 }}>
                     <button
                       type="button"
                       className={`btn sel ${zE?.drive === 'Google Drive' ? 'on' : ''}`}
+                      style={{ minHeight: 42, justifyContent: 'center', gap: 6 }}
                       onClick={() => escolherDriveFluxo('Google Drive')}
                     >
-                      ☁️ Google Drive
+                      <Icone nome="cloud" size={15} /> Google Drive
                     </button>
                     <button
                       type="button"
                       className={`btn sel ${zE?.drive === 'OneDrive' ? 'on' : ''}`}
+                      style={{ minHeight: 42, justifyContent: 'center', gap: 6 }}
                       onClick={() => escolherDriveFluxo('OneDrive')}
                     >
-                      ☁️ OneDrive
+                      <Icone nome="cloud" size={15} /> OneDrive
                     </button>
                   </div>
 
@@ -2938,7 +3390,7 @@ function TaurinosConteudo() {
                     <div className="box blue" style={{ marginBottom: 10 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <strong>3. E-mail conectado ao {zE.drive}</strong>
-                        <button type="button" className="btn sm" onClick={() => setJanelaEmailAberta(false)}>✕</button>
+                        <button type="button" className="btn sm" onClick={() => setJanelaEmailAberta(false)}>Fechar</button>
                       </div>
                       <p className="muted" style={{ margin: '6px 0' }}>
                         Pasta: <strong>{zE.pasta}</strong>
@@ -2965,21 +3417,23 @@ function TaurinosConteudo() {
                     </div>
                   )}
 
-                  <div className="row" style={{ marginTop: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 8 }}>
                     <button
                       type="button"
                       className="btn green"
+                      style={{ minHeight: 42, justifyContent: 'center' }}
                       disabled={enviandoDrive}
                       onClick={enviarRelatorioEPlanilhaDrive}
                     >
-                      {enviandoDrive ? 'Enviando...' : '🚀 Enviar Relatório + Planilha'}
+                      {enviandoDrive ? 'Enviando...' : 'Enviar Relatório + Planilha'}
                     </button>
                     <button
                       type="button"
                       className="btn sel"
+                      style={{ minHeight: 42, justifyContent: 'center' }}
                       onClick={baixarPlanilhaRebanhoAgora}
                     >
-                      📊 Baixar Planilha (.CSV)
+                      Baixar Planilha (.CSV)
                     </button>
                   </div>
 
@@ -2988,8 +3442,8 @@ function TaurinosConteudo() {
                       <div>
                         <strong>
                           {enviadoDriveOk.enviadoNuvem
-                            ? `✅ Relatório e planilha já estão no ${enviadoDriveOk.drive}!`
-                            : `✅ Relatório e planilha salvos localmente (fallback offline/local seguro)!`}
+                            ? `Relatório e planilha já estão no ${enviadoDriveOk.drive}!`
+                            : `Relatório e planilha salvos localmente (fallback offline/local seguro)!`}
                         </strong>
                       </div>
                       <small>
@@ -2999,31 +3453,33 @@ function TaurinosConteudo() {
                         <div className="muted" style={{ marginTop: 4 }}>{enviadoDriveOk.avisoFallback}</div>
                       )}
 
-                      <div className="row" style={{ marginTop: 10 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 10 }}>
                         <button
                           type="button"
                           className="btn sm"
+                          style={{ minHeight: 38, justifyContent: 'center' }}
                           onClick={() => zAH(true)}
                         >
-                          📄 PDF (Imprimir / Salvar)
+                          PDF (Imprimir / Salvar)
                         </button>
                         <button
                           type="button"
                           className="btn sm green"
+                          style={{ minHeight: 38, justifyContent: 'center' }}
                           onClick={compartilharNoWhatsApp}
                         >
-                          💬 WhatsApp
+                          Compartilhar WhatsApp
                         </button>
                       </div>
                     </div>
                   )}
 
-                  <div style={{ marginTop: 10 }}>
-                    <button type="button" className="btn sel" onClick={() => zAH(true)}>
-                      📄 Abrir Visualização em PDF
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 10 }}>
+                    <button type="button" className="btn sel" style={{ minHeight: 40, justifyContent: 'center' }} onClick={() => zAH(true)}>
+                      Visualização em PDF
                     </button>
-                    <button type="button" className="btn sel" style={mt8} onClick={zCK}>
-                      🔧 Testar conexão com o Drive
+                    <button type="button" className="btn sel" style={{ minHeight: 40, justifyContent: 'center' }} onClick={zCK}>
+                      Testar conexão Drive
                     </button>
                   </div>
                   {diag && diag.map((l, i) => <p key={i} className="muted">{l}</p>)}
@@ -3031,8 +3487,8 @@ function TaurinosConteudo() {
               </details>
 
               <details className="card">
-                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
-                  🔔 Alertas de peso ({zDF.length})
+                <summary style={{ cursor: 'pointer', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Icone nome="bell" size={16} /> Alertas de peso ({zDF.length})
                 </summary>
                 <div style={{ marginTop: 10 }}>
                   <label>Alertar quando o animal estiver abaixo da média do lote em (%):</label>
@@ -3056,6 +3512,7 @@ function TaurinosConteudo() {
           filtroPeriodo={filtroPeriodo}
           setFiltroPeriodo={setFiltroPeriodo}
           tol={zDE}
+          relevo={relevo}
           driveConectado={Boolean(googleToken)}
           onConectarDrive={conectarGoogleDrive}
           onGerarESalvarDrive={gerarESalvarRelatorioNoDrive}
