@@ -33,10 +33,11 @@ jobs:
 
       - name: Configurar permissões no AndroidManifest
         run: |
-          python3 -c '
+          python3 - << 'EOF'
           path = "android/app/src/main/AndroidManifest.xml"
           with open(path, "r", encoding="utf-8") as f:
               content = f.read()
+
           perms = [
               "android.permission.INTERNET",
               "android.permission.ACCESS_COARSE_LOCATION",
@@ -45,13 +46,16 @@ jobs:
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.READ_MEDIA_IMAGES",
           ]
-          tags = "\n    ".join([f"<uses-permission android:name=\"{p}\" />" for p in perms if p not in content])
+
+          tags = "\n    ".join([f'<uses-permission android:name="{p}" />' for p in perms if p not in content])
           if tags:
               idx = content.find(">", content.find("<manifest")) + 1
               content = content[:idx] + "\n    " + tags + content[idx:]
+
           with open(path, "w", encoding="utf-8") as f:
               f.write(content)
-          '
+          print("Permissoes aplicadas com sucesso.")
+          EOF
 
       - name: Compilar APK debug
         run: |
