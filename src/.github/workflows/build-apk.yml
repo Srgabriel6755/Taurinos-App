@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -19,42 +19,58 @@ jobs:
           node-version: "20"
           cache: "npm"
 
-      - name: Configurar Java 17
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Instalar dependências e gerar build web
+      - name: Instalar dependências e sincronizar Capacitor
         run: |
           npm ci
           npm run build
           npx cap sync android
 
-      - name: Configurar permissões no AndroidManifest
+      - name: Adicionar permissões no AndroidManifest.xml
         run: |
           python3 - << 'EOF'
-          path = "android/app/src/main/AndroidManifest.xml"
-          with open(path, "r", encoding="utf-8") as f:
-              content = f.read()
+          from pathlib import Path
 
-          perms = [
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if not manifest_path.exists():
+              raise FileNotFoundError(f"Manifesto não encontrado em {manifest_path}")
+
+          xml = manifest_path.read_text(encoding="utf-8")
+
+          if 'xmlns:tools="http://schemas.android.com/tools"' not in xml and "<manifest" in xml:
+              xml = xml.replace("<manifest", '<manifest xmlns:tools="http://schemas.android.com/tools"', 1)
+
+          permissoes = [
               "android.permission.INTERNET",
               "android.permission.ACCESS_COARSE_LOCATION",
               "android.permission.ACCESS_FINE_LOCATION",
               "android.permission.CAMERA",
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.READ_MEDIA_IMAGES",
+              "android.permission.BLUETOOTH_SCAN",
+              "android.permission.BLUETOOTH_CONNECT",
           ]
 
-          tags = "\n    ".join([f'<uses-permission android:name="{p}" />' for p in perms if p not in content])
-          if tags:
-              idx = content.find(">", content.find("<manifest")) + 1
-              content = content[:idx] + "\n    " + tags + content[idx:]
+          novas_linhas = [
+              f'    <uses-permission android:name="{p}" />'
+              for p in permissoes
+              if p not in xml
+          ]
 
-          with open(path, "w", encoding="utf-8") as f:
-              f.write(content)
-          print("Permissoes aplicadas com sucesso.")
+          if novas_linhas:
+              alvo = "<application"
+              if alvo not in xml:
+                  raise ValueError("Tag <application> não encontrada no AndroidManifest.xml")
+              xml = xml.replace(alvo, "\n".join(novas_linhas) + "\n\n    " + alvo, 1)
+
+          manifest_path.write_text(xml, encoding="utf-8")
+          print("=== AndroidManifest.xml atualizado ===")
+          print(xml)
           EOF
 
       - name: Compilar APK debug
@@ -63,7 +79,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Guardar APK gerado
+      - name: Enviar artefato APK
         uses: actions/upload-artifact@v4
         with:
           name: taurinos-apk
