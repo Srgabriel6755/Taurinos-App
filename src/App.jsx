@@ -84,8 +84,8 @@ function Icone({ nome, size = 16 }) {
 
 const PERFIL_PADRAO = {
   concluido: false,
-  porte: 'pequeno', // 'pequeno' | 'medio' | 'grande'
-  animais: ['bovinos'], // subconjunto de ['bovinos', 'ovinos']
+  porte: 'pequeno',
+  animais: ['bovinos'],
 };
 
 const PORTE_INFO = {
@@ -223,13 +223,6 @@ const zF = (p) => {
     return s + x * y2 - x2 * y;
   }, 0)) / 2;
 };
-const zCM = (p) => {
-  if (!Array.isArray(p) || !p.length) return [0, 0];
-  return [
-    p.reduce((s, q) => s + (Number(q?.[0]) || 0), 0) / p.length,
-    p.reduce((s, q) => s + (Number(q?.[1]) || 0), 0) / p.length,
-  ];
-};
 const zBR = (p, eixo, val, zEP) => {
   if (!Array.isArray(p) || !p.length) return [];
   const out = [], zAK = (q) => (zEP ? (Number(q?.[eixo]) || 0) <= val : (Number(q?.[eixo]) || 0) >= val);
@@ -248,26 +241,7 @@ const zBR = (p, eixo, val, zEP) => {
   return out;
 };
 const zBG = (p, eixo, de, ate) => zBR(zBR(p, eixo, de, false), eixo, ate, true);
-function zU(pts) {
-  const validos = (Array.isArray(pts) ? pts : []).filter((q) => Array.isArray(q) && q.length >= 2);
-  if (!validos.length) return { x: 0, y: 0, w: 400, h: 300 };
-  const xs = validos.map((q) => Number(q[0]) || 0);
-  const ys = validos.map((q) => Number(q[1]) || 0);
-  const minX = Math.min(...xs), maxX = Math.max(...xs);
-  const minY = Math.min(...ys), maxY = Math.max(...ys);
-  const spanX = Math.max(maxX - minX, 20) * 1.25;
-  const spanY = Math.max(maxY - minY, 20) * 1.25;
-  const w = Math.max(spanX, spanY * 1.2);
-  const h = Math.max(spanY, w * 0.65);
-  return {
-    x: (minX + maxX) / 2 - w / 2,
-    y: (minY + maxY) / 2 - h / 2,
-    w,
-    h,
-  };
-}
 
-// Grade de piquetes uniformizados com linhas e rótulos perfeitamente alinhados
 function construirGradePiquetesUniforme(pols, nomes) {
   const validos = (Array.isArray(pols) ? pols : []).filter(Array.isArray);
   const total = validos.length;
@@ -276,7 +250,7 @@ function construirGradePiquetesUniforme(pols, nomes) {
   const cols = Math.ceil(Math.sqrt(total));
   const rows = Math.ceil(total / cols);
 
-  const areaLado = validos.reduce((acc, q, idx) => {
+  const areaLado = validos.reduce((acc, q) => {
     const a = zF(q);
     return acc + (a > 0 ? a : 3600);
   }, 0) / total;
@@ -291,12 +265,6 @@ function construirGradePiquetesUniforme(pols, nomes) {
     const y0 = row * (lado + gap);
     const x1 = x0 + lado;
     const y1 = y0 + lado;
-    const pts = [
-      [x0, y0],
-      [x1, y0],
-      [x1, y1],
-      [x0, y1],
-    ];
     return {
       index: i,
       col,
@@ -308,8 +276,6 @@ function construirGradePiquetesUniforme(pols, nomes) {
       cx: x0 + lado / 2,
       cy: y0 + lado / 2,
       lado,
-      pts,
-      ptsStr: pts.map((p) => `${p[0]},${p[1]}`).join(' '),
       nome: (Array.isArray(nomes) && nomes[i]) ? nomes[i] : `Piquete ${i + 1}`,
     };
   });
@@ -633,12 +599,6 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
         <line x1="${ex2}" y1="${ey - 3}" x2="${ex2}" y2="${ey + 3}" stroke="#0f172a" stroke-width="1.2"/>
         <text x="${(ex1 + ex2) / 2}" y="${ey - 5}" font-size="7.5" font-weight="700" text-anchor="middle" fill="#0f172a">Piquete uniforme: ${grade.lado} m · Escala: ${escaparHtml(d.escala.rotulo)}</text>
       </svg>
-      <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#334155;margin-top:6px;">
-        <span><strong style="color:#16a34a;">■</strong> Ideal (≥ 5 dias)</span>
-        <span><strong style="color:#eab308;">■</strong> Próx. descanso (&lt; 5 dias)</span>
-        <span><strong style="color:#dc2626;">■</strong> Sobrecarga / ação imediata (&lt; 1 dia)</span>
-        <span><strong style="color:#0284c7;">■</strong> Praça / água</span>
-      </div>
     `;
   }
 
@@ -669,9 +629,6 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
           `;
         }).join('')}
       </svg>
-      <div style="display:flex;flex-wrap:wrap;gap:14px;justify-content:center;font-size:12px;color:#334155;">
-        ${validas.map((s) => `<span><strong style="color:${s.cor};">●</strong> ${escaparHtml(s.lote)} (${s.pontos[s.pontos.length - 1].peso.toFixed(1)} kg)</span>`).join('')}
-      </div>
     `;
   }
 
@@ -695,7 +652,6 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
   .kpi.warn { background: #fef9c3; color: #854d0e; }
   .kpi small { display: block; font-size: 11px; font-weight: 700; }
   .kpi strong { font-size: 17px; }
-  @media print { body { background: #fff; padding: 0; } .sheet { box-shadow: none; padding: 0; max-width: 100%; } }
 </style>
 </head>
 <body>
@@ -726,7 +682,7 @@ function gerarRelatorioHtml(rebanho, mapa, pasto, especie, nomeProdutor, filtroP
       <h2>Croqui Vetorial dos Piquetes</h2>
       ${svgCroqui}
     </div>
-    <div className="section">
+    <div class="section">
       <h2>Peso por Lote</h2>
       ${svgLotes}
     </div>
@@ -895,12 +851,7 @@ function avaliarDiagnosticoDorsal({ desvioLinhasPct, pesoKg, especie, sexo, vaci
   return { desvio, linhasTortas, nivelSaude, resumo, statusPeso, statusVacina };
 }
 
-function QuestionarioInicial({
-  nomeInicial,
-  perfilPecuaria,
-  onConcluir,
-  notificar,
-}) {
+function QuestionarioInicial({ nomeInicial, perfilPecuaria, onConcluir, notificar }) {
   const [nomeInput, setNomeInput] = useState(nomeInicial || '');
   const [porte, setPorte] = useState(perfilPecuaria?.porte || 'pequeno');
   const [modoAnimais, setModoAnimais] = useState(() => {
@@ -1000,11 +951,7 @@ function QuestionarioInicial({
   );
 }
 
-function PainelEvolucaoPerfil({
-  perfilPecuaria,
-  onSalvarEvolucao,
-  onFechar,
-}) {
+function PainelEvolucaoPerfil({ perfilPecuaria, onSalvarEvolucao, onFechar }) {
   const [porteDraft, setPorteDraft] = useState(perfilPecuaria?.porte || 'pequeno');
   const [animaisDraft, setAnimaisDraft] = useState(() => normalizarAnimais(perfilPecuaria?.animais));
 
@@ -1409,15 +1356,6 @@ function ModuloRebanhoAvancado({
           ctx.moveTo(w * 0.14, h * 0.5 - inc);
           ctx.lineTo(w * 0.86, h * 0.5 + inc);
           ctx.stroke();
-
-          ctx.setLineDash([3, 3]);
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-          ctx.beginPath();
-          ctx.moveTo(w * 0.2, h * 0.33 - inc * 0.7);
-          ctx.lineTo(w * 0.8, h * 0.33 + inc * 0.7);
-          ctx.moveTo(w * 0.2, h * 0.67 - inc * 0.7);
-          ctx.lineTo(w * 0.8, h * 0.67 + inc * 0.7);
-          ctx.stroke();
         }
       }
       animFrameRef.current = requestAnimationFrame(renderOverlay);
@@ -1640,14 +1578,8 @@ function ModuloRebanhoAvancado({
           </div>
         </div>
 
-        {statusConexao && (
-          <div className="box blue" style={{ marginBottom: 10 }}>
-            <small>{statusConexao}</small>
-          </div>
-        )}
-        {erroCamera && (
-          <div className="alert" style={{ marginBottom: 10 }}>{erroCamera}</div>
-        )}
+        {statusConexao && <div className="box blue" style={{ marginBottom: 10 }}><small>{statusConexao}</small></div>}
+        {erroCamera && <div className="alert" style={{ marginBottom: 10 }}>{erroCamera}</div>}
 
         <form className="form" onSubmit={submeterFormulario}>
           <label>Espécie:</label>
@@ -1697,11 +1629,7 @@ function ModuloRebanhoAvancado({
                 {piquetesDisponiveis.map((nm, idx) => <option key={idx} value={nm}>{nm}</option>)}
               </select>
             ) : (
-              <input
-                value={lotePiquete}
-                onChange={(e) => setLotePiquete(e.target.value)}
-                placeholder="Ex: Piquete 1"
-              />
+              <input value={lotePiquete} onChange={(e) => setLotePiquete(e.target.value)} placeholder="Ex: Piquete 1" />
             )}
           </div>
 
@@ -1722,22 +1650,14 @@ function ModuloRebanhoAvancado({
             {vacinou === 'sim' && (
               <div className="box blue" style={{ marginTop: 8 }}>
                 <label>Qual vacina foi aplicada?</label>
-                <input
-                  value={nomeVacina}
-                  onChange={(e) => setNomeVacina(e.target.value)}
-                  placeholder="Ex: Aftosa, Raiva, Clostridiose..."
-                />
+                <input value={nomeVacina} onChange={(e) => setNomeVacina(e.target.value)} placeholder="Ex: Aftosa, Raiva, Clostridiose..." />
               </div>
             )}
           </div>
 
           <div>
             <label>Observações:</label>
-            <input
-              value={observacoes}
-              onChange={(e) => setObservacoes(e.target.value)}
-              placeholder="Ex: animal calmo no tronco..."
-            />
+            <input value={observacoes} onChange={(e) => setObservacoes(e.target.value)} placeholder="Ex: animal calmo no tronco..." />
           </div>
 
           <div className="box">
@@ -1755,63 +1675,32 @@ function ModuloRebanhoAvancado({
                 <button type="button" className="btn sm" style={{ minHeight: 38, justifyContent: 'center', gap: 6 }} onClick={() => arquivoInputRef.current?.click()}>
                   <Icone nome="file" size={14} /> Foto / Galeria
                 </button>
-                <input
-                  ref={arquivoInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={aoSelecionarArquivo}
-                  style={{ display: 'none' }}
-                />
+                <input ref={arquivoInputRef} type="file" accept="image/*" capture="environment" onChange={aoSelecionarArquivo} style={{ display: 'none' }} />
               </div>
             </div>
 
             {janelaCameraAberta && (
               <div style={{ marginTop: 10 }}>
-                <div
-                  style={{
-                    position: 'relative',
-                    width: '100%',
-                    height: '220px',
-                    borderRadius: '10px',
-                    overflow: 'hidden',
-                    background: '#0f172a',
-                    marginBottom: 8,
-                  }}
-                >
+                <div style={{ position: 'relative', width: '100%', height: '220px', borderRadius: '10px', overflow: 'hidden', background: '#0f172a', marginBottom: 8 }}>
                   {fotoBase64 && !cameraAtiva ? (
                     <img src={fotoBase64} alt="Captura do animal" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                   ) : (
                     <video ref={videoRef} playsInline muted autoPlay style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                   )}
-                  <canvas
-                    ref={overlayCanvasRef}
-                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
-                  />
+                  <canvas ref={overlayCanvasRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }} />
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
-                  <button type="button" className="btn sm green" style={{ minHeight: 38, justifyContent: 'center' }} onClick={capturarEAnalisarAnimal}>
-                    Capturar
-                  </button>
+                  <button type="button" className="btn sm green" style={{ minHeight: 38, justifyContent: 'center' }} onClick={capturarEAnalisarAnimal}>Capturar</button>
                   <button
                     type="button"
                     className={`btn sm sel ${acompanharMovimento && !analiseCongelada ? 'on' : ''}`}
                     style={{ minHeight: 38, justifyContent: 'center' }}
-                    onClick={() => {
-                      setAnaliseCongelada(null);
-                      prevFrameRef.current = null;
-                      setAcompanharMovimento((prev) => !prev);
-                    }}
+                    onClick={() => { setAnaliseCongelada(null); prevFrameRef.current = null; setAcompanharMovimento((prev) => !prev); }}
                   >
                     {acompanharMovimento && !analiseCongelada ? 'Rastreio: ON' : 'Rastreio: OFF'}
                   </button>
-                  <button
-                    type="button"
-                    className="btn sm red"
-                    style={{ minHeight: 38, justifyContent: 'center' }}
-                    onClick={() => { pararCamera(); setJanelaCameraAberta(false); }}
-                  >
+                  <button type="button" className="btn sm red" style={{ minHeight: 38, justifyContent: 'center' }} onClick={() => { pararCamera(); setJanelaCameraAberta(false); }}>
                     Fechar
                   </button>
                 </div>
@@ -1826,11 +1715,7 @@ function ModuloRebanhoAvancado({
                       max="25"
                       step="0.5"
                       value={desvioLinhasPct}
-                      onChange={(e) => {
-                        setAcompanharMovimento(false);
-                        setDesvioLinhasPct(Number(e.target.value));
-                        setAnaliseCongelada(null);
-                      }}
+                      onChange={(e) => { setAcompanharMovimento(false); setDesvioLinhasPct(Number(e.target.value)); setAnaliseCongelada(null); }}
                       style={{ width: '100%' }}
                     />
                   </div>
@@ -1853,21 +1738,11 @@ function ModuloRebanhoAvancado({
           <Icone nome="herd" size={18} /> Rebanho Cadastrado ({filtrados.length})
         </h3>
         <div style={{ marginBottom: 10 }}>
-          <input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por brinco, raça, vacina ou lote..."
-          />
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por brinco, raça, vacina ou lote..." />
         </div>
         {filtrados.map((a) => (
           <div key={a.brinco} className="item" style={{ gap: 10, alignItems: 'center' }}>
-            {a.foto && (
-              <img
-                src={a.foto}
-                alt={a.brinco}
-                style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
-              />
-            )}
+            {a.foto && <img src={a.foto} alt={a.brinco} style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />}
             <div style={{ flex: 1 }}>
               <div><strong>[{String(a.especie || '').toUpperCase()}] {a.brinco}</strong> — {a.peso} kg ({a.raca}, {a.sexo})</div>
               <small className="muted">
@@ -1959,7 +1834,6 @@ function Grafico({ pesagens }) {
   );
 }
 
-const mt8 = { marginTop: 8 };
 function zAO(rebanho, tol) {
   const out = [];
   const lista = Array.isArray(rebanho) ? rebanho : [];
@@ -1975,6 +1849,7 @@ function zAO(rebanho, tol) {
   });
   return out.sort((x, y) => y.pct - x.pct);
 }
+
 function zCZ(mapa, pasto, especie) {
   const pols = (Array.isArray(mapa?.pols) ? mapa.pols : []).filter(Array.isArray);
   const prc = Array.isArray(mapa?.pracas) ? mapa.pracas : [];
@@ -2082,8 +1957,8 @@ function CroquiVetorialPiquetes({ pols, nomes, info, escala }) {
         })}
 
         <line x1={escalaX1} y1={escalaY} x2={escalaX2} y2={escalaY} stroke="#0f172a" strokeWidth="1.5" />
-        <line x1={escalaX1} y1={escalaY - 3} x2={escalaX1} y2={escalaY + 3} stroke="#0f172a" strokeWidth="1.2" />
-        <line x1={escalaX2} y1={escalaY - 3} x2={escalaX2} y2={escalaY + 3} stroke="#0f172a" strokeWidth="1.2" />
+        <line x1={escalaX1} y1={escalaY - 3} x2={escalaX1} y2={escalaY + 3} stroke="#0f172a" stroke-width="1.2" />
+        <line x1={escalaX2} y1={escalaY - 3} x2={escalaX2} y2={escalaY + 3} stroke="#0f172a" stroke-width="1.2" />
         <text
           x={(escalaX1 + escalaX2) / 2}
           y={escalaY - 5}
@@ -2095,13 +1970,6 @@ function CroquiVetorialPiquetes({ pols, nomes, info, escala }) {
           Piquete uniforme: {grade.lado} m · Escala: {escala.rotulo}
         </text>
       </svg>
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, fontSize: 12 }}>
-        <span><strong style={{ color: '#16a34a' }}>■</strong> Ideal (≥ 5 dias)</span>
-        <span><strong style={{ color: '#eab308' }}>■</strong> Próx. descanso (&lt; 5 dias)</span>
-        <span><strong style={{ color: '#dc2626' }}>■</strong> Sobrecarga / ação imediata (&lt; 1 dia)</span>
-        <span><strong style={{ color: '#0284c7' }}>■</strong> Praça / água</span>
-      </div>
     </div>
   );
 }
@@ -2165,21 +2033,7 @@ function GraficoPesoPorLote({ seriesPorLote }) {
             </g>
           );
         })}
-
-        <text x="46" y="140" fontSize="8.5" fill="#6b7a72">{String(todasDatas[0] || '').slice(0, 5)}</text>
-        <text x="286" y="140" fontSize="8.5" textAnchor="end" fill="#6b7a72">
-          {String(todasDatas[todasDatas.length - 1] || '').slice(0, 5)}
-        </text>
       </svg>
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 6, fontSize: 12 }}>
-        {validas.map((s) => (
-          <span key={s.lote} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <i style={{ width: 10, height: 10, borderRadius: '50%', background: s.cor, display: 'inline-block' }} />
-            <strong>{s.lote}</strong> ({(Number(s.pontos[s.pontos.length - 1]?.peso) || 0).toFixed(1)} kg)
-          </span>
-        ))}
-      </div>
     </div>
   );
 }
@@ -2302,20 +2156,9 @@ function TelaRelatorio({
   return (
     <div className={modoA4Impressao ? 'rel rel-a4-print' : 'rel'}>
       {!modoA4Impressao && (
-        <div
-          className="barra noprint"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-            position: 'relative',
-          }}
-        >
+        <div className="barra noprint" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, position: 'relative' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button type="button" className="btn red sm" onClick={onSairModulo}>
-              Sair do módulo
-            </button>
+            <button type="button" className="btn red sm" onClick={onSairModulo}>Sair do módulo</button>
             <button type="button" className="btn green sm" style={{ gap: 6 }} onClick={acionarGerarPdfA4}>
               <Icone nome="file" size={14} /> Gerar PDF (A4)
             </button>
@@ -2363,29 +2206,13 @@ function TelaRelatorio({
                   gap: 6,
                 }}
               >
-                <button
-                  type="button"
-                  className="btn sm sel"
-                  style={{ justifyContent: 'flex-start', gap: 6 }}
-                  onClick={() => { setMenuAcoesAberto(false); onConectarDrive(); }}
-                >
+                <button type="button" className="btn sm sel" style={{ justifyContent: 'flex-start', gap: 6 }} onClick={() => { setMenuAcoesAberto(false); onConectarDrive(); }}>
                   <Icone nome="cloud" size={14} /> {driveConectado ? 'Google Drive conectado' : 'Conectar Google Drive'}
                 </button>
-                <button
-                  type="button"
-                  className="btn sm green"
-                  style={{ justifyContent: 'flex-start', gap: 6 }}
-                  disabled={salvandoDrive}
-                  onClick={() => { setMenuAcoesAberto(false); onGerarESalvarDrive(); }}
-                >
+                <button type="button" className="btn sm green" style={{ justifyContent: 'flex-start', gap: 6 }} disabled={salvandoDrive} onClick={() => { setMenuAcoesAberto(false); onGerarESalvarDrive(); }}>
                   <Icone nome="cloud" size={14} /> {salvandoDrive ? 'Enviando...' : 'Gerar e salvar no Drive'}
                 </button>
-                <button
-                  type="button"
-                  className="btn sm"
-                  style={{ justifyContent: 'flex-start', gap: 6 }}
-                  onClick={() => { setMenuAcoesAberto(false); onCopiarAreaTransferencia(); }}
-                >
+                <button type="button" className="btn sm" style={{ justifyContent: 'flex-start', gap: 6 }} onClick={() => { setMenuAcoesAberto(false); onCopiarAreaTransferencia(); }}>
                   <Icone nome="file" size={14} /> Copiar p/ área de transferência
                 </button>
               </div>
@@ -2412,60 +2239,12 @@ function TelaRelatorio({
               <div className="row" style={{ marginTop: 8 }}>
                 <div>
                   <label>Data inicial:</label>
-                  <input
-                    type="date"
-                    value={filtroPeriodo?.inicio || ''}
-                    onChange={(e) => setFiltroPeriodo({ ...filtroPeriodo, inicio: e.target.value })}
-                  />
+                  <input type="date" value={filtroPeriodo?.inicio || ''} onChange={(e) => setFiltroPeriodo({ ...filtroPeriodo, inicio: e.target.value })} />
                 </div>
                 <div>
                   <label>Data final:</label>
-                  <input
-                    type="date"
-                    value={filtroPeriodo?.fim || ''}
-                    onChange={(e) => setFiltroPeriodo({ ...filtroPeriodo, fim: e.target.value })}
-                  />
+                  <input type="date" value={filtroPeriodo?.fim || ''} onChange={(e) => setFiltroPeriodo({ ...filtroPeriodo, fim: e.target.value })} />
                 </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 8 }}>
-                <button
-                  type="button"
-                  className="btn sm sel"
-                  style={{ minHeight: 38, justifyContent: 'center' }}
-                  onClick={() => setFiltroPeriodo({ inicio: '', fim: '' })}
-                >
-                  Todo período
-                </button>
-                <button
-                  type="button"
-                  className="btn sm sel"
-                  style={{ minHeight: 38, justifyContent: 'center' }}
-                  onClick={() => {
-                    const fim = new Date();
-                    const ini = new Date(Date.now() - 30 * 86400000);
-                    setFiltroPeriodo({
-                      inicio: ini.toISOString().slice(0, 10),
-                      fim: fim.toISOString().slice(0, 10),
-                    });
-                  }}
-                >
-                  30 dias
-                </button>
-                <button
-                  type="button"
-                  className="btn sm sel"
-                  style={{ minHeight: 38, justifyContent: 'center' }}
-                  onClick={() => {
-                    const fim = new Date();
-                    const ini = new Date(Date.now() - 90 * 86400000);
-                    setFiltroPeriodo({
-                      inicio: ini.toISOString().slice(0, 10),
-                      fim: fim.toISOString().slice(0, 10),
-                    });
-                  }}
-                >
-                  90 dias
-                </button>
               </div>
             </div>
           )}
@@ -2473,9 +2252,7 @@ function TelaRelatorio({
           {!modoA4Impressao && resultadoDrive?.salvoNoDrive && resultadoDrive?.link && (
             <div className="ok noprint" style={{ marginTop: 12 }}>
               <div><strong>Salvo no Drive</strong></div>
-              <a href={resultadoDrive.link} target="_blank" rel="noopener noreferrer">
-                Abrir arquivo no Google Drive
-              </a>
+              <a href={resultadoDrive.link} target="_blank" rel="noopener noreferrer">Abrir arquivo no Google Drive</a>
             </div>
           )}
 
@@ -2508,21 +2285,13 @@ function TelaRelatorio({
           <h3>Diagnóstico de relevo e manejo · {d.relevoDiag.label}</h3>
           <p style={{ marginTop: 4 }}>{d.relevoDiag.resumo}</p>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
-            {d.relevoDiag.manejo.map((item, i) => (
-              <li key={i} style={{ marginBottom: 4 }}>{item}</li>
-            ))}
+            {d.relevoDiag.manejo.map((item, i) => <li key={i} style={{ marginBottom: 4 }}>{item}</li>)}
           </ul>
         </div>
 
         <div className="card">
           <h3>Croqui vetorial dos piquetes</h3>
-          <CroquiVetorialPiquetes
-            pols={d.pols}
-            nomes={d.nomes}
-            prc={d.prc}
-            info={d.info}
-            escala={d.escala}
-          />
+          <CroquiVetorialPiquetes pols={d.pols} nomes={d.nomes} prc={d.prc} info={d.info} escala={d.escala} />
         </div>
 
         <div className="card">
@@ -2533,9 +2302,7 @@ function TelaRelatorio({
         {!modoA4Impressao && (
           <div className="card noprint" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
             <small className="muted">Taurinos App · {d.dataEmissao}</small>
-            <button type="button" className="btn red sm" onClick={onSairModulo}>
-              Sair do módulo
-            </button>
+            <button type="button" className="btn red sm" onClick={onSairModulo}>Sair do módulo</button>
           </div>
         )}
       </div>
@@ -2561,7 +2328,6 @@ function TaurinosConteudo() {
     onedriveClientId: ONEDRIVE_CLIENT_ID,
   });
 
-  // Estados técnicos e permissões nativas
   const [relevo, setRelevo] = zO('taurinos:relevo', 'plano');
   const [forrageira, setForrageira] = zO('taurinos:forrageira', 'marandu');
   const [areaIrrigada, setAreaIrrigada] = zO('taurinos:area_irrigada', '');
@@ -2629,17 +2395,13 @@ function TaurinosConteudo() {
         if (ativo && remota?.version && String(remota.version).trim() !== String(APP_VERSION || '').trim()) {
           setAvisoAtualizacao(remota);
         }
-      } catch {
-        // Offline: continua operando normalmente
-      }
+      } catch {}
     };
 
     verificarAtualizacao();
 
     const aoVoltarTela = () => {
-      if (document.visibilityState === 'visible') {
-        verificarAtualizacao();
-      }
+      if (document.visibilityState === 'visible') verificarAtualizacao();
     };
 
     document.addEventListener('visibilitychange', aoVoltarTela);
@@ -2730,11 +2492,7 @@ function TaurinosConteudo() {
     const texto = gerarRelatorioAreaTransferencia(rebanhoVisivel, zM, zE, { mapa, pasto, especie, filtroPeriodo, tol: zDE, relevo });
     try {
       const ok = await copiarParaAreaDeTransferencia(texto);
-      if (ok) {
-        notificar('Relatório formatado copiado para a área de transferência.');
-      } else {
-        notificar('Não foi possível copiar automaticamente.', true);
-      }
+      notificar(ok ? 'Relatório formatado copiado para a área de transferência.' : 'Não foi possível copiar automaticamente.', !ok);
     } catch {
       notificar('Não foi possível copiar para a área de transferência.', true);
     }
@@ -2779,30 +2537,16 @@ function TaurinosConteudo() {
     if (tokenAtivo && navigator.onLine) {
       try {
         const folderId = await obterOuCriarPastaGoogleDrive(tokenAtivo, nomePasta);
-        const criado = await uploadArquivoGoogleDrive(
-          tokenAtivo,
-          folderId,
-          nomeRelHtml,
-          htmlConteudo,
-          'text/html;charset=utf-8'
-        );
+        const criado = await uploadArquivoGoogleDrive(tokenAtivo, folderId, nomeRelHtml, htmlConteudo, 'text/html;charset=utf-8');
         const linkConfirmado = criado?.webViewLink || (criado?.id ? `https://drive.google.com/file/d/${criado.id}/view` : '');
         setSalvandoDrive(false);
-        setResultadoDrive({
-          salvoNoDrive: Boolean(linkConfirmado),
-          link: linkConfirmado,
-          avisoLocal: '',
-        });
+        setResultadoDrive({ salvoNoDrive: Boolean(linkConfirmado), link: linkConfirmado, avisoLocal: '' });
         notificar('Salvo no Drive com sucesso.');
         return;
       } catch (err) {
         baixarArquivo(htmlConteudo, nomeRelHtml, 'text/html;charset=utf-8;');
         setSalvandoDrive(false);
-        setResultadoDrive({
-          salvoNoDrive: false,
-          link: '',
-          avisoLocal: `${err?.message || 'Envio ao Drive não concluído'}: arquivo salvo localmente.`,
-        });
+        setResultadoDrive({ salvoNoDrive: false, link: '', avisoLocal: `${err?.message || 'Envio ao Drive não concluído'}: arquivo salvo localmente.` });
         notificar('Envio ao Drive não concluído; arquivo salvo localmente.', true);
         return;
       }
@@ -2810,11 +2554,7 @@ function TaurinosConteudo() {
 
     baixarArquivo(htmlConteudo, nomeRelHtml, 'text/html;charset=utf-8;');
     setSalvandoDrive(false);
-    setResultadoDrive({
-      salvoNoDrive: false,
-      link: '',
-      avisoLocal: 'Conecte o Google Drive ou verifique a conexão para salvar na nuvem. Relatório salvo localmente.',
-    });
+    setResultadoDrive({ salvoNoDrive: false, link: '', avisoLocal: 'Conecte o Google Drive ou verifique a conexão para salvar na nuvem. Relatório salvo localmente.' });
     notificar('Relatório salvo localmente.');
   };
 
@@ -2898,11 +2638,8 @@ function TaurinosConteudo() {
       resumoTexto: relResumoTexto,
     });
 
-    if (enviadoNuvem) {
-      notificar(`Relatório e planilha já estão no ${zE.drive} (pasta "${nomePasta}")!`);
-    } else {
-      notificar('Relatório e planilha salvos localmente (fallback offline/local seguro).');
-    }
+    if (enviadoNuvem) notificar(`Relatório e planilha já estão no ${zE.drive} (pasta "${nomePasta}")!`);
+    else notificar('Relatório e planilha salvos localmente (fallback offline/local seguro).');
   };
 
   const compartilharNoWhatsApp = async () => {
@@ -2929,6 +2666,7 @@ function TaurinosConteudo() {
     r.push('Script de login do Google: ' + (ok ? 'carregou' : 'bloqueado'));
     zDB(r);
   };
+
   const zAN = (esp) => zW({ ...novo, especie: esp, raca: (zEA[esp] || zEA.bovinos)[0] });
 
   const salvarAnimalComExtras = ({ lote, vacinou, vacinaNome, diagnosticoSaude, desvioLinhasPct, observacoes, foto }) => {
@@ -3026,12 +2764,7 @@ function TaurinosConteudo() {
           <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Icone nome="bell" size={16} /> Nova atualização disponível (v{avisoAtualizacao.version})
           </strong>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => setAvisoAtualizacao(null)}
-            aria-label="Dispensar aviso de atualização"
-          >
+          <button type="button" className="btn sm" onClick={() => setAvisoAtualizacao(null)} aria-label="Dispensar aviso de atualização">
             Fechar
           </button>
         </div>
@@ -3040,20 +2773,11 @@ function TaurinosConteudo() {
         </p>
         <div className="row">
           {avisoAtualizacao.apkUrl && (
-            <a
-              className="btn sm green"
-              href={avisoAtualizacao.apkUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a className="btn sm green" href={avisoAtualizacao.apkUrl} target="_blank" rel="noopener noreferrer">
               Baixar APK atualizado
             </a>
           )}
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => window.location.reload()}
-          >
+          <button type="button" className="btn sm" onClick={() => window.location.reload()}>
             Recarregar agora
           </button>
         </div>
@@ -3081,10 +2805,23 @@ function TaurinosConteudo() {
   return (
     <div className="app">
       {zV && (
-        <aside className="side">
-          <div className="logo" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Icone nome="sprout" size={18} />
-            <span>Taurinos</span>
+        <aside className="side" style={{ minWidth: 112, paddingLeft: 8, paddingRight: 8 }}>
+          <div
+            className="logo"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 5,
+              padding: '10px 4px',
+              whiteSpace: 'nowrap',
+              overflow: 'visible',
+            }}
+          >
+            <Icone nome="sprout" size={16} />
+            <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '-0.2px', overflow: 'visible', textOverflow: 'clip' }}>
+              Taurinos
+            </span>
           </div>
           {ABAS.map((item) => (
             <button
@@ -3289,20 +3026,6 @@ function TaurinosConteudo() {
                         <button className="btn green" type="submit">Salvar pesagem</button>
                       </form>
                     </div>
-                    <div className="card">
-                      <h3>Histórico de pesagens</h3>
-                      {o.map((p, i) => {
-                        const ant = o[i - 1];
-                        const dias = ant ? Math.round((zB(p.data) - zB(ant.data)) / 86400000) : 0;
-                        const dif = ant ? (Number(p.peso) || 0) - (Number(ant.peso) || 0) : 0;
-                        return (
-                          <div key={`${p.data}-${i}`} className="hrow">
-                            <span>{p.data}</span><b>{p.peso} kg</b>
-                            <span className="muted">{ant ? `${dif >= 0 ? '+' : ''}${dif.toFixed(1)} kg em ${dias} d${dias > 0 ? ` · ${(dif / dias).toFixed(2)} kg/dia` : ''}` : 'peso de entrada'}</span>
-                          </div>
-                        );
-                      }).reverse()}
-                    </div>
                   </>
                 )}
               </>
@@ -3370,12 +3093,7 @@ function TaurinosConteudo() {
                     </h3>
                     <small className="muted">Mato Grosso do Sul · Senar MS</small>
                   </div>
-                  <button
-                    type="button"
-                    className="btn green sm"
-                    style={{ gap: 6 }}
-                    onClick={() => setEvolucaoAberta((prev) => !prev)}
-                  >
+                  <button type="button" className="btn green sm" style={{ gap: 6 }} onClick={() => setEvolucaoAberta((prev) => !prev)}>
                     <Icone nome="trend" size={14} /> Evolução
                   </button>
                 </div>
@@ -3395,20 +3113,10 @@ function TaurinosConteudo() {
                 )}
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 12 }}>
-                  <button
-                    type="button"
-                    className="btn sel sm"
-                    style={{ minHeight: 40, justifyContent: 'center' }}
-                    onClick={() => setPerfilPecuaria((prev) => ({ ...prev, concluido: false }))}
-                  >
+                  <button type="button" className="btn sel sm" style={{ minHeight: 40, justifyContent: 'center' }} onClick={() => setPerfilPecuaria((prev) => ({ ...prev, concluido: false }))}>
                     Refazer questionário
                   </button>
-                  <button
-                    type="button"
-                    className="btn red sm"
-                    style={{ minHeight: 40, justifyContent: 'center' }}
-                    onClick={() => setPerfilPecuaria((prev) => ({ ...prev, concluido: false }))}
-                  >
+                  <button type="button" className="btn red sm" style={{ minHeight: 40, justifyContent: 'center' }} onClick={() => setPerfilPecuaria((prev) => ({ ...prev, concluido: false }))}>
                     Sair da Conta
                   </button>
                 </div>
@@ -3440,20 +3148,10 @@ function TaurinosConteudo() {
                 <div style={{ marginTop: 10 }}>
                   <label>1. Escolha qual Drive vai receber o relatório e a planilha:</label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginBottom: 10 }}>
-                    <button
-                      type="button"
-                      className={`btn sel ${zE?.drive === 'Google Drive' ? 'on' : ''}`}
-                      style={{ minHeight: 42, justifyContent: 'center', gap: 6 }}
-                      onClick={() => escolherDriveFluxo('Google Drive')}
-                    >
+                    <button type="button" className={`btn sel ${zE?.drive === 'Google Drive' ? 'on' : ''}`} style={{ minHeight: 42, justifyContent: 'center', gap: 6 }} onClick={() => escolherDriveFluxo('Google Drive')}>
                       <Icone nome="cloud" size={15} /> Google Drive
                     </button>
-                    <button
-                      type="button"
-                      className={`btn sel ${zE?.drive === 'OneDrive' ? 'on' : ''}`}
-                      style={{ minHeight: 42, justifyContent: 'center', gap: 6 }}
-                      onClick={() => escolherDriveFluxo('OneDrive')}
-                    >
+                    <button type="button" className={`btn sel ${zE?.drive === 'OneDrive' ? 'on' : ''}`} style={{ minHeight: 42, justifyContent: 'center', gap: 6 }} onClick={() => escolherDriveFluxo('OneDrive')}>
                       <Icone nome="cloud" size={15} /> OneDrive
                     </button>
                   </div>
@@ -3462,14 +3160,8 @@ function TaurinosConteudo() {
                     <div className="box" style={{ marginBottom: 10 }}>
                       <label>2. Criar pasta no {zE.drive}:</label>
                       <div className="row" style={{ marginTop: 6 }}>
-                        <input
-                          value={zE.pasta || ''}
-                          onChange={(e) => zT({ ...zE, pasta: e.target.value, pastaCriada: false })}
-                          placeholder="Nome da pasta (Ex: Relatorios Taurinos)"
-                        />
-                        <button type="button" className="btn sm green" onClick={criarPastaFluxo}>
-                          Criar pasta
-                        </button>
+                        <input value={zE.pasta || ''} onChange={(e) => zT({ ...zE, pasta: e.target.value, pastaCriada: false })} placeholder="Nome da pasta (Ex: Relatorios Taurinos)" />
+                        <button type="button" className="btn sm green" onClick={criarPastaFluxo}>Criar pasta</button>
                       </div>
                     </div>
                   )}
@@ -3480,47 +3172,24 @@ function TaurinosConteudo() {
                         <strong>3. E-mail conectado ao {zE.drive}</strong>
                         <button type="button" className="btn sm" onClick={() => setJanelaEmailAberta(false)}>Fechar</button>
                       </div>
-                      <p className="muted" style={{ margin: '6px 0' }}>
-                        Pasta: <strong>{zE.pasta}</strong>
-                      </p>
+                      <p className="muted" style={{ margin: '6px 0' }}>Pasta: <strong>{zE.pasta}</strong></p>
                       <label>E-mail da conta do {zE.drive}:</label>
-                      <input
-                        type="email"
-                        value={zE.email || ''}
-                        onChange={(e) => zT({ ...zE, email: e.target.value })}
-                        placeholder="seu-email@gmail.com ou outlook.com"
-                      />
+                      <input type="email" value={zE.email || ''} onChange={(e) => zT({ ...zE, email: e.target.value })} placeholder="seu-email@gmail.com ou outlook.com" />
                     </div>
                   )}
 
                   {!janelaEmailAberta && zE?.drive && (
                     <div style={{ marginBottom: 10 }}>
                       <label>E-mail conectado ao {zE.drive}:</label>
-                      <input
-                        type="email"
-                        value={zE.email || ''}
-                        onChange={(e) => zT({ ...zE, email: e.target.value })}
-                        placeholder="Informe o e-mail da conta"
-                      />
+                      <input type="email" value={zE.email || ''} onChange={(e) => zT({ ...zE, email: e.target.value })} placeholder="Informe o e-mail da conta" />
                     </div>
                   )}
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 8 }}>
-                    <button
-                      type="button"
-                      className="btn green"
-                      style={{ minHeight: 42, justifyContent: 'center' }}
-                      disabled={enviandoDrive}
-                      onClick={enviarRelatorioEPlanilhaDrive}
-                    >
+                    <button type="button" className="btn green" style={{ minHeight: 42, justifyContent: 'center' }} disabled={enviandoDrive} onClick={enviarRelatorioEPlanilhaDrive}>
                       {enviandoDrive ? 'Enviando...' : 'Enviar Relatório + Planilha'}
                     </button>
-                    <button
-                      type="button"
-                      className="btn sel"
-                      style={{ minHeight: 42, justifyContent: 'center' }}
-                      onClick={baixarPlanilhaRebanhoAgora}
-                    >
+                    <button type="button" className="btn sel" style={{ minHeight: 42, justifyContent: 'center' }} onClick={baixarPlanilhaRebanhoAgora}>
                       Baixar Planilha (.CSV)
                     </button>
                   </div>
@@ -3534,28 +3203,14 @@ function TaurinosConteudo() {
                             : `Relatório e planilha salvos localmente (fallback offline/local seguro)!`}
                         </strong>
                       </div>
-                      <small>
-                        Conta: {enviadoDriveOk.email} · Pasta: {enviadoDriveOk.pasta}
-                      </small>
-                      {enviadoDriveOk.avisoFallback && (
-                        <div className="muted" style={{ marginTop: 4 }}>{enviadoDriveOk.avisoFallback}</div>
-                      )}
+                      <small>Conta: {enviadoDriveOk.email} · Pasta: {enviadoDriveOk.pasta}</small>
+                      {enviadoDriveOk.avisoFallback && <div className="muted" style={{ marginTop: 4 }}>{enviadoDriveOk.avisoFallback}</div>}
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 10 }}>
-                        <button
-                          type="button"
-                          className="btn sm"
-                          style={{ minHeight: 38, justifyContent: 'center' }}
-                          onClick={() => zAH(true)}
-                        >
+                        <button type="button" className="btn sm" style={{ minHeight: 38, justifyContent: 'center' }} onClick={() => zAH(true)}>
                           PDF (Imprimir / Salvar)
                         </button>
-                        <button
-                          type="button"
-                          className="btn sm green"
-                          style={{ minHeight: 38, justifyContent: 'center' }}
-                          onClick={compartilharNoWhatsApp}
-                        >
+                        <button type="button" className="btn sm green" style={{ minHeight: 38, justifyContent: 'center' }} onClick={compartilharNoWhatsApp}>
                           Compartilhar WhatsApp
                         </button>
                       </div>
