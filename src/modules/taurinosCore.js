@@ -176,3 +176,24 @@ export async function solicitarNotificacoes() {
   return { ok: false, status: "unsupported" };
 }
 
+export async function solicitarCamera() {
+  try {
+    if (window?.Capacitor?.Plugins?.Camera) {
+      const perm = await window.Capacitor.Plugins.Camera.requestPermissions();
+      const estado = perm?.camera || perm?.photos || "unknown";
+      return { ok: estado === "granted", status: estado };
+    }
+  } catch (_) {}
+
+  if (navigator?.mediaDevices?.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      stream.getTracks().forEach((t) => t.stop());
+      return { ok: true, status: "granted" };
+    } catch (e) {
+      return { ok: false, status: e?.name === "NotAllowedError" ? "denied" : "unavailable" };
+    }
+  }
+  return { ok: false, status: "unsupported" };
+}
+

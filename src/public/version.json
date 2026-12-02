@@ -1,4 +1,5 @@
- "version": "1.0.1",
-  "apkUrl": "https://SEU-LINK-AQUI/taurinos-v1.0.1.apk",
-  "notes": "Novos ajustes no perfil e gestão do rebanho"
+{
+  "version": "1.0.2",
+  "apkUrl": "https://SEU-LINK-AQUI/taurinos-v1.0.2.apk",
+  "notes": "Permissões de localização em tempo real e câmera, relevo com piquetes estratégicos e janela de hectares dinâmica (ha/Hectares)"
 }

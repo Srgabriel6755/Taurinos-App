@@ -37,5 +37,30 @@
 
     <!-- Permissions -->
 
+    <!-- Rede: mapas, previsão do tempo (Open-Meteo) e envio de relatórios (Google Drive / OneDrive) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Localização em tempo real: marcação de áreas no mapa e clima da posição atual -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- GPS em segundo plano para acompanhamento contínuo enquanto o produtor caminha pela divisa -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+    <!-- Câmera: acompanhamento do movimento do animal para diagnóstico -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Notificações locais: alertas de troca de piquete -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Bluetooth: balanças conectadas -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+
+    <!-- A câmera é opcional no aparelho: o app continua funcionando sem ela -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 </manifest>
+

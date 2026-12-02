@@ -1,3 +1,5 @@
+
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -6,6 +8,37 @@ import { calcularTaxaLotacao } from "../utils/geometriaMapa";
 import { solicitarGPS } from "../modules/taurinosCore.js";
 
 const CORES = ["#2f9e6b", "#3b82c4", "#d6a21e", "#8b5cc4", "#d64545", "#4f9d9d"];
+
+// Relevo delicado => o app gera piquetes estratégicos (menores, em faixas de contorno)
+// para evitar erosão e pisoteio. Relevo tranquilo => piquetes normais.
+const RELEVO_DELICADO = ["ondulado", "forte_ondulado", "varzea"];
+const RELEVO_PIQUETES = {
+  plano: {
+    label: "Plano / Tabuleiro",
+    estrategico: false,
+    resumo: "Relevo tranquilo: o app gera os piquetes normais, regulares e mecanizáveis.",
+  },
+  suave_ondulado: {
+    label: "Suave ondulado",
+    estrategico: false,
+    resumo: "Relevo de atenção leve: piquetes normais, com subdivisões alinhadas ao contorno do terreno.",
+  },
+  ondulado: {
+    label: "Ondulado",
+    estrategico: true,
+    resumo: "Relevo delicado: o app gera piquetes estratégicos menores, em faixas acompanhando o terreno, para reduzir erosão e pisoteio.",
+  },
+  forte_ondulado: {
+    label: "Forte ondulado / Declivoso",
+    estrategico: true,
+    resumo: "Relevo muito declivoso: piquetes estratégicos menores em faixas de contorno, com carga animal ajustada.",
+  },
+  varzea: {
+    label: "Várzea / Baixada",
+    estrategico: true,
+    resumo: "Área úmida: piquetes estratégicos menores, evitando encharcamento e compactação do solo.",
+  },
+};
 
 function IconeMapa({ nome, size = 15 }) {
   const props = {
@@ -558,6 +591,8 @@ export default function MapaGpsPasto({
   especie = "bovinos",
   setEspecie,
   rebanho = [],
+  relevo = "plano",
+  setRelevo,
 }) {
   const mapaRef = useRef(null);
   const instaciaMapaRef = useRef(null);
@@ -606,6 +641,27 @@ export default function MapaGpsPasto({
   );
   const [diasPorPiquete, setDiasPorPiquete] = useState(() => numSeguro(pasto?.po, 2));
   const [areaAlvoInput, setAreaAlvoInput] = useState("");
+
+  // Relevo -> geração de piquetes: delicado gera estratégicos (faixas de contorno),
+  // tranquilo mantém os piquetes normais.
+  const infoRelevo = RELEVO_PIQUETES[relevo] || RELEVO_PIQUETES.plano;
+  const relevoEhDelicado = RELEVO_DELICADO.includes(relevo);
+
+  useEffect(() => {
+    if (relevoEhDelicado) {
+      setModoDivisao("faixas");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relevo]);
+
+  const aplicarPiquetesDoRelevo = () => {
+    if (relevoEhDelicado) {
+      setModoDivisao("faixas");
+      setNumPiquetes((n) => Math.min(12, Math.max(4, Number(n) + 2)));
+    } else {
+      setModoDivisao("quadrados");
+    }
+  };
 
   const [numAnimais, setNumAnimais] = useState(() => numSeguro(pasto?.cabecas, 20));
   const [pesoMedioKg, setPesoMedioKg] = useState(() => numSeguro(pasto?.pesoMedio, 450));
@@ -1639,6 +1695,42 @@ export default function MapaGpsPasto({
               </div>
             )}
           </div>
+
+          {/* Janela dinâmica de área: mostra em ha e em hectares enquanto você desenha */}
+          <div
+            style={{
+              position: "absolute",
+              bottom: 10,
+              right: 10,
+              zIndex: 1000,
+              background: "rgba(17, 75, 45, 0.93)",
+              color: "#ffffff",
+              borderRadius: "10px",
+              padding: "8px 12px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.35)",
+              fontSize: 12,
+              lineHeight: 1.55,
+              pointerEvents: "none",
+              minWidth: 175,
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.4 }}>
+              Área do pasto
+            </div>
+            <div>
+              Total: <strong>{areaTotalHa.toFixed(2)} ha</strong>
+            </div>
+            <div style={{ opacity: 0.9 }}>
+              {areaTotalHa.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} hectares
+            </div>
+            <div style={{ borderTop: "1px solid rgba(255,255,255,0.25)", margin: "4px 0" }} />
+            <div>
+              Útil: <strong>{areaUtilHa.toFixed(2)} ha</strong>
+            </div>
+            <div style={{ opacity: 0.9 }}>
+              {areaUtilHa.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} hectares
+            </div>
+          </div>
         </div>
 
         <div className="kpis" style={{ marginBottom: 10 }}>
@@ -1798,6 +1890,42 @@ export default function MapaGpsPasto({
       <div className="card">
         <h3>2. Dividir em piquetes (Rotação · Turf)</h3>
 
+        <div
+          className={`box ${relevoEhDelicado ? "blue" : ""}`}
+          style={{ marginBottom: 10 }}
+        >
+          <small>
+            <strong>Relevo da área: {infoRelevo.label}</strong>
+            <br />
+            {infoRelevo.resumo}
+          </small>
+          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn sm green"
+              style={{ minHeight: 34, justifyContent: "center", gap: 5 }}
+              onClick={aplicarPiquetesDoRelevo}
+            >
+              <IconeMapa nome="ruler" size={13} />
+              {relevoEhDelicado ? "Gerar piquetes estratégicos" : "Gerar piquetes normais"}
+            </button>
+            {setRelevo && (
+              <select
+                value={relevo}
+                onChange={(e) => setRelevo(e.target.value)}
+                style={{ minHeight: 34, maxWidth: 190 }}
+                aria-label="Tipo de relevo"
+              >
+                {Object.entries(RELEVO_PIQUETES).map(([k, item]) => (
+                  <option key={k} value={k}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8, marginBottom: 8 }}>
           <button
             type="button"
@@ -1817,7 +1945,7 @@ export default function MapaGpsPasto({
           </button>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginBottom: 8 }}>
           <button
             type="button"
             className={`btn sm sel ${modoDivisao === "quadrados" ? "on" : ""}`}
@@ -1841,6 +1969,15 @@ export default function MapaGpsPasto({
             onClick={() => setModoDivisao("continuo")}
           >
             Contínuo
+          </button>
+          <button
+            type="button"
+            className={`btn sm sel ${relevoEhDelicado && modoDivisao === "faixas" ? "on green" : ""}`}
+            style={{ minHeight: 38, justifyContent: "center" }}
+            onClick={aplicarPiquetesDoRelevo}
+            title="Piquetes definidos pelo relevo da área"
+          >
+            {relevoEhDelicado ? "Estratégicos" : "Por relevo"}
           </button>
         </div>
 

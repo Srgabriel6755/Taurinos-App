@@ -1,3 +1,4 @@
+
 // Taurinos v30 — UI padronizada sem emojis, permissões nativas (GPS/Notificações/Câmera),
 // diagnóstico por relevo, módulo de irrigação/pastejo técnico e clima + pluviômetro.
 
@@ -12,6 +13,7 @@ import {
   calcularIrrigacaoForrageira,
   solicitarGPS,
   solicitarNotificacoes,
+  solicitarCamera,
 } from './modules/taurinosCore.js';
 
 const GOOGLE_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '';
@@ -1035,6 +1037,44 @@ function PainelEvolucaoPerfil({ perfilPecuaria, onSalvarEvolucao, onFechar }) {
     </div>
   );
 }
+          type="button"
+          className={`btn sm sel ${animaisDraft.includes('bovinos') ? 'on' : ''}`}
+          style={{ minHeight: 40, justifyContent: 'center' }}
+          onClick={() => alternarAnimal('bovinos')}
+        >
+          {animaisDraft.includes('bovinos') ? 'Ativo: Bovinos' : 'Adicionar Bovinos'}
+        </button>
+        <button
+          type="button"
+          className={`btn sm sel ${animaisDraft.includes('ovinos') ? 'on' : ''}`}
+          style={{ minHeight: 40, justifyContent: 'center' }}
+          onClick={() => alternarAnimal('ovinos')}
+        >
+          {animaisDraft.includes('ovinos') ? 'Ativo: Ovinos' : 'Adicionar Ovinos'}
+        </button>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+        <button
+          type="button"
+          className="btn sm green"
+          style={{ minHeight: 40, justifyContent: 'center' }}
+          onClick={() => onSalvarEvolucao({ porte: porteDraft, animais: normalizarAnimais(animaisDraft) })}
+        >
+          Salvar Evolução
+        </button>
+        <button
+          type="button"
+          className="btn sm"
+          style={{ minHeight: 40, justifyContent: 'center' }}
+          onClick={onFechar}
+        >
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function ModuloManejoTecnico({
   areaTotalHa,
@@ -1048,9 +1088,11 @@ function ModuloManejoTecnico({
   setChuvaMm,
   gpsStatus,
   notifStatus,
+  cameraStatus,
   coordsAtuais,
   onSolicitarGps,
   onSolicitarNotif,
+  onSolicitarCamera,
 }) {
   const [clima, setClima] = useState({ carregando: false, erro: '', dados: null });
   const diagRelevo = RELEVO_DIAGNOSTICO[relevo] || RELEVO_DIAGNOSTICO.plano;
@@ -1087,9 +1129,9 @@ function ModuloManejoTecnico({
           <Icone nome="gps" size={18} /> Permissões Nativas do Aparelho
         </h3>
         <p className="muted" style={{ marginTop: 0 }}>
-          Autorize localização e notificações para leitura do mapa em campo e alertas de troca de piquete.
+          Autorize localização, câmera e notificações: leitura do mapa em campo, clima da sua posição, diagnóstico dos animais pela câmera e alertas de troca de piquete.
         </p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
           <button
             type="button"
             className="btn green sm"
@@ -1097,6 +1139,14 @@ function ModuloManejoTecnico({
             onClick={onSolicitarGps}
           >
             <Icone nome="gps" size={15} /> Autorizar GPS
+          </button>
+          <button
+            type="button"
+            className="btn green sm"
+            style={{ minHeight: 42, justifyContent: 'center', gap: 6 }}
+            onClick={onSolicitarCamera}
+          >
+            <Icone nome="camera" size={15} /> Autorizar Câmera
           </button>
           <button
             type="button"
@@ -1108,6 +1158,7 @@ function ModuloManejoTecnico({
           </button>
         </div>
         {gpsStatus && <div className="box" style={{ marginTop: 8 }}><small>{gpsStatus}</small></div>}
+        {cameraStatus && <div className="box" style={{ marginTop: 8 }}><small>{cameraStatus}</small></div>}
         {notifStatus && <div className="box" style={{ marginTop: 8 }}><small>{notifStatus}</small></div>}
       </div>
 
@@ -1957,8 +2008,8 @@ function CroquiVetorialPiquetes({ pols, nomes, info, escala }) {
         })}
 
         <line x1={escalaX1} y1={escalaY} x2={escalaX2} y2={escalaY} stroke="#0f172a" strokeWidth="1.5" />
-        <line x1={escalaX1} y1={escalaY - 3} x2={escalaX1} y2={escalaY + 3} stroke="#0f172a" stroke-width="1.2" />
-        <line x1={escalaX2} y1={escalaY - 3} x2={escalaX2} y2={escalaY + 3} stroke="#0f172a" stroke-width="1.2" />
+        <line x1={escalaX1} y1={escalaY - 3} x2={escalaX1} y2={escalaY + 3} stroke="#0f172a" strokeWidth="1.2" />
+        <line x1={escalaX2} y1={escalaY - 3} x2={escalaX2} y2={escalaY + 3} stroke="#0f172a" strokeWidth="1.2" />
         <text
           x={(escalaX1 + escalaX2) / 2}
           y={escalaY - 5}
@@ -2334,6 +2385,7 @@ function TaurinosConteudo() {
   const [chuvaMm, setChuvaMm] = zO('taurinos:chuva_mm', '');
   const [gpsStatus, setGpsStatus] = useState('');
   const [notifStatus, setNotifStatus] = useState('');
+  const [cameraStatus, setCameraStatus] = useState('');
   const [coordsAtuais, setCoordsAtuais] = useState(null);
 
   const [googleToken, setGoogleToken] = useState('');
@@ -2379,6 +2431,16 @@ function TaurinosConteudo() {
       ? 'Notificações autorizadas para alertas de pasto e rebanho.'
       : 'Notificações não autorizadas ou bloqueadas nas configurações do aparelho.';
     setNotifStatus(msg);
+    notificar(msg, !res.ok);
+  };
+
+  const handleSolicitarCamera = async () => {
+    setCameraStatus('Solicitando permissão de câmera...');
+    const res = await solicitarCamera();
+    const msg = res.ok
+      ? 'Câmera autorizada: acompanhamento do movimento do animal para diagnóstico ativo.'
+      : 'Câmera não autorizada ou bloqueada nas configurações do aparelho.';
+    setCameraStatus(msg);
     notificar(msg, !res.ok);
   };
 
@@ -2921,6 +2983,8 @@ function TaurinosConteudo() {
               setPasto={setPasto}
               especie={especie}
               setEspecie={setEspecie}
+              relevo={relevo}
+              setRelevo={setRelevo}
             />
           )}
 
@@ -2937,9 +3001,11 @@ function TaurinosConteudo() {
               setChuvaMm={setChuvaMm}
               gpsStatus={gpsStatus}
               notifStatus={notifStatus}
+              cameraStatus={cameraStatus}
               coordsAtuais={coordsAtuais}
               onSolicitarGps={handleSolicitarGps}
               onSolicitarNotif={handleSolicitarNotif}
+              onSolicitarCamera={handleSolicitarCamera}
             />
           )}
 
@@ -3280,3 +3346,4 @@ export default function App() {
     </ErrorBoundaryTaurinos>
   );
 }
+
