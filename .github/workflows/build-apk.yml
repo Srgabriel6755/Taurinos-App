@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - principal
   workflow_dispatch:
 
 jobs:
@@ -25,28 +26,51 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Detect project paths
+        id: paths
+        run: |
+          WEB_DIR=$(find . -maxdepth 3 -name "package.json" -not -path "*/node_modules/*" | head -n 1 | xargs -r dirname)
+          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" -not -path "*/node_modules/*" | head -n 1)
+          ANDROID_DIR=$(dirname "$GRADLEW_PATH")
+
+          echo "WEB_DIR=${WEB_DIR:-.}"
+          echo "ANDROID_DIR=${ANDROID_DIR:-android}"
+
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "Erro: arquivo gradlew nao encontrado no repositorio."
+            exit 1
+          fi
+
+          echo "web_dir=${WEB_DIR:-.}" >> "$GITHUB_OUTPUT"
+          echo "android_dir=${ANDROID_DIR}" >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
-        working-directory: SRC
-        run: npm ci
+        working-directory: ${{ steps.paths.outputs.web_dir }}
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
 
       - name: Build web app
-        working-directory: SRC
+        working-directory: ${{ steps.paths.outputs.web_dir }}
         run: npm run build
 
       - name: Sync Capacitor Android
-        working-directory: SRC
-        run: npx cap sync android
-
-      - name: Grant execute permission to gradlew
-        run: chmod +x Android/gradlew
+        working-directory: ${{ steps.paths.outputs.web_dir }}
+        run: npx cap sync android || npx cap sync
 
       - name: Assemble Debug APK
-        working-directory: Android
-        run: ./gradlew assembleDebug
+        working-directory: ${{ steps.paths.outputs.android_dir }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: taurinos-debug-apk
-          path: Android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.paths.outputs.android_dir }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
