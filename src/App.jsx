@@ -1037,44 +1037,6 @@ function PainelEvolucaoPerfil({ perfilPecuaria, onSalvarEvolucao, onFechar }) {
     </div>
   );
 }
-          type="button"
-          className={`btn sm sel ${animaisDraft.includes('bovinos') ? 'on' : ''}`}
-          style={{ minHeight: 40, justifyContent: 'center' }}
-          onClick={() => alternarAnimal('bovinos')}
-        >
-          {animaisDraft.includes('bovinos') ? 'Ativo: Bovinos' : 'Adicionar Bovinos'}
-        </button>
-        <button
-          type="button"
-          className={`btn sm sel ${animaisDraft.includes('ovinos') ? 'on' : ''}`}
-          style={{ minHeight: 40, justifyContent: 'center' }}
-          onClick={() => alternarAnimal('ovinos')}
-        >
-          {animaisDraft.includes('ovinos') ? 'Ativo: Ovinos' : 'Adicionar Ovinos'}
-        </button>
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-        <button
-          type="button"
-          className="btn sm green"
-          style={{ minHeight: 40, justifyContent: 'center' }}
-          onClick={() => onSalvarEvolucao({ porte: porteDraft, animais: normalizarAnimais(animaisDraft) })}
-        >
-          Salvar Evolução
-        </button>
-        <button
-          type="button"
-          className="btn sm"
-          style={{ minHeight: 40, justifyContent: 'center' }}
-          onClick={onFechar}
-        >
-          Cancelar
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function ModuloManejoTecnico({
   areaTotalHa,

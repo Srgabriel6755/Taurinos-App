@@ -1,13 +1,10 @@
-name: Build Taurinos APK
+name: Build APK Debug
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build-apk:
@@ -20,47 +17,36 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          cache: "npm"
+          node-version: '20'
 
-      - name: Setup Java (JDK 21)
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: "temurin"
-          java-version: "21"
-
-      - name: Configure Android SDK environment
-        run: |
-          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
-          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+          distribution: 'temurin'
+          java-version: '17'
 
       - name: Install dependencies
-        run: npm ci || npm install
+        working-directory: SRC
+        run: npm ci
 
       - name: Build web app
-        run: |
-          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.build ? 0 : 1)"; then
-            npm run build
-          else
-            npx vite build || true
-          fi
+        working-directory: SRC
+        run: npm run build
 
       - name: Sync Capacitor Android
+        working-directory: SRC
         run: npx cap sync android
 
       - name: Grant execute permission to gradlew
-        working-directory: android
-        run: chmod +x gradlew
+        run: chmod +x Android/gradlew
 
-      - name: Assemble debug APK
-        working-directory: android
+      - name: Assemble Debug APK
+        working-directory: Android
         run: ./gradlew assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: taurinos-apk
-          path: android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          name: taurinos-debug-apk
+          path: Android/app/build/outputs/apk/debug/app-debug.apk
 
