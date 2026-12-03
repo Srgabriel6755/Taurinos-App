@@ -1,6 +1,6 @@
 
-// Taurinos v30 — UI padronizada sem emojis, permissões nativas (GPS/Notificações/Câmera),
-// diagnóstico por relevo, módulo de irrigação/pastejo técnico e clima + pluviômetro.
+// Taurinos v31 — UI padronizada sem emojis, permissões nativas (GPS/Notificações/Câmera),
+// diagnóstico por relevo, módulo de irrigação/pastejo técnico e clima + pluviômetro sincronizado.
 
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
@@ -244,6 +244,29 @@ const zBR = (p, eixo, val, zEP) => {
 };
 const zBG = (p, eixo, de, ate) => zBR(zBR(p, eixo, de, false), eixo, ate, true);
 
+// Calcula a área total em hectares a partir de qualquer fonte sincronizada do mapa/pasto
+function obterAreaTotalSincronizadaHa(mapa, pasto) {
+  const haDiretoMapa = num(mapa?.areaUtilHa) || num(mapa?.areaTotalHa) || num(mapa?.ha);
+  if (haDiretoMapa > 0) return haDiretoMapa;
+
+  const piquetesGps = Array.isArray(mapa?.piquetes) ? mapa.piquetes : [];
+  if (piquetesGps.length > 0) {
+    const somaPiq = piquetesGps.reduce((acc, p) => acc + (num(p?.areaHa) || num(p?.ha) || 0), 0);
+    if (somaPiq > 0) return somaPiq;
+  }
+
+  const pols = (Array.isArray(mapa?.pols) ? mapa.pols : []).filter(Array.isArray);
+  if (pols.length > 0) {
+    const somaPols = pols.reduce((t, q) => t + zAD(q, mapa?.pracas) / 10000, 0);
+    if (somaPols > 0) return somaPols;
+  }
+
+  const haPasto = num(pasto?.ha);
+  if (haPasto > 0) return haPasto;
+
+  return 0;
+}
+
 function construirGradePiquetesUniforme(pols, nomes) {
   const validos = (Array.isArray(pols) ? pols : []).filter(Array.isArray);
   const total = validos.length;
@@ -407,7 +430,7 @@ function construirDadosTelaRelatorio(rebanho, mapa, pasto, especie, nomeProdutor
   const pols = (Array.isArray(mapa?.pols) ? mapa.pols : []).filter(Array.isArray);
   const nomes = Array.isArray(mapa?.nomes) ? mapa.nomes : [];
   const prc = Array.isArray(mapa?.pracas) ? mapa.pracas : [];
-  const haT = pols.reduce((s, q) => s + zAD(q, prc) / 10000, 0);
+  const haT = obterAreaTotalSincronizadaHa(mapa, pasto);
   const divisorUa = especie === 'ovinos' ? 50 : 450;
   const ua = loteFiltrado.reduce((s, a) => s + (Number(a?.peso) || 0), 0) / divisorUa;
   const cargaUaHa = haT > 0 ? ua / haT : null;
@@ -1052,36 +1075,67 @@ function ModuloManejoTecnico({
   notifStatus,
   cameraStatus,
   coordsAtuais,
+  setCoordsAtuais,
   onSolicitarGps,
   onSolicitarNotif,
   onSolicitarCamera,
 }) {
-  const [clima, setClima] = useState({ carregando: false, erro: '', dados: null });
-  const diagRelevo = RELEVO_DIAGNOSTICO[relevo] || RELEVO_DIAGNOSTICO.plano;
-  const irrigacao = calcularIrrigacaoForrageira(forrageira, areaIrrigada || areaTotalHa || 1, 0.8);
-  const chuvaCalc = calcularChuvaLitros(chuvaMm, areaTotalHa || 1);
+  const [clima, setClima] = useState({ carregando: false, erro: '', dados: null, horaLeitura: '' });
+  const [areaManualPluvio, setAreaManualPluvio] = useState('');
 
-  const atualizarClimaAoVivo = async (latParam, lngParam) => {
-    const lat = Number(latParam ?? coordsAtuais?.lat ?? -20.4697);
-    const lng = Number(lngParam ?? coordsAtuais?.lng ?? -54.6201);
-    setClima({ carregando: true, erro: '', dados: null });
+  // Prioriza a área mapeada no Pastos & Água; se ainda for 0, usa a área manual digitada no pluviômetro
+  const areaRefPluvio = areaTotalHa > 0 ? areaTotalHa : num(areaManualPluvio);
+  const diagRelevo = RELEVO_DIAGNOSTICO[relevo] || RELEVO_DIAGNOSTICO.plano;
+  const irrigacao = calcularIrrigacaoForrageira(forrageira, num(areaIrrigada) || areaRefPluvio || 1, 0.8);
+  const chuvaCalc = calcularChuvaLitros(num(chuvaMm), areaRefPluvio);
+
+  const atualizarClimaAoVivo = async (latParam, lngParam, buscarGpsAgora = false) => {
+    let lat = Number(latParam ?? coordsAtuais?.lat);
+    let lng = Number(lngParam ?? coordsAtuais?.lng);
+
+    if ((!Number.isFinite(lat) || !Number.isFinite(lng) || buscarGpsAgora) && navigator.geolocation) {
+      try {
+        const pos = await new Promise((resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 8000,
+            maximumAge: 0,
+          })
+        );
+        lat = pos.coords.latitude;
+        lng = pos.coords.longitude;
+        setCoordsAtuais?.({ lat, lng });
+      } catch {}
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      lat = -20.4697;
+      lng = -54.6201;
+    }
+
+    setClima((prev) => ({ ...prev, carregando: true, erro: '' }));
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m&timezone=America%2FCampo_Grande`;
-      const res = await fetch(url);
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(5)}&longitude=${lng.toFixed(5)}&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m&timezone=auto&forecast_days=1&_ts=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error('Falha ao consultar previsão.');
       const json = await res.json();
-      setClima({ carregando: false, erro: '', dados: json.current || null });
+      const atual = json.current || null;
+      const horaObs = atual?.time
+        ? String(atual.time).replace('T', ' ')
+        : new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      setClima({ carregando: false, erro: '', dados: atual, horaLeitura: horaObs });
     } catch {
       setClima({
         carregando: false,
         erro: 'Sem conexão com a internet no momento. O pluviômetro e os cálculos agronômicos seguem funcionando offline.',
         dados: null,
+        horaLeitura: '',
       });
     }
   };
 
   useEffect(() => {
-    atualizarClimaAoVivo();
+    atualizarClimaAoVivo(coordsAtuais?.lat, coordsAtuais?.lng, !coordsAtuais);
   }, [coordsAtuais?.lat, coordsAtuais?.lng]);
 
   return (
@@ -1167,7 +1221,7 @@ function ModuloManejoTecnico({
               step="any"
               value={areaIrrigada}
               onChange={(e) => setAreaIrrigada(e.target.value)}
-              placeholder={areaTotalHa > 0 ? String(areaTotalHa.toFixed(2)) : 'Ex: 5.0'}
+              placeholder={areaRefPluvio > 0 ? String(areaRefPluvio.toFixed(2)) : 'Ex: 5.0'}
             />
           </div>
         </div>
@@ -1199,29 +1253,42 @@ function ModuloManejoTecnico({
 
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Icone nome="rain" size={18} /> Clima ao Vivo e Pluviômetro
-          </h3>
-          <button type="button" className="btn sm sel" onClick={() => atualizarClimaAoVivo()}>
+          <div>
+            <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Icone nome="rain" size={18} /> Clima ao Vivo e Pluviômetro
+            </h3>
+            {clima.horaLeitura && (
+              <small className="muted">
+                Estação local ({coordsAtuais ? `${coordsAtuais.lat.toFixed(3)}, ${coordsAtuais.lng.toFixed(3)}` : 'Campo Grande'}) · {clima.horaLeitura}
+              </small>
+            )}
+          </div>
+          <button type="button" className="btn sm sel" onClick={() => atualizarClimaAoVivo(undefined, undefined, true)}>
             Atualizar
           </button>
         </div>
 
-        {clima.carregando && <p className="muted">Consultando condições meteorológicas...</p>}
+        {clima.carregando && <p className="muted">Consultando condições meteorológicas atuais...</p>}
         {clima.erro && <div className="box" style={{ marginTop: 8 }}><small>{clima.erro}</small></div>}
         {clima.dados && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 10 }}>
-            <div className="kpi" style={{ minHeight: 72 }}>
+            <div className="kpi" style={{ minHeight: 74 }}>
               <span>Temperatura</span>
-              <strong>{clima.dados.temperature_2m}<small> °C</small></strong>
+              <strong>{Number(clima.dados.temperature_2m).toFixed(1)}<small> °C</small></strong>
             </div>
-            <div className="kpi" style={{ minHeight: 72 }}>
-              <span>Umidade</span>
-              <strong>{clima.dados.relative_humidity_2m}<small> %</small></strong>
+            <div className="kpi" style={{ minHeight: 74 }}>
+              <span>Umidade atual</span>
+              <strong>{Math.round(Number(clima.dados.relative_humidity_2m))}<small> %</small></strong>
             </div>
-            <div className="kpi" style={{ minHeight: 72 }}>
-              <span>Vento</span>
-              <strong>{clima.dados.wind_speed_10m}<small> km/h</small></strong>
+            <div className="kpi" style={{ minHeight: 74 }}>
+              <span>Vento / Rajada</span>
+              <strong>
+                {Math.round(Number(clima.dados.wind_speed_10m))}
+                {Number(clima.dados.wind_gusts_10m) > Number(clima.dados.wind_speed_10m)
+                  ? `–${Math.round(Number(clima.dados.wind_gusts_10m))}`
+                  : ''}
+                <small> km/h</small>
+              </strong>
             </div>
           </div>
         )}
@@ -1229,8 +1296,23 @@ function ModuloManejoTecnico({
         <div className="box" style={{ marginTop: 12 }}>
           <strong>Pluviômetro da Propriedade (mm para Litros)</strong>
           <p className="muted" style={{ margin: '4px 0 8px' }}>
-            Área de referência: <strong>{(areaTotalHa || 1).toFixed(2)} ha</strong> ({((areaTotalHa || 1) * 10000).toLocaleString('pt-BR')} m²).
+            Área de referência: <strong>{areaRefPluvio.toFixed(2)} {areaRefPluvio === 1 ? 'hectare' : 'hectares'}</strong> ({Math.round(areaRefPluvio * 10000).toLocaleString('pt-BR')} m²)
+            {areaTotalHa > 0 ? ' · sincronizada com o mapa.' : '.'}
           </p>
+
+          {areaTotalHa <= 0 && (
+            <div style={{ marginBottom: 8 }}>
+              <label>Área da propriedade para cálculo (ha) — ou marque no mapa:</label>
+              <input
+                type="number"
+                step="any"
+                value={areaManualPluvio}
+                onChange={(e) => setAreaManualPluvio(e.target.value)}
+                placeholder="Ex: 2.00"
+              />
+            </div>
+          )}
+
           <label>Chuva registrada no pluviômetro (mm):</label>
           <input
             type="number"
@@ -1239,10 +1321,17 @@ function ModuloManejoTecnico({
             onChange={(e) => setChuvaMm(e.target.value)}
             placeholder="Ex: 25"
           />
+
+          {num(chuvaMm) > 0 && areaRefPluvio <= 0 && (
+            <div className="alert" style={{ marginTop: 8 }}>
+              Informe a área em hectares acima ou desenhe a área no módulo Pastos &amp; Água para converter {num(chuvaMm)} mm em litros.
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 10 }}>
             <div className="kpi" style={{ minHeight: 72 }}>
               <span>Volume precipitado</span>
-              <strong>{chuvaCalc.litros.toLocaleString('pt-BR')}<small> litros</small></strong>
+              <strong>{Math.round(chuvaCalc.litros).toLocaleString('pt-BR')}<small> litros</small></strong>
             </div>
             <div className="kpi" style={{ minHeight: 72 }}>
               <span>Equivalente em m³</span>
@@ -2502,7 +2591,7 @@ function TaurinosConteudo() {
   const zDE = zE?.tol === undefined || zE?.tol === '' || Number.isNaN(num(zE?.tol)) ? 10 : num(zE.tol);
   const zDF = zAO(rebanhoVisivel, zDE);
   const zEG = zDF.filter((x) => !(Array.isArray(zDC) ? zDC : []).includes(x.chave));
-  const areaTotalHa = (Array.isArray(mapa?.pols) ? mapa.pols : []).reduce((t, q) => t + zAD(q, mapa?.pracas) / 10000, 0);
+  const areaTotalHa = obterAreaTotalSincronizadaHa(mapa, pasto);
 
   const sairModuloRelatorio = () => {
     setModoA4Impressao(false);
@@ -2947,6 +3036,8 @@ function TaurinosConteudo() {
               setEspecie={setEspecie}
               relevo={relevo}
               setRelevo={setRelevo}
+              coordsAtuais={coordsAtuais}
+              setCoordsAtuais={setCoordsAtuais}
             />
           )}
 
@@ -2965,6 +3056,7 @@ function TaurinosConteudo() {
               notifStatus={notifStatus}
               cameraStatus={cameraStatus}
               coordsAtuais={coordsAtuais}
+              setCoordsAtuais={setCoordsAtuais}
               onSolicitarGps={handleSolicitarGps}
               onSolicitarNotif={handleSolicitarNotif}
               onSolicitarCamera={handleSolicitarCamera}
