@@ -92,6 +92,14 @@ export const FORRAGEIRAS_MANEJO = {
   }
 };
 
+export const ALTURAS_MANEJO_PADRAO = {
+  marandu: { entradaCm: 35, saidaCm: 20 },
+  paiaguas: { entradaCm: 35, saidaCm: 20 },
+  mombaca: { entradaCm: 90, saidaCm: 40 },
+  tanzania: { entradaCm: 70, saidaCm: 30 },
+  tifton85: { entradaCm: 25, saidaCm: 12 },
+};
+
 // 1 mm de chuva = 1 litro por m2 = 10.000 litros por hectare
 export function calcularChuvaLitros(chuvaMm, areaHa) {
   const mm = Math.max(0, Number(chuvaMm) || 0);
@@ -358,3 +366,143 @@ export function avaliarAvisosPiquetes(piquetes = []) {
   return avisos;
 }
 
+export function calcularResumoEspacialPropriedade({
+  areaBrutaM2 = 0,
+  pracas = [],
+  areasPrioridade = [],
+  descontarPrioridadesDaAreaUtil = false,
+  areaRotacaoHaDesejada = null,
+} = {}) {
+  const brutoM2 = Math.max(0, Number(areaBrutaM2) || 0);
+
+  const pracasM2 = (Array.isArray(pracas) ? pracas : []).reduce((acc, item) => {
+    const val = Number(item?.areaM2);
+    return acc + (Number.isFinite(val) && val > 0 ? val : 150);
+  }, 0);
+
+  const prioridadesM2 = (Array.isArray(areasPrioridade) ? areasPrioridade : []).reduce((acc, item) => {
+    const val = Number(item?.areaM2);
+    return acc + (Number.isFinite(val) && val > 0 ? val : 0);
+  }, 0);
+
+  const descontoInfraM2 = pracasM2 + (descontarPrioridadesDaAreaUtil ? prioridadesM2 : 0);
+  const utilM2 = Math.max(0, brutoM2 - descontoInfraM2);
+  const utilHa = utilM2 / 10000;
+
+  const rotacaoInformadaHa = Number(areaRotacaoHaDesejada);
+  const temRotacaoEspecifica = Number.isFinite(rotacaoInformadaHa) && rotacaoInformadaHa > 0;
+  const rotacaoM2 = temRotacaoEspecifica
+    ? Math.min(utilM2, rotacaoInformadaHa * 10000)
+    : utilM2;
+  const foraRotacaoM2 = Math.max(0, utilM2 - rotacaoM2);
+
+  return {
+    areaBrutaM2: Number(brutoM2.toFixed(1)),
+    areaBrutaHa: Number((brutoM2 / 10000).toFixed(4)),
+    pracasM2: Number(pracasM2.toFixed(1)),
+    pracasHa: Number((pracasM2 / 10000).toFixed(4)),
+    prioridadesM2: Number(prioridadesM2.toFixed(1)),
+    prioridadesHa: Number((prioridadesM2 / 10000).toFixed(4)),
+    areaUtilM2: Number(utilM2.toFixed(1)),
+    areaUtilHa: Number(utilHa.toFixed(4)),
+    areaRotacaoM2: Number(rotacaoM2.toFixed(1)),
+    areaRotacaoHa: Number((rotacaoM2 / 10000).toFixed(4)),
+    areaForaRotacaoM2: Number(foraRotacaoM2.toFixed(1)),
+    areaForaRotacaoHa: Number((foraRotacaoM2 / 10000).toFixed(4)),
+  };
+}
+
+export function ratearDiasPiquetesDesiguais(piquetes = [], diasCicloOcupacao = 8) {
+  const lista = Array.isArray(piquetes) ? piquetes : [];
+  const cicloDias = Math.max(0.5, Number(diasCicloOcupacao) || 8);
+  const areasM2 = lista.map((p) => {
+    if (Number.isFinite(Number(p?.areaM2)) && Number(p.areaM2) > 0) return Number(p.areaM2);
+    if (Number.isFinite(Number(p?.areaHa)) && Number(p.areaHa) > 0) return Number(p.areaHa) * 10000;
+    return 0;
+  });
+
+  const somaM2 = areasM2.reduce((a, b) => a + b, 0);
+  if (somaM2 <= 0) return [];
+
+  return lista.map((p, idx) => {
+    const m2 = areasM2[idx];
+    const pctArea = (m2 / somaM2) * 100;
+    const diasOcupacao = (m2 / somaM2) * cicloDias;
+    return {
+      nome: p?.nome || `Piquete ${idx + 1}`,
+      areaM2: Number(m2.toFixed(1)),
+      areaHa: Number((m2 / 10000).toFixed(4)),
+      percentualArea: Number(pctArea.toFixed(1)),
+      diasOcupacao: Number(diasOcupacao.toFixed(1)),
+    };
+  });
+}
+
+export function calcularDimensionamentoPiquetes({
+  areaTotalHa = 0,
+  quantidadeAnimais = 0,
+  pesoMedioKg = 450,
+  consumoPctPv = 2.5,
+  msPrePastejoKgHa = 3000,
+  msResidualKgHa = 1500,
+  diasOcupacao = 2,
+  diasDescanso = 30,
+  razaoCompLarg = 2,
+  forrageiraKey = 'marandu',
+} = {}) {
+  const ha = Math.max(0, Number(areaTotalHa) || 0);
+  const qtd = Math.max(0, Number(quantidadeAnimais) || 0);
+  const peso = Math.max(1, Number(pesoMedioKg) || 450);
+  const pctConsumo = Math.max(0.5, Number(consumoPctPv) || 2.5) / 100;
+  const msDispKgHa = Math.max(100, (Number(msPrePastejoKgHa) || 3000) - (Number(msResidualKgHa) || 1500));
+  const po = Math.max(1, Number(diasOcupacao) || 2);
+  const pd = Math.max(1, Number(diasDescanso) || 30);
+  const razao = Math.max(1, Number(razaoCompLarg) || 2);
+
+  const demandaDiariaKgMs = qtd * peso * pctConsumo;
+  const forragemNecessariaPiqueteKgMs = demandaDiariaKgMs * po;
+  const areaPiqueteTecnicoHa = forragemNecessariaPiqueteKgMs / msDispKgHa;
+  const areaPiqueteTecnicoM2 = areaPiqueteTecnicoHa * 10000;
+
+  const larguraM = areaPiqueteTecnicoM2 > 0 ? Math.sqrt(areaPiqueteTecnicoM2 / razao) : 0;
+  const comprimentoM = larguraM > 0 ? areaPiqueteTecnicoM2 / larguraM : 0;
+
+  const piquetesSugeridos = Math.max(1, Math.round(pd / po) + 1);
+  const moduloTecnicoHa = areaPiqueteTecnicoHa * piquetesSugeridos;
+
+  const modulosCompletos = moduloTecnicoHa > 0 ? Math.floor(ha / moduloTecnicoHa) : 0;
+  const areaModuloUsadaHa = modulosCompletos * moduloTecnicoHa;
+  const areaRestanteHa = Math.max(0, ha - areaModuloUsadaHa);
+  const cabecasCompativeisModulo = moduloTecnicoHa > 0 ? Math.floor(qtd * (ha / moduloTecnicoHa)) : 0;
+
+  const areaMediaPiqueteRealHa = piquetesSugeridos > 0 ? ha / piquetesSugeridos : 0;
+  let diagnostico = 'sem_dados';
+  if (ha > 0 && qtd > 0 && areaPiqueteTecnicoHa > 0) {
+    const relacao = areaMediaPiqueteRealHa / areaPiqueteTecnicoHa;
+    if (relacao > 1.25) diagnostico = 'subpastejo';
+    else if (relacao < 0.8) diagnostico = 'sobrecarga';
+    else diagnostico = 'adequado';
+  }
+
+  const regraForr = FORRAGEIRAS_MANEJO[forrageiraKey] || FORRAGEIRAS_MANEJO.marandu;
+  const alturas = ALTURAS_MANEJO_PADRAO[forrageiraKey] || ALTURAS_MANEJO_PADRAO.marandu;
+
+  return {
+    demandaDiariaKgMs: Number(demandaDiariaKgMs.toFixed(2)),
+    msDisponivelKgHa: Number(msDispKgHa.toFixed(0)),
+    areaPiqueteTecnicoM2: Number(areaPiqueteTecnicoM2.toFixed(1)),
+    areaPiqueteTecnicoHa: Number(areaPiqueteTecnicoHa.toFixed(4)),
+    larguraM: Number(larguraM.toFixed(1)),
+    comprimentoM: Number(comprimentoM.toFixed(1)),
+    razaoCompLarg: razao,
+    piquetesSugeridos,
+    moduloTecnicoHa: Number(moduloTecnicoHa.toFixed(2)),
+    modulosCompletos,
+    areaRestanteHa: Number(areaRestanteHa.toFixed(2)),
+    cabecasCompativeisModulo,
+    diagnostico,
+    forrageiraNome: regraForr.nome,
+    entradaCm: alturas.entradaCm,
+    saidaCm: alturas.saidaCm,
+  };
+}
