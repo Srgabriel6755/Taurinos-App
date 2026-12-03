@@ -297,3 +297,64 @@ export async function solicitarCamera() {
   return { ok: false, status: "unsupported" };
 }
 
+export async function dispararNotificacaoNativa({ titulo, corpo, id = 1 } = {}) {
+  const title = String(titulo || "Taurinos App").trim();
+  const body = String(corpo || "").trim();
+  if (!body) return { ok: false, motivo: "empty_body" };
+
+  try {
+    const plugin = window?.Capacitor?.Plugins?.LocalNotifications;
+    if (plugin && typeof plugin.schedule === "function") {
+      await plugin.schedule({
+        notifications: [
+          {
+            id: Number(id) || Math.floor(Date.now() % 100000),
+            title,
+            body,
+            schedule: { at: new Date(Date.now() + 300) },
+          },
+        ],
+      });
+      return { ok: true, canal: "capacitor" };
+    }
+  } catch (_) {}
+
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification(title, { body });
+      return { ok: true, canal: "web" };
+    }
+  } catch (_) {}
+
+  return { ok: false, motivo: "permission_or_unsupported" };
+}
+
+export function avaliarAvisosPiquetes(piquetes = []) {
+  const lista = Array.isArray(piquetes) ? piquetes : [];
+  const avisos = [];
+
+  lista.forEach((p, idx) => {
+    const nome = p?.nome || `Piquete ${idx + 1}`;
+    const dias = Number(p?.diasRestantes);
+    if (!Number.isFinite(dias)) return;
+
+    if (dias < 1) {
+      avisos.push({
+        chave: `sobrecarga-${nome}`,
+        nivel: "urgente",
+        titulo: `Troca imediata · ${nome}`,
+        mensagem: `${nome} em sobrecarga (${dias.toFixed(1)} dia de capim restante). Mover lote e iniciar descanso.`,
+      });
+    } else if (dias <= 2) {
+      avisos.push({
+        chave: `proxima-troca-${nome}`,
+        nivel: "atencao",
+        titulo: `Próximo da troca · ${nome}`,
+        mensagem: `${nome} com ${dias.toFixed(1)} dia(s) de ocupação restante. Prepare o próximo piquete.`,
+      });
+    }
+  });
+
+  return avisos;
+}
+
