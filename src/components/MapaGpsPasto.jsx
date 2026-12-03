@@ -9,7 +9,7 @@ import {
   calcularResumoEspacialPropriedade,
   calcularDimensionamentoPiquetes,
   ratearDiasPiquetesDesiguais,
-} from '../módulos/taurinosCore';
+} from '../modules/taurinosCore';
 
 const CORES_PIQUETE = ['#2f9e6b', '#3b82c4', '#d6a21e', '#8b5cc4', '#d64545', '#4f9d9d'];
 
