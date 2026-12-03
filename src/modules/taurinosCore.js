@@ -506,3 +506,4 @@ export function calcularDimensionamentoPiquetes({
     saidaCm: alturas.saidaCm,
   };
 }
+
