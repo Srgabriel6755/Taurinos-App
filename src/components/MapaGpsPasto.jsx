@@ -9,7 +9,7 @@ import {
   calcularResumoEspacialPropriedade,
   calcularDimensionamentoPiquetes,
   ratearDiasPiquetesDesiguais,
-} from '../modules/taurinosCore';
+} from '../módulos/taurinosCore';
 
 const CORES_PIQUETE = ['#2f9e6b', '#3b82c4', '#d6a21e', '#8b5cc4', '#d64545', '#4f9d9d'];
 
@@ -104,7 +104,7 @@ function distanciaSegmentoM(pA, pB) {
 
 function centroideCoords(coords = []) {
   const validos = (Array.isArray(coords) ? coords : []).filter(
-    (pt) => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number(pt[1]))
+    (pt) => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1]))
   );
   if (!validos.length) return [-20.4697, -54.6201];
   const somaLat = validos.reduce((s, p) => s + Number(p[0]), 0);
@@ -472,7 +472,6 @@ export default function MapaGpsPasto({
     notificar?.(`Ponto P${pontosContorno.length + 1} adicionado (${origemLabel}).`);
   };
 
-  // Inicializa o mapa Leaflet
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
@@ -512,7 +511,6 @@ export default function MapaGpsPasto({
     };
   }, []);
 
-  // Troca camada base
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -554,14 +552,13 @@ export default function MapaGpsPasto({
     }
   }, [camadaMapa]);
 
-  // Desenha áreas de prioridade com marcação visual de riscos ("///////" ou "XXXX")
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = prioridadesLayerRef.current;
     if (!map || !layer) return;
 
     layer.clearLayers();
-    areasPrioridade.forEach((item, idx) => {
+    areasPrioridade.forEach((item) => {
       if (!Array.isArray(item?.coords) || item.coords.length < 3) return;
       const cfg = PRIORIDADE_TIPOS[item.tipo] || PRIORIDADE_TIPOS.curral;
       const cor = item.cor || cfg.cor;
@@ -598,7 +595,6 @@ export default function MapaGpsPasto({
     });
   }, [areasPrioridade]);
 
-  // Desenha piquetes no mapa
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = piquetesLayerRef.current;
@@ -636,7 +632,6 @@ export default function MapaGpsPasto({
     }
   }, [piquetesLista]);
 
-  // Desenha contorno e marcadores arrastáveis dos pontos P1, P2...
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = contornoLayerRef.current;
@@ -694,7 +689,6 @@ export default function MapaGpsPasto({
     });
   }, [pontosContorno, pontoSelecionadoIdx, arrastarPontos, areaFechada]);
 
-  // Desenha Praças de Alimentação e Bebedouros arrastáveis
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = pracasLayerRef.current;
@@ -735,7 +729,6 @@ export default function MapaGpsPasto({
     });
   }, [pracas]);
 
-  // Desenha Confinamentos / Semiconfinamentos marcados no mapa
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = confinamentosLayerRef.current;
@@ -1354,7 +1347,6 @@ export default function MapaGpsPasto({
             }}
           />
 
-          {/* Menu de 3 pontinhos (⋮) */}
           <button
             type="button"
             aria-label="Opções de marcação e gestão do mapa"
@@ -1539,7 +1531,6 @@ export default function MapaGpsPasto({
           )}
         </div>
 
-        {/* Botão "Fechar área" logo abaixo do mapa após marcar os pontos */}
         {pontosContorno.length >= 3 && (
           <div style={{ marginTop: '8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
             <button
@@ -1575,7 +1566,6 @@ export default function MapaGpsPasto({
           </div>
         )}
 
-        {/* Resumo de área em ha e hectares */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '10px' }}>
           <div className="box" style={{ margin: 0 }}>
             <div className="muted" style={{ fontSize: '12px' }}>Pontos / Perímetro</div>
@@ -1603,7 +1593,6 @@ export default function MapaGpsPasto({
           <strong>{areasPrioridade.length}</strong> · Confin./Semi: <strong>{confinamentos.length}</strong>
         </div>
 
-        {/* Painel 1: Adicionar área de rotação (habilitado após fechar área) */}
         {(painelRotacaoAberto || areaFechada) && (
           <div className="box" style={{ marginTop: '10px', borderColor: '#16a34a' }}>
             <strong>Área de rotação dentro da área fechada</strong>
@@ -1629,7 +1618,6 @@ export default function MapaGpsPasto({
           </div>
         )}
 
-        {/* Painel 2: Forrageira, Quantidade de animais e UA/ha (aparece após fechar área) */}
         {areaFechada && (
           <div className="box blue" style={{ marginTop: '10px' }}>
             <strong>Forrageira e Lotação (UA/ha)</strong>
@@ -1691,7 +1679,6 @@ export default function MapaGpsPasto({
           </div>
         )}
 
-        {/* Praças de alimentação e Bebedouros arrastáveis e editáveis */}
         <div className="box" style={{ marginTop: '10px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <strong>Praças de alimentação e Bebedouros ({pracas.length})</strong>
@@ -1754,7 +1741,6 @@ export default function MapaGpsPasto({
           )}
         </div>
 
-        {/* Confinamentos e Semiconfinamentos */}
         {(painelConfinamentoAberto || confinamentos.length > 0) && (
           <div className="box" style={{ marginTop: '10px' }}>
             <strong>Confinamentos e Semiconfinamentos ({confinamentos.length}) · {totalAnimaisConfinamento} cab.</strong>
@@ -1804,7 +1790,6 @@ export default function MapaGpsPasto({
           </div>
         )}
 
-        {/* Áreas de prioridade (Casa do proprietário, Curral, Barracão, Açude) com riscos /////// ou XXXX */}
         {(painelPrioridadeAberto || areasPrioridade.length > 0) && (
           <div className="box" style={{ marginTop: '10px', borderColor: '#ea580c' }}>
             <strong>Áreas de prioridades · Casa, Curral, Barracão e Açude ({areasPrioridade.length})</strong>
@@ -1870,7 +1855,6 @@ export default function MapaGpsPasto({
           </div>
         )}
 
-        {/* Ajustar área total + Editar ponto P1, P2... */}
         <div style={{ marginTop: '10px' }}>
           <label>Ajustar área total (ha):</label>
           <div className="row" style={{ gap: '8px' }}>
@@ -1957,7 +1941,6 @@ export default function MapaGpsPasto({
         )}
       </div>
 
-      {/* 2. Dividir em piquetes e diagnóstico zootécnico cirúrgico */}
       <div className="card" style={{ margin: 0 }}>
         <h3 style={{ marginTop: 0 }}>2. Dividir em piquetes e Dimensionamento</h3>
 
@@ -2001,7 +1984,6 @@ export default function MapaGpsPasto({
           Posicionar praça de alimentação (água/ração) no centro da área de rotação (arrastável)
         </label>
 
-        {/* Parâmetros técnicos do cálculo */}
         <div className="row" style={{ gap: '8px', marginTop: '8px' }}>
           <div>
             <label>Ocupação (dias):</label>
@@ -2069,4 +2051,3 @@ export default function MapaGpsPasto({
     </div>
   );
 }
-
