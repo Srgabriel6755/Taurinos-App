@@ -1,252 +1,418 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, Polygon, Polyline, CircleMarker, Tooltip, useMapEvents } from 'react-leaflet';
-import * as turf from '@turf/turf';
+import React, { useEffect, useRef, useState } from 'react';
+import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Geolocation } from '@capacitor/geolocation';
+import * as turf from '@turf/turf';
 
-const CENTRO_PADRAO = [-20.4697, -54.6201]; // Campo Grande - MS
+const CORES_PIQUETE = ['#2f9e6b', '#3b82c4', '#d6a21e', '#8b5cc4', '#d64545', '#4f9d9d'];
 
-function numSeguro(v, padrao = 0) {
-  const n = parseFloat(String(v ?? '').replace(',', '.'));
-  return Number.isFinite(n) ? n : padrao;
+function coordsParaPoligonoTurf(coords = []) {
+  if (!Array.isArray(coords) || coords.length < 3) return null;
+
+  const ring = coords
+    .filter((pt) => Array.isArray(pt) && pt.length >= 2)
+    .map(([lat, lng]) => [Number(lng), Number(lat)]);
+
+  if (ring.length < 3) return null;
+
+  const [firstLng, firstLat] = ring[0];
+  const [lastLng, lastLat] = ring[ring.length - 1];
+  if (firstLng !== lastLng || firstLat !== lastLat) {
+    ring.push([firstLng, firstLat]);
+  }
+
+  return ring.length >= 4 ? turf.polygon([ring]) : null;
 }
 
-function CapturadorCliques({ ativo, onAdicionarPonto }) {
-  useMapEvents({
-    click(e) {
-      if (!ativo) return;
-      onAdicionarPonto([e.latlng.lat, e.latlng.lng]);
-    },
-  });
-  return null;
+function calcularAreaHaCoords(coords = []) {
+  const poly = coordsParaPoligonoTurf(coords);
+  if (!poly) return 0;
+  return turf.area(poly) / 10000;
 }
 
 export default function MapaGpsPasto({
   rebanho = [],
   notificar,
-  mapa,
+  mapa = {},
   setMapa,
-  pasto,
+  pasto = {},
   setPasto,
   especie = 'bovinos',
-  setEspecie,
 }) {
-  const [desenhando, setDesenhando] = useState(false);
-  const [nomePiquete, setNomePiquete] = useState('');
-  const [numPiquetes, setNumPiquetes] = useState('4');
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const piquetesLayerRef = useRef(null);
+  const gpsLayerRef = useRef(null);
+  const watchIdRef = useRef(null);
+  const seguirGpsRef = useRef(true);
+  const ajustouInicialRef = useRef(false);
 
-  const pontosAtuais = Array.isArray(mapa?.pts) ? mapa.pts : [];
-  const poligonos = Array.isArray(mapa?.pols) ? mapa.pols : [];
-  const nomesPiquetes = Array.isArray(mapa?.nomes) ? mapa.nomes : [];
-
-  const areaTotalHa = useMemo(() => {
-    let totalM2 = 0;
-    poligonos.forEach((poly) => {
-      if (!Array.isArray(poly) || poly.length < 3) return;
-      try {
-        const coords = poly.map(([lat, lng]) => [numSeguro(lng), numSeguro(lat)]);
-        coords.push(coords[0]);
-        const feat = turf.polygon([coords]);
-        totalM2 += turf.area(feat);
-      } catch {
-        // Ignora polígono inválido sem quebrar a tela
-      }
-    });
-    return totalM2 / 10000;
-  }, [poligonos]);
+  const [rastreando, setRastreando] = useState(false);
+  const [seguirGps, setSeguirGps] = useState(true);
+  const [statusGps, setStatusGps] = useState('GPS parado');
+  const [coordsAtuais, setCoordsAtuais] = useState(null);
+  const [piqueteAtualNome, setPiqueteAtualNome] = useState('');
+  const [nomeNovoPiquete, setNomeNovoPiquete] = useState('');
 
   useEffect(() => {
-    if (typeof setPasto === 'function' && areaTotalHa > 0) {
-      setPasto((prev) => ({
-        ...(prev && typeof prev === 'object' ? prev : {}),
-        ha: areaTotalHa.toFixed(2),
-      }));
-    }
-  }, [areaTotalHa, setPasto]);
+    seguirGpsRef.current = seguirGps;
+  }, [seguirGps]);
 
-  const adicionarPonto = (latlng) => {
-    setMapa((prev) => ({
-      ...(prev && typeof prev === 'object' ? prev : {}),
-      pts: [...(Array.isArray(prev?.pts) ? prev.pts : []), latlng],
-    }));
+  // Monta lista normalizada de piquetes a partir de `mapa.pols` / `mapa.nomes`
+  const pols = Array.isArray(mapa?.pols) ? mapa.pols : [];
+  const nomes = Array.isArray(mapa?.nomes) ? mapa.nomes : [];
+
+  const piquetesLista = pols
+    .map((coords, idx) => {
+      if (!Array.isArray(coords) || coords.length < 3) return null;
+      const areaHa = calcularAreaHaCoords(coords);
+      return {
+        index: idx,
+        nome: nomes[idx] || `Piquete ${idx + 1}`,
+        coords,
+        areaHa,
+        cor: CORES_PIQUETE[idx % CORES_PIQUETE.length],
+      };
+    })
+    .filter(Boolean);
+
+  const areaTotalPiquetesHa = piquetesLista.reduce((acc, p) => acc + p.areaHa, 0);
+
+  // Inicializa o mapa Leaflet puro
+  useEffect(() => {
+    if (!mapContainerRef.current || mapInstanceRef.current) return;
+
+    const map = L.map(mapContainerRef.current).setView([-20.4697, -54.6201], 14);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19,
+    }).addTo(map);
+
+    const piquetesLayer = L.layerGroup().addTo(map);
+    const gpsLayer = L.layerGroup().addTo(map);
+
+    mapInstanceRef.current = map;
+    piquetesLayerRef.current = piquetesLayer;
+    gpsLayerRef.current = gpsLayer;
+
+    return () => {
+      pararRastreamento();
+      map.remove();
+      mapInstanceRef.current = null;
+      piquetesLayerRef.current = null;
+      gpsLayerRef.current = null;
+    };
+  }, []);
+
+  // Desenha os piquetes salvos em `mapa`
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const layer = piquetesLayerRef.current;
+    if (!map || !layer) return;
+
+    layer.clearLayers();
+
+    if (piquetesLista.length > 0) {
+      const bounds = [];
+
+      piquetesLista.forEach((piquete) => {
+        const polygon = L.polygon(piquete.coords, {
+          color: piquete.cor,
+          fillColor: piquete.cor,
+          fillOpacity: 0.3,
+          weight: 2,
+        }).addTo(layer);
+
+        polygon.bindPopup(
+          `<strong>${piquete.nome}</strong><br/>Área: ${piquete.areaHa.toFixed(2)} ha`
+        );
+
+        bounds.push(...piquete.coords);
+      });
+
+      if (bounds.length > 0 && !ajustouInicialRef.current) {
+        map.fitBounds(bounds, { padding: [24, 24] });
+        ajustouInicialRef.current = true;
+      }
+    }
+  }, [mapa?.pols, mapa?.nomes]);
+
+  // Verifica em qual piquete o GPS está no momento
+  const identificarPiquete = (latitude, longitude) => {
+    const pt = turf.point([longitude, latitude]);
+    for (const piquete of piquetesLista) {
+      const poly = coordsParaPoligonoTurf(piquete.coords);
+      if (poly && turf.booleanPointInPolygon(pt, poly)) {
+        return piquete.nome;
+      }
+    }
+    return '';
   };
 
-  const limparPontosAtuais = () => {
-    setMapa((prev) => ({
-      ...(prev && typeof prev === 'object' ? prev : {}),
-      pts: [],
-    }));
+  // Atualiza marcador e raio de precisão no mapa
+  const atualizarPosicaoNoMapa = (latitude, longitude, accuracy = 10) => {
+    const map = mapInstanceRef.current;
+    const layer = gpsLayerRef.current;
+    if (!map || !layer) return;
+
+    layer.clearLayers();
+
+    L.circle([latitude, longitude], {
+      radius: Math.max(accuracy || 0, 5),
+      color: '#1976d2',
+      fillColor: '#2196f3',
+      fillOpacity: 0.18,
+      weight: 1.5,
+    }).addTo(layer);
+
+    L.circleMarker([latitude, longitude], {
+      radius: 8,
+      color: '#ffffff',
+      fillColor: '#1976d2',
+      fillOpacity: 1,
+      weight: 3,
+    })
+      .bindPopup('Você está aqui')
+      .addTo(layer);
+
+    if (seguirGpsRef.current) {
+      map.setView([latitude, longitude], Math.max(map.getZoom(), 16));
+    }
   };
 
-  const salvarPiquete = () => {
-    if (pontosAtuais.length < 3) {
-      notificar?.('Marque pelo menos 3 pontos no mapa para formar um piquete.', true);
-      return;
+  const processarPosicao = (position) => {
+    if (!position?.coords) return;
+    const { latitude, longitude, accuracy, speed } = position.coords;
+
+    const dados = {
+      latitude,
+      longitude,
+      accuracy: accuracy ?? 10,
+      speed: speed ?? 0,
+      timestamp: position.timestamp || Date.now(),
+    };
+
+    const noPiquete = identificarPiquete(latitude, longitude);
+    setPiqueteAtualNome(noPiquete);
+    setCoordsAtuais(dados);
+    atualizarPosicaoNoMapa(latitude, longitude, dados.accuracy);
+    setStatusGps(
+      `Ao vivo: ${latitude.toFixed(5)}, ${longitude.toFixed(5)} (±${Math.round(dados.accuracy)}m)`
+    );
+  };
+
+  const lidarComErroGps = (err) => {
+    const msg = err?.message || 'Erro ao acessar localização';
+    setStatusGps(`Erro no GPS: ${msg}`);
+  };
+
+  const pararRastreamento = async () => {
+    const watchId = watchIdRef.current;
+    watchIdRef.current = null;
+    setRastreando(false);
+    setStatusGps('GPS parado');
+
+    if (watchId === null || watchId === undefined) return;
+
+    try {
+      if (typeof watchId === 'string') {
+        await Geolocation.clearWatch({ id: watchId });
+      } else if (navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+    } catch {
+      // Ignora erro ao limpar watch já encerrado
     }
-    const qtd = Math.max(1, Math.min(24, Math.floor(numSeguro(numPiquetes, 1))));
-    const baseNome = (nomePiquete || '').trim() || `Piquete ${poligonos.length + 1}`;
+  };
 
-    const novosPols = [];
-    const novosNomes = [];
+  const iniciarRastreamento = async () => {
+    await pararRastreamento();
+    setStatusGps('Solicitando permissão de GPS...');
 
-    if (qtd === 1) {
-      novosPols.push(pontosAtuais);
-      novosNomes.push(baseNome);
-    } else {
-      try {
-        const coords = pontosAtuais.map(([lat, lng]) => [numSeguro(lng), numSeguro(lat)]);
-        coords.push(coords[0]);
-        const bbox = turf.bbox(turf.polygon([coords]));
-        const [minX, minY, maxX, maxY] = bbox;
-        const passoX = (maxX - minX) / qtd;
-
-        for (let i = 0; i < qtd; i++) {
-          const x0 = minX + i * passoX;
-          const x1 = x0 + passoX;
-          const fatia = turf.bboxPolygon([x0, minY, x1, maxY]);
-          const recorte = turf.intersect(turf.featureCollection([turf.polygon([coords]), fatia]));
-          const geom = recorte?.geometry;
-          if (geom?.type === 'Polygon' && Array.isArray(geom.coordinates?.[0])) {
-            novosPols.push(geom.coordinates[0].map(([lng, lat]) => [lat, lng]));
-            novosNomes.push(`${baseNome} - ${i + 1}`);
-          } else if (geom?.type === 'MultiPolygon' && Array.isArray(geom.coordinates?.[0]?.[0])) {
-            novosPols.push(geom.coordinates[0][0].map(([lng, lat]) => [lat, lng]));
-            novosNomes.push(`${baseNome} - ${i + 1}`);
+    try {
+      if (typeof Geolocation?.requestPermissions === 'function') {
+        const perm = await Geolocation.requestPermissions();
+        if (perm.location === 'denied' && perm.coarseLocation === 'denied') {
+          setStatusGps('Permissão de localização negada nas configurações.');
+          if (typeof notificar === 'function') {
+            notificar('Permissão de GPS negada nas configurações.', true);
           }
+          return;
         }
-      } catch {
-        // Fallback simples se o recorte falhar
       }
 
-      if (!novosPols.length) {
-        novosPols.push(pontosAtuais);
-        novosNomes.push(baseNome);
+      const atual = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: true,
+        timeout: 15000,
+      });
+      processarPosicao(atual);
+
+      const id = await Geolocation.watchPosition(
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 1000,
+        },
+        (pos, err) => {
+          if (err) {
+            lidarComErroGps(err);
+            return;
+          }
+          if (pos) processarPosicao(pos);
+        }
+      );
+
+      watchIdRef.current = id;
+      setRastreando(true);
+    } catch {
+      if (!navigator.geolocation) {
+        setStatusGps('Geolocalização não disponível neste dispositivo.');
+        return;
       }
-    }
 
-    setMapa((prev) => ({
-      ...(prev && typeof prev === 'object' ? prev : {}),
-      pts: [],
-      pols: [...(Array.isArray(prev?.pols) ? prev.pols : []), ...novosPols],
-      nomes: [...(Array.isArray(prev?.nomes) ? prev.nomes : []), ...novosNomes],
-    }));
-    setNomePiquete('');
-    setDesenhando(false);
-    notificar?.(`${novosPols.length} piquete(s) salvo(s) no mapa.`);
+      navigator.geolocation.getCurrentPosition(processarPosicao, lidarComErroGps, {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 1000,
+      });
+
+      const webWatchId = navigator.geolocation.watchPosition(
+        processarPosicao,
+        lidarComErroGps,
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 1000,
+        }
+      );
+
+      watchIdRef.current = webWatchId;
+      setRastreando(true);
+    }
   };
 
-  const limparTodosPiquetes = () => {
-    setMapa((prev) => ({
-      ...(prev && typeof prev === 'object' ? prev : {}),
-      pts: [],
-      pols: [],
-      nomes: [],
-    }));
-    notificar?.('Todos os piquetes foram removidos.');
+  const centralizarAgora = () => {
+    if (!coordsAtuais || !mapInstanceRef.current) return;
+    setSeguirGps(true);
+    mapInstanceRef.current.setView(
+      [coordsAtuais.latitude, coordsAtuais.longitude],
+      16
+    );
   };
 
-  const centroMapa = useMemo(() => {
-    if (pontosAtuais.length > 0) return pontosAtuais[pontosAtuais.length - 1];
-    if (poligonos.length > 0 && Array.isArray(poligonos[0]) && poligonos[0].length > 0) {
-      return poligonos[0][0];
-    }
-    return CENTRO_PADRAO;
-  }, [pontosAtuais, poligonos]);
+  // Cria um piquete simples de ~1 ha ao redor da posição GPS atual
+  const adicionarPiqueteNoGps = () => {
+    if (!coordsAtuais || typeof setMapa !== 'function') return;
 
-  const cabecas = numSeguro(pasto?.cabecas, 0);
-  const pesoMedio = numSeguro(pasto?.pesoMedio, 350);
-  const divisorUa = especie === 'ovinos' ? 50 : 450;
-  const uaTotal = (cabecas * pesoMedio) / divisorUa;
-  const lotacaoAtual = areaTotalHa > 0 ? uaTotal / areaTotalHa : 0;
+    const { latitude, longitude } = coordsAtuais;
+    const dLat = 0.00045; // ~50m norte/sul
+    const dLng = 0.00048; // ~50m leste/oeste (~0,25 ha) ou ajuste conforme a necessidade
+
+    const novoPoligono = [
+      [latitude - dLat, longitude - dLng],
+      [latitude - dLat, longitude + dLng],
+      [latitude + dLat, longitude + dLng],
+      [latitude + dLat, longitude - dLng],
+    ];
+
+    const proximoIndice = pols.length + 1;
+    const nomeFinal = nomeNovoPiquete.trim() || `Piquete ${proximoIndice}`;
+
+    setMapa((prev) => {
+      const atual = prev && typeof prev === 'object' ? prev : {};
+      const prevPols = Array.isArray(atual.pols) ? atual.pols : [];
+      const prevNomes = Array.isArray(atual.nomes) ? atual.nomes : [];
+      return {
+        ...atual,
+        pols: [...prevPols, novoPoligono],
+        nomes: [...prevNomes, nomeFinal],
+      };
+    });
+
+    setNomeNovoPiquete('');
+    if (typeof notificar === 'function') {
+      notificar(`${nomeFinal} adicionado na posição GPS atual.`);
+    }
+  };
+
+  const totalAnimaisRebanho = Array.isArray(rebanho)
+    ? rebanho.filter((a) => a?.especie === especie).length
+    : 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 12 }}>
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div>
-            <h3 style={{ margin: 0 }}>Pastos &amp; Água (GPS / Croqui)</h3>
-            <small className="muted">
-              Área total: <strong>{areaTotalHa.toFixed(2)} ha</strong> · Lotação estimada: <strong>{lotacaoAtual.toFixed(2)} {especie === 'ovinos' ? 'UO/ha' : 'UA/ha'}</strong> · Rebanho: <strong>{rebanho.length}</strong>
-            </small>
-          </div>
-          {typeof setEspecie === 'function' && (
-            <select value={especie} onChange={(e) => setEspecie(e.target.value)}>
-              <option value="bovinos">Bovinos</option>
-              <option value="ovinos">Ovinos</option>
-            </select>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '10px', padding: '10px' }}>
+      <div className="card" style={{ margin: 0 }}>
+        <h3 style={{ marginTop: 0 }}>Pastos &amp; Água · GPS em Tempo Real</h3>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+          {!rastreando ? (
+            <button type="button" className="btn green sm" onClick={iniciarRastreamento}>
+              Iniciar GPS em tempo real
+            </button>
+          ) : (
+            <button type="button" className="btn red sm" onClick={pararRastreamento}>
+              Parar GPS
+            </button>
+          )}
+
+          <button type="button" className="btn sm" onClick={centralizarAgora} disabled={!coordsAtuais}>
+            Centralizar agora
+          </button>
+
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={seguirGps}
+              onChange={(e) => setSeguirGps(e.target.checked)}
+            />
+            Seguir posição
+          </label>
+        </div>
+
+        <div style={{ fontSize: '0.9rem', marginTop: '8px' }}>
+          <strong>Status:</strong> {statusGps}
+          {piqueteAtualNome && (
+            <span> · <strong>Piquete atual:</strong> {piqueteAtualNome}</span>
           )}
         </div>
 
-        <div className="row" style={{ marginTop: 10 }}>
-          <div>
-            <label>Nome base do piquete:</label>
-            <input
-              value={nomePiquete}
-              onChange={(e) => setNomePiquete(e.target.value)}
-              placeholder="Ex: Piquete Braquiária"
-            />
-          </div>
-          <div>
-            <label>Dividir área em (piquetes):</label>
-            <input
-              type="number"
-              min="1"
-              max="24"
-              value={numPiquetes}
-              onChange={(e) => setNumPiquetes(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginTop: 10 }}>
-          <button
-            type="button"
-            className={`btn sm ${desenhando ? 'red' : 'green'}`}
-            onClick={() => setDesenhando((v) => !v)}
-          >
-            {desenhando ? 'Parar marcação' : 'Marcar no mapa'}
-          </button>
-          <button type="button" className="btn sm green" onClick={salvarPiquete}>
-            Salvar piquete(s)
-          </button>
-          <button type="button" className="btn sm" onClick={limparPontosAtuais}>
-            Limpar pontos ({pontosAtuais.length})
-          </button>
-          <button type="button" className="btn sm red" onClick={limparTodosPiquetes}>
-            Limpar tudo
-          </button>
-        </div>
+        <div
+          ref={mapContainerRef}
+          style={{
+            width: '100%',
+            height: '380px',
+            borderRadius: '8px',
+            overflow: 'hidden',
+            border: '1px solid #ccc',
+            marginTop: '8px',
+          }}
+        />
       </div>
 
-      <div className="card" style={{ padding: 0, overflow: 'hidden', minHeight: 360 }}>
-        <MapContainer center={centroMapa} zoom={15} style={{ width: '100%', height: '380px' }}>
-          <TileLayer
-            attribution="&copy; OpenStreetMap"
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+      <div className="card" style={{ margin: 0 }}>
+        <h4 style={{ marginTop: 0 }}>Marcar piquete na posição atual</h4>
+        <div className="row" style={{ gap: '8px' }}>
+          <input
+            value={nomeNovoPiquete}
+            onChange={(e) => setNomeNovoPiquete(e.target.value)}
+            placeholder={`Nome do piquete (Ex: Piquete ${pols.length + 1})`}
           />
-          <CapturadorCliques ativo={desenhando} onAdicionarPonto={adicionarPonto} />
+          <button
+            type="button"
+            className="btn green sm"
+            disabled={!coordsAtuais}
+            onClick={adicionarPiqueteNoGps}
+          >
+            Marcar no GPS
+          </button>
+        </div>
 
-          {pontosAtuais.length > 0 && (
-            <>
-              <Polyline positions={pontosAtuais} pathOptions={{ color: '#2563eb', dashArray: '5,5' }} />
-              {pontosAtuais.map((pt, idx) => (
-                <CircleMarker key={idx} center={pt} radius={5} pathOptions={{ color: '#1d4ed8', fillColor: '#60a5fa', fillOpacity: 0.9 }} />
-              ))}
-            </>
-          )}
-
-          {poligonos.map((poly, idx) => {
-            if (!Array.isArray(poly) || poly.length < 3) return null;
-            return (
-              <Polygon
-                key={idx}
-                positions={poly}
-                pathOptions={{ color: '#114b2d', fillColor: '#22c55e', fillOpacity: 0.35 }}
-              >
-                <Tooltip sticky>{nomesPiquetes[idx] || `Piquete ${idx + 1}`}</Tooltip>
-              </Polygon>
-            );
-          })}
-        </MapContainer>
+        <div className="muted" style={{ marginTop: '10px', fontSize: '0.88rem' }}>
+          Piquetes cadastrados: <strong>{piquetesLista.length}</strong> · Área total mapeada:{' '}
+          <strong>{areaTotalPiquetesHa.toFixed(2)} ha</strong> · Animais ({especie}):{' '}
+          <strong>{pasto?.cabecas || totalAnimaisRebanho}</strong>
+        </div>
       </div>
     </div>
   );

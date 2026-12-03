@@ -1,4 +1,5 @@
 // src/modules/taurinosCore.js
+import { Geolocation } from '@capacitor/geolocation';
 
 export const RELEVO_DIAGNOSTICO = {
   plano: {
@@ -115,15 +116,36 @@ export function calcularIrrigacaoForrageira(forrageiraKey, areaIrrigadaHa, efici
   };
 }
 
+// Calcula Unidades Animais (1 UA = 450 kg) e lotação (UA/ha)
+export function calcularLotacaoUA({ areaHa = 0, quantidade = 0, pesoMedioKg = 450, uaKg = 450 } = {}) {
+  const ha = Math.max(0, Number(areaHa) || 0);
+  const qtd = Math.max(0, Number(quantidade) || 0);
+  const peso = Math.max(0, Number(pesoMedioKg) || 0);
+  const divisor = uaKg > 0 ? uaKg : 450;
+
+  const pesoTotalKg = qtd * peso;
+  const totalUA = pesoTotalKg / divisor;
+  const uaPorHa = ha > 0 ? totalUA / ha : 0;
+
+  return {
+    areaHa: Number(ha.toFixed(4)),
+    quantidade: qtd,
+    pesoMedioKg: peso,
+    pesoTotalKg: Number(pesoTotalKg.toFixed(1)),
+    totalUA: Number(totalUA.toFixed(2)),
+    uaPorHa: Number(uaPorHa.toFixed(2))
+  };
+}
+
 // Permissões nativas com fallback seguro para navegador/Capacitor
 export async function solicitarGPS() {
   try {
-    if (window?.Capacitor?.Plugins?.Geolocation) {
-      const perm = await window.Capacitor.Plugins.Geolocation.requestPermissions();
-      if (perm?.location === "denied") {
+    if (window?.Capacitor?.isNativePlatform?.() || window?.Capacitor?.Plugins?.Geolocation) {
+      const perm = await Geolocation.requestPermissions();
+      if (perm?.location === "denied" && perm?.coarseLocation === "denied") {
         return { ok: false, mensagem: "Permissão de GPS negada nas configurações do aparelho." };
       }
-      const pos = await window.Capacitor.Plugins.Geolocation.getCurrentPosition({
+      const pos = await Geolocation.getCurrentPosition({
         enableHighAccuracy: true,
         timeout: 15000
       });
@@ -131,7 +153,7 @@ export async function solicitarGPS() {
         ok: true,
         lat: pos.coords.latitude,
         lng: pos.coords.longitude,
-        accuracy: pos.coords.accuracy
+        accuracy: pos.coords.accuracy ?? 10
       };
     }
   } catch (err) {
@@ -149,7 +171,7 @@ export async function solicitarGPS() {
           ok: true,
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy
+          accuracy: pos.coords.accuracy ?? 10
         }),
       () =>
         resolve({
@@ -159,6 +181,84 @@ export async function solicitarGPS() {
       { enableHighAccuracy: true, timeout: 15000 }
     );
   });
+}
+
+// Acompanhamento contínuo em tempo real (retorna função stop() para encerrar)
+export async function observarGPS(onPosicao, onErro) {
+  let watchId = null;
+  let usandoWeb = false;
+
+  const lidarPosicao = (pos) => {
+    if (!pos?.coords || typeof onPosicao !== "function") return;
+    onPosicao({
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude,
+      accuracy: pos.coords.accuracy ?? 10,
+      speed: pos.coords.speed ?? 0,
+      timestamp: pos.timestamp || Date.now()
+    });
+  };
+
+  const lidarErro = (err) => {
+    if (typeof onErro === "function") {
+      onErro(err?.message || "Erro ao acompanhar localização em tempo real.");
+    }
+  };
+
+  try {
+    if (window?.Capacitor?.isNativePlatform?.() || window?.Capacitor?.Plugins?.Geolocation) {
+      const perm = await Geolocation.requestPermissions();
+      if (perm?.location === "denied" && perm?.coarseLocation === "denied") {
+        lidarErro({ message: "Permissão de GPS negada nas configurações do aparelho." });
+        return () => {};
+      }
+
+      watchId = await Geolocation.watchPosition(
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 1000
+        },
+        (pos, err) => {
+          if (err) {
+            lidarErro(err);
+            return;
+          }
+          if (pos) lidarPosicao(pos);
+        }
+      );
+
+      return async () => {
+        if (watchId !== null && watchId !== undefined) {
+          try {
+            await Geolocation.clearWatch({ id: String(watchId) });
+          } catch (_) {}
+          watchId = null;
+        }
+      };
+    }
+  } catch (_) {
+    // Fallback web
+  }
+
+  if (!navigator?.geolocation) {
+    lidarErro({ message: "Geolocalização não disponível neste dispositivo." });
+    return () => {};
+  }
+
+  usandoWeb = true;
+  watchId = navigator.geolocation.watchPosition(lidarPosicao, lidarErro, {
+    enableHighAccuracy: true,
+    timeout: 15000,
+    maximumAge: 1000
+  });
+
+  return () => {
+    if (usandoWeb && watchId !== null && watchId !== undefined) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+  };
 }
 
 export async function solicitarNotificacoes() {
