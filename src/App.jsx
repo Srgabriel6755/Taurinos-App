@@ -1,11 +1,18 @@
-
 // Taurinos v31 — UI padronizada sem emojis, permissões nativas (GPS/Notificações/Câmera),
 // diagnóstico por relevo, módulo de irrigação/pastejo técnico e clima + pluviômetro sincronizado.
 
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import MapaGpsPasto from './components/MapaGpsPasto';
+import TelaAtualizacaoApp from './components/TelaAtualizacaoApp';
 import { APP_VERSION, VERSION_CHECK_URL } from './version';
+import {
+  prepararCanaisNotificacao,
+  dispararNotificacaoCelular,
+  notificarCadastroGado,
+  notificarPesagemAbaixoMedia,
+  verificarJanelasVacinacao,
+} from './modules/notificacoesTaurinos';
 import {
   RELEVO_DIAGNOSTICO,
   FORRAGEIRAS_MANEJO,
@@ -244,7 +251,6 @@ const zBR = (p, eixo, val, zEP) => {
 };
 const zBG = (p, eixo, de, ate) => zBR(zBR(p, eixo, de, false), eixo, ate, true);
 
-// Calcula a área total em hectares a partir de qualquer fonte sincronizada do mapa/pasto
 function obterAreaTotalSincronizadaHa(mapa, pasto) {
   const haDiretoMapa = num(mapa?.areaUtilHa) || num(mapa?.areaTotalHa) || num(mapa?.ha);
   if (haDiretoMapa > 0) return haDiretoMapa;
@@ -1083,7 +1089,6 @@ function ModuloManejoTecnico({
   const [clima, setClima] = useState({ carregando: false, erro: '', dados: null, horaLeitura: '' });
   const [areaManualPluvio, setAreaManualPluvio] = useState('');
 
-  // Prioriza a área mapeada no Pastos & Água; se ainda for 0, usa a área manual digitada no pluviômetro
   const areaRefPluvio = areaTotalHa > 0 ? areaTotalHa : num(areaManualPluvio);
   const diagRelevo = RELEVO_DIAGNOSTICO[relevo] || RELEVO_DIAGNOSTICO.plano;
   const irrigacao = calcularIrrigacaoForrageira(forrageira, num(areaIrrigada) || areaRefPluvio || 1, 0.8);
@@ -2417,6 +2422,7 @@ function TaurinosConteudo() {
   const [perfilPecuaria, setPerfilPecuaria] = zO('taurinos:perfil_pecuaria', PERFIL_PADRAO);
   const [evolucaoAberta, setEvolucaoAberta] = useState(false);
   const [avisoAtualizacao, setAvisoAtualizacao] = useState(null);
+  const [adiadoNestaSessao, setAdiadoNestaSessao] = useState(false);
 
   const [aba, zDT] = useState('Inicio');
   const [zV, zR] = useState(true);
@@ -2477,6 +2483,7 @@ function TaurinosConteudo() {
 
   const handleSolicitarNotif = async () => {
     setNotifStatus('Solicitando permissão de notificações...');
+    await prepararCanaisNotificacao();
     const res = await solicitarNotificacoes();
     const msg = res.ok
       ? 'Notificações autorizadas para alertas de pasto e rebanho.'
@@ -2498,32 +2505,46 @@ function TaurinosConteudo() {
   useEffect(() => {
     let ativo = true;
 
-    const verificarAtualizacao = async () => {
+    const verificarAtualizacao = async (dispararNotif = false) => {
       try {
         const baseUrl = VERSION_CHECK_URL || '/version.json';
         const sep = baseUrl.includes('?') ? '&' : '?';
         const res = await fetch(`${baseUrl}${sep}t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const remota = await res.json();
-        if (ativo && remota?.version && String(remota.version).trim() !== String(APP_VERSION || '').trim()) {
+        const versaoRemotaStr = String(remota?.versionName || remota?.version || '').trim();
+        const versaoAtualStr = String(APP_VERSION || '').trim();
+
+        if (ativo && versaoRemotaStr && versaoRemotaStr !== versaoAtualStr) {
           setAvisoAtualizacao(remota);
+          if (dispararNotif) {
+            await dispararNotificacaoCelular({
+              titulo: 'Nova atualização disponível no Taurinos',
+              corpo: `Versão ${versaoRemotaStr} pronta. Abra o app para atualizar.`,
+              canal: 'taurinos_atualizacao',
+              chaveUnica: `update_v_${versaoRemotaStr}`,
+            });
+          }
         }
       } catch {}
     };
 
-    verificarAtualizacao();
+    (async () => {
+      await prepararCanaisNotificacao();
+      await verificarAtualizacao(true);
+    })();
 
     const aoVoltarTela = () => {
-      if (document.visibilityState === 'visible') verificarAtualizacao();
+      if (document.visibilityState === 'visible') verificarAtualizacao(false);
     };
 
     document.addEventListener('visibilitychange', aoVoltarTela);
-    window.addEventListener('focus', verificarAtualizacao);
+    window.addEventListener('focus', () => verificarAtualizacao(false));
 
     return () => {
       ativo = false;
       document.removeEventListener('visibilitychange', aoVoltarTela);
-      window.removeEventListener('focus', verificarAtualizacao);
+      window.removeEventListener('focus', () => verificarAtualizacao(false));
     };
   }, []);
 
@@ -2592,6 +2613,24 @@ function TaurinosConteudo() {
   const zDF = zAO(rebanhoVisivel, zDE);
   const zEG = zDF.filter((x) => !(Array.isArray(zDC) ? zDC : []).includes(x.chave));
   const areaTotalHa = obterAreaTotalSincronizadaHa(mapa, pasto);
+
+  useEffect(() => {
+    const janelasSanitarias = [];
+    rebanhoVisivel.forEach((a) => {
+      const vacs = Array.isArray(a?.vacinacoes) ? a.vacinacoes : [];
+      if (!vacs.length && !a?.vacinou) {
+        janelasSanitarias.push({
+          id: `pendente_${a?.brinco}`,
+          vacina: `Vacinação inicial (${a?.brinco})`,
+          lote: a?.lote || 'Sem lote',
+          dataInicio: zAR(),
+        });
+      }
+    });
+    if (janelasSanitarias.length > 0) {
+      verificarJanelasVacinacao(janelasSanitarias, 3).catch(() => {});
+    }
+  }, [rebanhoVisivel.length]);
 
   const sairModuloRelatorio = () => {
     setModoA4Impressao(false);
@@ -2791,28 +2830,39 @@ function TaurinosConteudo() {
 
     const dataFmt = zBF(novo.data || zAR());
     const vacinacoes = vacinou ? [{ nome: vacinaNome, data: dataFmt }] : [];
+    const novoAnimal = {
+      brinco,
+      especie: novo.especie,
+      peso,
+      raca: novo.raca,
+      sexo: novo.sexo,
+      lote,
+      vacinou,
+      vacinaNome,
+      diagnosticoSaude,
+      desvioLinhasPct,
+      observacoes,
+      foto,
+      vacinacoes,
+      pesagens: [{ data: dataFmt, peso }],
+    };
 
-    zAA([
-      ...rebanho,
-      {
-        brinco,
-        especie: novo.especie,
-        peso,
-        raca: novo.raca,
-        sexo: novo.sexo,
-        lote,
-        vacinou,
-        vacinaNome,
-        diagnosticoSaude,
-        desvioLinhasPct,
-        observacoes,
-        foto,
-        vacinacoes,
-        pesagens: [{ data: dataFmt, peso }],
-      },
-    ]);
+    zAA([...rebanho, novoAnimal]);
     zW({ ...novo, brinco: '', peso: '' });
     notificar('Animal cadastrado.');
+    notificarCadastroGado(novoAnimal).catch(() => {});
+
+    if (vacinou && vacinaNome) {
+      verificarJanelasVacinacao([
+        {
+          id: `vac_${brinco}_${vacinaNome}_${dataFmt}`,
+          vacina: `${vacinaNome} (${brinco})`,
+          lote,
+          dataInicio: zAR(),
+        },
+      ], 3).catch(() => {});
+    }
+
     return true;
   };
 
@@ -2836,13 +2886,29 @@ function TaurinosConteudo() {
     if (!pf.data) return notificar('Informe a data da pesagem.', true);
     if (!(peso > 0)) return notificar('O peso deve ser maior que zero.', true);
     const data = zBF(pf.data);
-    if ((zD(zP)?.pesagens || []).some((p) => p?.data === data)) return notificar('Já existe uma pesagem nessa data.', true);
+    const animalAlvo = zD(zP);
+    if (!animalAlvo) return;
+    if ((animalAlvo?.pesagens || []).some((p) => p?.data === data)) return notificar('Já existe uma pesagem nessa data.', true);
+
+    const mesmaEspecie = rebanho.filter((a) => a?.especie === animalAlvo?.especie);
+    const mediaKg = mesmaEspecie.length
+      ? mesmaEspecie.reduce((acc, item) => acc + (Number(item?.peso) || 0), 0) / mesmaEspecie.length
+      : 0;
+
     zX(zP, (a) => {
       const pesagens = zI([...(a?.pesagens || []), { data, peso }]);
       return { ...a, pesagens, peso: pesagens[pesagens.length - 1].peso };
     });
     zDU({ data: zAR(), peso: '' });
     notificar('Pesagem registrada.');
+
+    notificarPesagemAbaixoMedia({
+      animalId: zP,
+      identificacao: zP,
+      pesoKg: peso,
+      mediaKg,
+      toleranciaPct: zDE,
+    }).catch(() => {});
   };
 
   const zBZ = (e) => {
@@ -2855,9 +2921,24 @@ function TaurinosConteudo() {
   const zAQ = (e) => {
     e.preventDefault();
     if (!zCU.trim()) return notificar('Informe o nome da vacina.', true);
-    zX(zL, (a) => ({ ...a, vacinou: true, vacinaNome: zCU.trim(), vacinacoes: [...(a?.vacinacoes || []), { nome: zCU.trim(), data: hoje() }] }));
+    const nomeVac = zCU.trim();
+    const dataHoje = hoje();
+    zX(zL, (a) => ({
+      ...a,
+      vacinou: true,
+      vacinaNome: nomeVac,
+      vacinacoes: [...(a?.vacinacoes || []), { nome: nomeVac, data: dataHoje }],
+    }));
     zBP('');
     notificar('Vacina registrada.');
+    verificarJanelasVacinacao([
+      {
+        id: `vac_reg_${zL}_${nomeVac}_${dataHoje}`,
+        vacina: `${nomeVac} (${zL})`,
+        lote: zG?.lote || 'Sem lote',
+        dataInicio: zAR(),
+      },
+    ], 3).catch(() => {});
   };
 
   const zBE = (e) => {
@@ -2869,39 +2950,39 @@ function TaurinosConteudo() {
     zAJ(zBA(zY, arroba));
   };
 
-  const renderBannerAtualizacao = () => {
+  const renderTelaAtualizacao = () => {
     if (!avisoAtualizacao) return null;
+    const versaoRemotaStr = String(avisoAtualizacao.versionName || avisoAtualizacao.version || '').trim();
+    const isObrigatoria = Boolean(avisoAtualizacao.obrigatoria);
+    if (!isObrigatoria && adiadoNestaSessao) return null;
+
     return (
-      <div className="box blue noprint" style={{ marginBottom: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Icone nome="bell" size={16} /> Nova atualização disponível (v{avisoAtualizacao.version})
-          </strong>
-          <button type="button" className="btn sm" onClick={() => setAvisoAtualizacao(null)} aria-label="Dispensar aviso de atualização">
-            Fechar
-          </button>
-        </div>
-        <p className="muted" style={{ margin: '6px 0 10px' }}>
-          {avisoAtualizacao.notes || 'Há novas alterações no código do Taurinos prontas para você atualizar.'}
-        </p>
-        <div className="row">
-          {avisoAtualizacao.apkUrl && (
-            <a className="btn sm green" href={avisoAtualizacao.apkUrl} target="_blank" rel="noopener noreferrer">
-              Baixar APK atualizado
-            </a>
-          )}
-          <button type="button" className="btn sm" onClick={() => window.location.reload()}>
-            Recarregar agora
-          </button>
-        </div>
-      </div>
+      <TelaAtualizacaoApp
+        versaoAtualNome={APP_VERSION}
+        novaVersao={{
+          ...avisoAtualizacao,
+          versionName: versaoRemotaStr,
+          novidades: avisoAtualizacao.novidades || avisoAtualizacao.notes || 'Há novas alterações no código do Taurinos prontas para você atualizar.',
+          downloadUrl: avisoAtualizacao.downloadUrl || avisoAtualizacao.apkUrl || '',
+          obrigatoria: isObrigatoria,
+        }}
+        onAtualizarAgora={() => {
+          const url = avisoAtualizacao.downloadUrl || avisoAtualizacao.apkUrl;
+          if (url) {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          } else {
+            window.location.reload();
+          }
+        }}
+        onAdiar={() => setAdiadoNestaSessao(true)}
+      />
     );
   };
 
   if (!perfilPecuaria?.concluido || !String(zM || '').trim()) {
     return (
       <>
-        {renderBannerAtualizacao()}
+        {renderTelaAtualizacao()}
         <QuestionarioInicial
           nomeInicial={zM}
           perfilPecuaria={perfilPecuaria}
@@ -2917,6 +2998,7 @@ function TaurinosConteudo() {
 
   return (
     <div className="app">
+      {renderTelaAtualizacao()}
       {zV && (
         <aside className="side" style={{ minWidth: 112, paddingLeft: 8, paddingRight: 8 }}>
           <div
@@ -2977,8 +3059,6 @@ function TaurinosConteudo() {
         )}
 
         <main className={aba === 'Mapa' ? 'main cheio' : 'main'}>
-          {renderBannerAtualizacao()}
-
           {aba === 'Inicio' && (() => {
             const uaHa = areaTotalHa > 0 ? zDD / areaTotalHa : 0;
             const zDZ = Math.max(...rebanhoVisivel.map((a) => Number(a?.peso) || 0), 1);
@@ -3400,4 +3480,3 @@ export default function App() {
     </ErrorBoundaryTaurinos>
   );
 }
-
