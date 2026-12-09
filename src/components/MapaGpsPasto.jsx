@@ -212,6 +212,93 @@ function calcularAnguloDominanteArea(coords = []) {
   return melhorAngulo;
 }
 
+function gerarPiquetesAreaPequenaMedia({
+  polyArea,
+  polyAlinhado,
+  anguloAlinhamento,
+  centroPivo,
+  areaHa,
+  quantidadeDesejada,
+}) {
+  const [minLng, minLat, maxLng, maxLat] = turf.bbox(polyAlinhado);
+  const latRef = (minLat + maxLat) / 2;
+  const cosLat = Math.max(0.2, Math.cos((latRef * Math.PI) / 180));
+  const larguraM = Math.max(10, (maxLng - minLng) * 111320 * cosLat);
+  const alturaM = Math.max(10, (maxLat - minLat) * 111320);
+
+  let nAlvo = parseInt(quantidadeDesejada, 10);
+  if (!Number.isFinite(nAlvo) || nAlvo < 1) {
+    if (areaHa <= 1.25) {
+      nAlvo = 4;
+    } else {
+      nAlvo = Math.max(4, Math.min(16, Math.round(areaHa * 4)));
+    }
+  }
+
+  let cols = Math.max(1, Math.round(Math.sqrt(nAlvo * (larguraM / alturaM))));
+  let rows = Math.max(1, Math.ceil(nAlvo / cols));
+
+  if (areaHa <= 1.25 && nAlvo === 4) {
+    cols = 2;
+    rows = 2;
+  }
+
+  const passoLat = (maxLat - minLat) / rows;
+  const passoLng = (maxLng - minLng) / cols;
+  const quadros = [];
+
+  for (let r = rows - 1; r >= 0; r--) {
+    const latBaixo = minLat + r * passoLat;
+    const latCima = minLat + (r + 1) * passoLat;
+
+    for (let c = 0; c < cols; c++) {
+      const lngEsq = minLng + c * passoLng;
+      const lngDir = minLng + (c + 1) * passoLng;
+
+      const celulaBox = turf.polygon([[
+        [lngEsq, latBaixo],
+        [lngDir, latBaixo],
+        [lngDir, latCima],
+        [lngEsq, latCima],
+        [lngEsq, latBaixo],
+      ]]);
+
+      let polyFinalBox =
+        Math.abs(anguloAlinhamento) > 0.2
+          ? turf.transformRotate(celulaBox, anguloAlinhamento, { pivot: centroPivo })
+          : celulaBox;
+
+      try {
+        const clipped = turf.intersect(turf.featureCollection([polyFinalBox, polyArea]));
+        const partes = extrairPoligonosSimples(clipped);
+        if (partes.length > 0) {
+          partes.sort((a, b) => turf.area(b) - turf.area(a));
+          polyFinalBox = partes[0];
+        }
+      } catch {}
+
+      const coordsLatLng = poligonoParaCoordsLatLng(polyFinalBox, []);
+      if (coordsLatLng.length >= 3) {
+        const areaM2 = calcularAreaGeodesicaM2(coordsLatLng);
+        if (areaM2 > 0) {
+          quadros.push({
+            coords: coordsLatLng,
+            centro: centroideCoords(coordsLatLng),
+            areaM2,
+          });
+        }
+      }
+    }
+  }
+
+  return quadros.slice(0, Math.max(1, nAlvo)).map((item, idx) => ({
+    nome: `P-${String(idx + 1).padStart(2, '0')}`,
+    coords: item.coords,
+    centro: item.centro,
+    areaM2: item.areaM2,
+  }));
+}
+
 function gerarPiquetesOrtogonaisColados({
   coordsArea = [],
   quantidadeDesejada = 28,
@@ -222,14 +309,26 @@ function gerarPiquetesOrtogonaisColados({
     return [];
   }
 
-  const n = Math.max(1, Math.min(120, parseInt(quantidadeDesejada, 10) || 28));
+  const areaHa = areaTotalM2 / 10000;
   const centroPivo = turf.centroid(polyArea);
   const anguloAlinhamento = calcularAnguloDominanteArea(coordsArea);
-
   const polyAlinhado =
     Math.abs(anguloAlinhamento) > 0.2
       ? turf.transformRotate(polyArea, -anguloAlinhamento, { pivot: centroPivo })
       : polyArea;
+
+  if (areaHa <= 5) {
+    return gerarPiquetesAreaPequenaMedia({
+      polyArea,
+      polyAlinhado,
+      anguloAlinhamento,
+      centroPivo,
+      areaHa,
+      quantidadeDesejada,
+    });
+  }
+
+  const n = Math.max(1, Math.min(120, parseInt(quantidadeDesejada, 10) || 28));
 
   const [minLng, minLat, maxLng, maxLat] = turf.bbox(polyAlinhado);
   const latRef = (minLat + maxLat) / 2;
@@ -2402,7 +2501,7 @@ export default function MapaGpsPasto({
             </div>
 
             <div className="muted" style={{ fontSize: '11px', marginTop: '3px' }}>
-              Gerados a partir da área marcada para Confinamento / Semiconfinamento (sem cortes diagonais).
+              Áreas pequenas e médias em grade quadrada/retangular (ex.: 1 ha = 4 piquetes); áreas grandes com grade otimizada.
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', marginTop: '8px', alignItems: 'end' }}>
