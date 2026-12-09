@@ -1,10 +1,10 @@
 {
-  "versionCode": 2,
-  "versionName": "1.0.2",
-  "version": "1.0.2",
+  "versionCode": 3,
+  "versionName": "1.0.3",
+  "version": "1.0.3",
   "obrigatoria": false,
-  "apkUrl": "https://SEU-DOMINIO-REAL/taurinos-v1.0.2.apk",
-  "downloadUrl": "https://SEU-DOMINIO-REAL/taurinos-v1.0.2.apk",
-  "novidades": "Alertas nativos de cadastro de gado, balança abaixo da média, janelas de vacinação, tela de atualização e piquetes no mapa.",
-  "notes": "Alertas nativos de cadastro de gado, balança abaixo da média, janelas de vacinação, tela de atualização e piquetes no mapa."
+  "apkUrl": "",
+  "downloadUrl": "",
+  "novidades": "Melhorias de estabilidade e notificações.",
+  "notes": "Melhorias de estabilidade e notificações."
 }
