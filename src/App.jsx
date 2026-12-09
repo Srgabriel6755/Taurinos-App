@@ -20,8 +20,8 @@ import {
 
 const STORAGE_KEY = 'taurinos:app_state_v2';
 const AREA_MARCADA_KEY = 'taurinos:areaMarcadaHa';
-const VERSAO_ATUAL_NOME = '1.0.0';
-const VERSAO_ATUAL_CODE = 1;
+const VERSAO_ATUAL_NOME = '1.0.3';
+const VERSAO_ATUAL_CODE = 3;
 const VERSION_JSON_URLS = [
   'https://raw.githubusercontent.com/Srgabriel6755/Taurinos-App/main/src/public/version.json',
   'https://raw.githubusercontent.com/Srgabriel6755/Taurinos-App/main/public/version.json',
