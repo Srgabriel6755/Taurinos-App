@@ -87,6 +87,41 @@ function obterUltimoPesoAnimal(animal) {
   return 0;
 }
 
+function lerRebanhoDoStorage() {
+  try {
+    const chavesCandidatas = [
+      'taurinos:rebanho',
+      'taurinos_rebanho',
+      'rebanho',
+      'animais',
+      'taurinos:animais',
+    ];
+
+    for (const chave of chavesCandidatas) {
+      const raw = localStorage.getItem(chave);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed.rebanho) && parsed.rebanho.length > 0) return parsed.rebanho;
+        if (Array.isArray(parsed.animais) && parsed.animais.length > 0) return parsed.animais;
+      }
+    }
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      const raw = localStorage.getItem(k);
+      if (!raw || (!raw.includes('brinco') && !raw.includes('peso'))) continue;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0 && typeof parsed[0] === 'object') {
+        return parsed;
+      }
+    }
+  } catch {}
+  return [];
+}
+
 export default function ModuloFrigorifico({
   rebanho = [],
   estadoInicial = 'MS',
@@ -124,6 +159,11 @@ export default function ModuloFrigorifico({
     } catch {}
   }, [valoresPorEstado]);
 
+  const rebanhoEfetivo = useMemo(() => {
+    if (Array.isArray(rebanho) && rebanho.length > 0) return rebanho;
+    return lerRebanhoDoStorage();
+  }, [rebanho]);
+
   const valorArrobaEstadoInput = valoresPorEstado[estadoUf] ?? '';
 
   const alterarValorArrobaEstado = (novoValor) => {
@@ -134,8 +174,8 @@ export default function ModuloFrigorifico({
   };
 
   const animaisLista = useMemo(() => {
-    if (!Array.isArray(rebanho)) return [];
-    return rebanho.map((a, idx) => ({
+    if (!Array.isArray(rebanhoEfetivo)) return [];
+    return rebanhoEfetivo.map((a, idx) => ({
       raw: a,
       id: a?.id ?? `animal-${idx}`,
       brinco: obterBrincoAnimal(a),
@@ -144,7 +184,7 @@ export default function ModuloFrigorifico({
       lote: a?.lote || a?.piquete || '',
       ultimoPesoKg: obterUltimoPesoAnimal(a),
     }));
-  }, [rebanho]);
+  }, [rebanhoEfetivo]);
 
   const animalIdentificado = useMemo(() => {
     const termo = brincoInput.trim().toLowerCase();
@@ -191,310 +231,298 @@ export default function ModuloFrigorifico({
   }, [valorArrobaEstadoInput, rendimentoPctInput, pesoManualInput, animalIdentificado]);
 
   return (
-    <section
-      aria-label="Módulo de Frigorífico"
-      style={{
-        background: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '16px',
-        marginTop: '14px',
-        boxShadow: '0 6px 20px rgba(15, 23, 42, 0.06)',
-        color: '#0f172a',
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-      }}
-    >
-      <div
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
+      {/* JANELA 1: Valor da @ do gado no estado */}
+      <section
+        aria-label="Janela Valor da Arroba no Estado"
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-          marginBottom: '12px',
-          flexWrap: 'wrap',
+          background: '#ffffff',
+          border: '1px solid #e2e8f0',
+          borderRadius: '18px',
+          padding: '15px',
+          boxShadow: '0 6px 20px rgba(15, 23, 42, 0.06)',
+          color: '#0f172a',
+          fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
         }}
       >
-        <div>
-          <div style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a' }}>
-            Módulo de Frigorífico
-          </div>
-          <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
-            Valor da @ do estado, leitura do brinco e último peso para cálculo de carcaça e valor.
-          </div>
-        </div>
-
-        <span
+        <div
           style={{
-            background: '#ecfdf5',
-            color: '#14532d',
-            border: '1px solid #86efac',
-            borderRadius: '999px',
-            padding: '4px 10px',
-            fontSize: '12px',
-            fontWeight: 800,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '10px',
           }}
         >
-          Estado: {estadoUf} · 1 @ = 15 kg
-        </span>
-      </div>
-
-      {/* Estado (UF) + Valor da @ do estado + Rendimento (%) */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '92px 1fr 110px',
-          gap: '8px',
-          marginBottom: '12px',
-        }}
-      >
-        <div>
-          <label
-            htmlFor="frigo-uf"
-            style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-          >
-            Estado (UF)
-          </label>
-          <select
-            id="frigo-uf"
-            value={estadoUf}
-            onChange={(e) => setEstadoUf(e.target.value)}
+          <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a' }}>
+            1. Valor da @ do Gado no Estado
+          </div>
+          <span
             style={{
-              width: '100%',
-              padding: '10px 8px',
-              borderRadius: '10px',
-              border: '1px solid #cbd5e1',
-              fontSize: '13.5px',
+              background: '#ecfdf5',
+              color: '#14532d',
+              border: '1px solid #86efac',
+              borderRadius: '999px',
+              padding: '3px 9px',
+              fontSize: '11.5px',
               fontWeight: 800,
-              background: '#ffffff',
-              color: '#0f172a',
-              boxSizing: 'border-box',
             }}
           >
-            {ESTADOS_BR.map((uf) => (
-              <option key={uf} value={uf}>
-                {uf}
-              </option>
-            ))}
-          </select>
+            {estadoUf} · 1 @ = 15 kg
+          </span>
         </div>
 
-        <div>
-          <label
-            htmlFor="frigo-valor-arroba"
-            style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-          >
-            Valor da @ em {estadoUf} (R$)
-          </label>
-          <input
-            id="frigo-valor-arroba"
-            type="text"
-            inputMode="decimal"
-            placeholder="Ex: 310,00"
-            value={valorArrobaEstadoInput}
-            onChange={(e) => alterarValorArrobaEstado(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '10px 12px',
-              borderRadius: '10px',
-              border: '1px solid #cbd5e1',
-              fontSize: '14px',
-              fontWeight: 700,
-              background: '#ffffff',
-              color: '#0f172a',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '88px 1fr 96px', gap: '8px' }}>
+          <div>
+            <label
+              htmlFor="janela1-uf"
+              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
+            >
+              Estado
+            </label>
+            <select
+              id="janela1-uf"
+              value={estadoUf}
+              onChange={(e) => setEstadoUf(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '10px 8px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '13.5px',
+                fontWeight: 800,
+                background: '#ffffff',
+                color: '#0f172a',
+                boxSizing: 'border-box',
+              }}
+            >
+              {ESTADOS_BR.map((uf) => (
+                <option key={uf} value={uf}>
+                  {uf}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div>
-          <label
-            htmlFor="frigo-rendimento"
-            style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-          >
-            Carcaça (%)
-          </label>
-          <input
-            id="frigo-rendimento"
-            type="text"
-            inputMode="decimal"
-            placeholder="53"
-            value={rendimentoPctInput}
-            onChange={(e) => setRendimentoPctInput(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '10px 10px',
-              borderRadius: '10px',
-              border: '1px solid #cbd5e1',
-              fontSize: '14px',
-              fontWeight: 700,
-              background: '#ffffff',
-              color: '#0f172a',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
-      </div>
+          <div>
+            <label
+              htmlFor="janela1-valor-arroba"
+              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
+            >
+              Valor da @ em {estadoUf} (R$)
+            </label>
+            <input
+              id="janela1-valor-arroba"
+              type="text"
+              inputMode="decimal"
+              placeholder="Ex: 310,00"
+              value={valorArrobaEstadoInput}
+              onChange={(e) => alterarValorArrobaEstado(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '14px',
+                fontWeight: 700,
+                background: '#ffffff',
+                color: '#0f172a',
+                boxSizing: 'border-box',
+              }}
+            />
+          </div>
 
-      {/* Número do brinco + Último peso (kg) */}
-      <div
+          <div>
+            <label
+              htmlFor="janela1-rendimento"
+              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
+            >
+              Carcaça (%)
+            </label>
+            <input
+              id="janela1-rendimento"
+              type="text"
+              inputMode="decimal"
+              placeholder="53"
+              value={rendimentoPctInput}
+              onChange={(e) => setRendimentoPctInput(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '10px 10px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '14px',
+                fontWeight: 700,
+                background: '#ffffff',
+                color: '#0f172a',
+                boxSizing: 'border-box',
+              }}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* JANELA 2: Número do brinco do animal, último peso e cálculo de carcaça/@/valor */}
+      <section
+        aria-label="Janela Brinco e Cálculo do Animal"
         style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: '8px',
-          marginBottom: '10px',
+          background: '#ffffff',
+          border: '1px solid #e2e8f0',
+          borderRadius: '18px',
+          padding: '15px',
+          boxShadow: '0 6px 20px rgba(15, 23, 42, 0.06)',
+          color: '#0f172a',
+          fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
         }}
       >
-        <div>
-          <label
-            htmlFor="frigo-brinco"
-            style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-          >
-            Número do brinco
-          </label>
-          <input
-            id="frigo-brinco"
-            type="text"
-            placeholder="Ex: 001 ou 102"
-            value={brincoInput}
-            onChange={(e) => setBrincoInput(e.target.value)}
+        <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
+          2. Brinco do Animal e Cálculo de Frigorífico
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
+          <div>
+            <label
+              htmlFor="janela2-brinco"
+              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
+            >
+              Número do brinco
+            </label>
+            <input
+              id="janela2-brinco"
+              type="text"
+              placeholder="Ex: 001"
+              value={brincoInput}
+              onChange={(e) => setBrincoInput(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '14px',
+                fontWeight: 700,
+                background: '#ffffff',
+                color: '#0f172a',
+                boxSizing: 'border-box',
+              }}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="janela2-ultimo-peso"
+              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
+            >
+              Último peso (kg)
+            </label>
+            <input
+              id="janela2-ultimo-peso"
+              type="text"
+              inputMode="decimal"
+              placeholder="Ex: 450"
+              value={pesoManualInput}
+              onChange={(e) => setPesoManualInput(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '14px',
+                fontWeight: 700,
+                background: '#ffffff',
+                color: '#0f172a',
+                boxSizing: 'border-box',
+              }}
+            />
+          </div>
+        </div>
+
+        {brincoInput.trim() !== '' && (
+          <div
             style={{
-              width: '100%',
-              padding: '10px 12px',
+              marginBottom: '10px',
+              padding: '8px 12px',
               borderRadius: '10px',
-              border: '1px solid #cbd5e1',
-              fontSize: '14px',
-              fontWeight: 700,
-              background: '#ffffff',
-              color: '#0f172a',
-              boxSizing: 'border-box',
+              fontSize: '12.5px',
+              fontWeight: 600,
+              background: animalIdentificado ? '#f0fdf4' : '#fffbeb',
+              border: animalIdentificado ? '1px solid #bbf7d0' : '1px solid #fde68a',
+              color: animalIdentificado ? '#166534' : '#92400e',
             }}
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="frigo-ultimo-peso"
-            style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
           >
-            Último peso (kg)
-          </label>
-          <input
-            id="frigo-ultimo-peso"
-            type="text"
-            inputMode="decimal"
-            placeholder="Ex: 495"
-            value={pesoManualInput}
-            onChange={(e) => setPesoManualInput(e.target.value)}
+            {animalIdentificado ? (
+              <>
+                Animal identificado: <strong>Brinco {animalIdentificado.brinco}</strong>
+                {animalIdentificado.raca ? ` · ${animalIdentificado.raca}` : ''} · Último peso:{' '}
+                <strong>
+                  {animalIdentificado.ultimoPesoKg > 0
+                    ? `${formatNumero(animalIdentificado.ultimoPesoKg, 1)} kg`
+                    : 'sem peso salvo'}
+                </strong>
+              </>
+            ) : (
+              <>
+                Brinco <strong>"{brincoInput.trim()}"</strong> não encontrado — digite o último peso (kg) ao lado para calcular.
+              </>
+            )}
+          </div>
+        )}
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+          <div
             style={{
-              width: '100%',
-              padding: '10px 12px',
-              borderRadius: '10px',
-              border: '1px solid #cbd5e1',
-              fontSize: '14px',
-              fontWeight: 700,
-              background: '#ffffff',
-              color: '#0f172a',
-              boxSizing: 'border-box',
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '10px',
+              textAlign: 'center',
             }}
-          />
-        </div>
-      </div>
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>Carcaça</div>
+            <div style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+              {formatNumero(calculo.carcacaKg, 1)} kg
+            </div>
+            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
+              {formatNumero(calculo.rendimentoPct, 0)}% de {formatNumero(calculo.pesoVivoKg, 1)} kg
+            </div>
+          </div>
 
-      {/* Confirmação do animal identificado */}
-      {brincoInput.trim() !== '' && (
-        <div
-          style={{
-            marginBottom: '12px',
-            padding: '8px 12px',
-            borderRadius: '10px',
-            fontSize: '12.5px',
-            fontWeight: 600,
-            background: animalIdentificado ? '#f0fdf4' : '#fffbeb',
-            border: animalIdentificado ? '1px solid #bbf7d0' : '1px solid #fde68a',
-            color: animalIdentificado ? '#166534' : '#92400e',
-          }}
-        >
-          {animalIdentificado ? (
-            <>
-              Animal identificado: <strong>Brinco {animalIdentificado.brinco}</strong>
-              {animalIdentificado.raca ? ` · ${animalIdentificado.raca}` : ''}
-              {animalIdentificado.lote ? ` · Lote: ${animalIdentificado.lote}` : ''} · Último peso:{' '}
-              <strong>
-                {animalIdentificado.ultimoPesoKg > 0
-                  ? `${formatNumero(animalIdentificado.ultimoPesoKg, 1)} kg`
-                  : 'sem peso salvo'}
-              </strong>
-            </>
-          ) : (
-            <>
-              Brinco <strong>"{brincoInput.trim()}"</strong> não encontrado na lista — você pode informar o último peso (kg) ao lado para calcular.
-            </>
-          )}
-        </div>
-      )}
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '10px',
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>Arrobas (@)</div>
+            <div style={{ fontSize: '16px', fontWeight: 800, color: '#15803d', marginTop: '4px' }}>
+              {formatNumero(calculo.arrobas, 2)} @
+            </div>
+            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
+              Carcaça ÷ 15 kg
+            </div>
+          </div>
 
-      {/* Resultados: Carcaça (kg), Quantas @ o animal tem e Valor que o animal vale */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-          gap: '8px',
-        }}
-      >
-        <div
-          style={{
-            background: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '12px',
-            padding: '10px',
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>Carcaça</div>
-          <div style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-            {formatNumero(calculo.carcacaKg, 1)} kg
-          </div>
-          <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
-            {formatNumero(calculo.rendimentoPct, 0)}% de {formatNumero(calculo.pesoVivoKg, 1)} kg
+          <div
+            style={{
+              background: '#ecfdf5',
+              border: '1px solid #86efac',
+              borderRadius: '12px',
+              padding: '10px',
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534' }}>Valor do animal</div>
+            <div style={{ fontSize: '16px', fontWeight: 800, color: '#14532d', marginTop: '4px' }}>
+              {formatBRL(calculo.valorAnimal)}
+            </div>
+            <div style={{ fontSize: '10.5px', color: '#166534', marginTop: '2px' }}>
+              @ {estadoUf}: {formatBRL(calculo.valorArroba)}
+            </div>
           </div>
         </div>
-
-        <div
-          style={{
-            background: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '12px',
-            padding: '10px',
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>Total em @</div>
-          <div style={{ fontSize: '16px', fontWeight: 800, color: '#15803d', marginTop: '4px' }}>
-            {formatNumero(calculo.arrobas, 2)} @
-          </div>
-          <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
-            Carcaça ÷ 15 kg
-          </div>
-        </div>
-
-        <div
-          style={{
-            background: '#ecfdf5',
-            border: '1px solid #86efac',
-            borderRadius: '12px',
-            padding: '10px',
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534' }}>Valor do animal</div>
-          <div style={{ fontSize: '16px', fontWeight: 800, color: '#14532d', marginTop: '4px' }}>
-            {formatBRL(calculo.valorAnimal)}
-          </div>
-          <div style={{ fontSize: '10.5px', color: '#166534', marginTop: '2px' }}>
-            @ {estadoUf}: {formatBRL(calculo.valorArroba)}
-          </div>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
