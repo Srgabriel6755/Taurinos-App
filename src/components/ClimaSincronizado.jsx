@@ -75,7 +75,10 @@ export default function ClimaSincronizado({
   const [clima, setClima] = useState(() => {
     try {
       const salvo = localStorage.getItem(STORAGE_CLIMA_KEY);
-      if (salvo) return JSON.parse(salvo);
+      if (salvo) {
+        const parsed = JSON.parse(salvo);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
     } catch {}
     return {
       temperaturaC: 29.0,
@@ -92,27 +95,32 @@ export default function ClimaSincronizado({
   const [chuvaMm, setChuvaMm] = useState('');
   const [atualizando, setAtualizando] = useState(false);
 
-  const sincronizarClima = useCallback(async (mostrarToast = false) => {
-    setAtualizando(true);
-    try {
-      const coords = await obterCoordenadasAtuais();
-      const novoClima = await buscarOpenMeteo(coords.lat, coords.lng);
-      setClima(novoClima);
-      onClimaAtualizado(novoClima);
+  const sincronizarClima = useCallback(
+    async (mostrarToast = false) => {
+      setAtualizando(true);
       try {
-        localStorage.setItem(STORAGE_CLIMA_KEY, JSON.stringify(novoClima));
-      } catch {}
-      if (mostrarToast) {
-        notificar(`Clima atualizado: ${novoClima.temperaturaC.toFixed(1)}°C · ${novoClima.umidadePct}%`);
+        const coords = await obterCoordenadasAtuais();
+        const novoClima = await buscarOpenMeteo(coords.lat, coords.lng);
+        setClima(novoClima);
+        onClimaAtualizado(novoClima);
+        try {
+          localStorage.setItem(STORAGE_CLIMA_KEY, JSON.stringify(novoClima));
+        } catch {}
+        if (mostrarToast) {
+          notificar(
+            `Clima atualizado: ${novoClima.temperaturaC.toFixed(1)}°C · ${novoClima.umidadePct}%`
+          );
+        }
+      } catch {
+        if (mostrarToast) {
+          notificar('Não foi possível atualizar o clima agora. Verifique a conexão.', true);
+        }
+      } finally {
+        setAtualizando(false);
       }
-    } catch {
-      if (mostrarToast) {
-        notificar('Não foi possível atualizar o clima agora. Verifique a conexão.', true);
-      }
-    } finally {
-      setAtualizando(false);
-    }
-  }, [notificar, onClimaAtualizado]);
+    },
+    [notificar, onClimaAtualizado]
+  );
 
   // Atualiza ao montar e a cada 3 minutos para acompanhar o app do celular
   useEffect(() => {
@@ -127,7 +135,7 @@ export default function ClimaSincronizado({
   const areaRefHa = Math.max(0, toNum(areaHa, 3.21));
   const areaM2 = Math.round(areaRefHa * 10000);
   // 1 mm de chuva = 1 litro por m² = 10.000 litros por hectare
-  const volumeLitros = Math.round(chuvaNum * areaM2);
+  const volumeLitros = Math.round(chuvaNum * areaRefHa * 10000);
   const volumeM3 = Number((volumeLitros / 1000).toFixed(2));
 
   return (
@@ -153,7 +161,7 @@ export default function ClimaSincronizado({
         </div>
       </div>
 
-      {/* Card 2: Clima ao Vivo e Pluviômetro (temperatura e umidade centralizadas) */}
+      {/* Card 2: Clima ao Vivo e Pluviômetro */}
       <div
         style={{
           background: '#ffffff',
@@ -174,7 +182,16 @@ export default function ClimaSincronizado({
             marginBottom: '6px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 800, color: '#0f172a' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '16px',
+              fontWeight: 800,
+              color: '#0f172a',
+            }}
+          >
             <span>☁️</span>
             <span>Clima ao Vivo e Pluviômetro</span>
           </div>
@@ -200,7 +217,7 @@ export default function ClimaSincronizado({
         </div>
 
         <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '14px', lineHeight: 1.4 }}>
-          Estação local ({clima.lat.toFixed(3)}, {clima.lng.toFixed(3)}) · {clima.atualizadoEm}
+          Estação local ({toNum(clima.lat, COORD_PADRAO.lat).toFixed(3)}, {toNum(clima.lng, COORD_PADRAO.lng).toFixed(3)}) · {clima.atualizadoEm}
         </div>
 
         {/* 3 cards centralizados: Temperatura, Umidade atual, Vento / Rajada */}
@@ -229,7 +246,8 @@ export default function ClimaSincronizado({
               Temperatura
             </div>
             <div style={{ fontSize: '19px', fontWeight: 800, color: '#0f172a', lineHeight: 1.15 }}>
-              {toNum(clima.temperaturaC, 29).toFixed(1)} <span style={{ fontSize: '12px', fontWeight: 700 }}>°C</span>
+              {toNum(clima.temperaturaC, 29).toFixed(1)}{' '}
+              <span style={{ fontSize: '12px', fontWeight: 700 }}>°C</span>
             </div>
           </div>
 
@@ -250,7 +268,8 @@ export default function ClimaSincronizado({
               Umidade atual
             </div>
             <div style={{ fontSize: '19px', fontWeight: 800, color: '#0f172a', lineHeight: 1.15 }}>
-              {Math.round(toNum(clima.umidadePct, 70))} <span style={{ fontSize: '12px', fontWeight: 700 }}>%</span>
+              {Math.round(toNum(clima.umidadePct, 70))}{' '}
+              <span style={{ fontSize: '12px', fontWeight: 700 }}>%</span>
             </div>
           </div>
 
@@ -293,7 +312,8 @@ export default function ClimaSincronizado({
             Pluviômetro da Propriedade (mm para Litros)
           </div>
           <div style={{ fontSize: '12.5px', color: '#475569', lineHeight: 1.45 }}>
-            Área de referência: <strong>{areaRefHa.toFixed(2).replace('.', ',')} hectares</strong> ({areaM2.toLocaleString('pt-BR')} m²) · sincronizada com o mapa.
+            Área de referência: <strong>{areaRefHa.toFixed(2).replace('.', ',')} hectares</strong> (
+            {areaM2.toLocaleString('pt-BR')} m²) · sincronizada com o mapa.
           </div>
 
           <div>
@@ -335,7 +355,8 @@ export default function ClimaSincronizado({
             >
               <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Volume precipitado</div>
               <div style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                {volumeLitros.toLocaleString('pt-BR')} <span style={{ fontSize: '12px', fontWeight: 700 }}>litros</span>
+                {volumeLitros.toLocaleString('pt-BR')}{' '}
+                <span style={{ fontSize: '12px', fontWeight: 700 }}>litros</span>
               </div>
             </div>
 
@@ -350,7 +371,8 @@ export default function ClimaSincronizado({
             >
               <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Equivalente em m³</div>
               <div style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                {volumeM3.toLocaleString('pt-BR')} <span style={{ fontSize: '12px', fontWeight: 700 }}>m³</span>
+                {volumeM3.toLocaleString('pt-BR')}{' '}
+                <span style={{ fontSize: '12px', fontWeight: 700 }}>m³</span>
               </div>
             </div>
           </div>

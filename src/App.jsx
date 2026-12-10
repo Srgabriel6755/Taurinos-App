@@ -1,11 +1,12 @@
 // src/App.jsx
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import ClimaSincronizado from './components/ClimaSincronizado';
 import MapaGpsPasto from './components/MapaGpsPasto';
+import ModuloFrigorifico from './components/ModuloFrigorifico';
 import TelaAtualizacaoApp from './components/TelaAtualizacaoApp';
 import {
   FORRAGEIRAS_MANEJO,
   RELEVO_DIAGNOSTICO,
-  calcularChuvaLitros,
   calcularIrrigacaoForrageira,
   calcularLotacaoUA,
   calcularResumoEspacialPropriedade,
@@ -73,7 +74,7 @@ function formatarDataBr(dataIso) {
     const [a, m, d] = txt.split('-');
     return `${d}/${m}/${a}`;
   }
-  return txt || '09/12/2026';
+  return txt || '10/12/2026';
 }
 
 function calcularDiasEntreDatas(dataInicioIso, dataFimIso) {
@@ -101,9 +102,10 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
     case 'Inicio':
       return (
         <svg {...base}>
-          <path d="M3 10.5L12 3l9 7.5" />
-          <path d="M5.5 9.5V20h13V9.5" />
-          <path d="M10 20v-6h4v6" />
+          <rect x="3" y="3" width="8" height="8" rx="1.5" />
+          <rect x="13" y="3" width="8" height="5" rx="1.5" />
+          <rect x="13" y="10" width="8" height="11" rx="1.5" />
+          <rect x="3" y="13" width="8" height="8" rx="1.5" />
         </svg>
       );
     case 'MapaGpsPasto':
@@ -117,46 +119,45 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
     case 'ManejoClima':
       return (
         <svg {...base}>
-          <path d="M17.5 19H7.5a4.5 4.5 0 0 1-.4-8.98A5.5 5.5 0 0 1 17.8 8.5 4 4 0 0 1 17.5 19Z" />
+          <path d="M17.5 18.5H7.5a4.5 4.5 0 0 1-.4-8.98A5.5 5.5 0 0 1 17.8 8a4 4 0 0 1-.3 10.5Z" />
         </svg>
       );
     case 'Rebanho':
       return (
         <svg {...base}>
-          <path d="M6 4.5C4.5 4.5 3.5 5.5 3.5 7c0 1.2.8 2.2 2 2.5" />
-          <path d="M18 4.5c1.5 0 2.5 1 2.5 2.5 0 1.2-.8 2.2-2 2.5" />
-          <path d="M6 6.5h12v5.5a6 6 0 0 1-12 0V6.5Z" />
-          <path d="M8.5 15.5c.8 1.5 2.1 2.5 3.5 2.5s2.7-1 3.5-2.5" />
-          <circle cx="9.5" cy="11" r="0.8" fill={color} stroke="none" />
-          <circle cx="14.5" cy="11" r="0.8" fill={color} stroke="none" />
+          <path d="M5 6.5c-1.3 0-2.5.8-2.5 2.2 0 1.2.8 2 2 2.3" />
+          <path d="M19 6.5c1.3 0 2.5.8 2.5 2.2 0 1.2-.8 2-2 2.3" />
+          <rect x="6" y="6" width="12" height="11" rx="4" />
+          <circle cx="9.5" cy="11" r="0.9" fill={color} stroke="none" />
+          <circle cx="14.5" cy="11" r="0.9" fill={color} stroke="none" />
+          <path d="M9.5 14.5c.8 1 1.6 1.5 2.5 1.5s1.7-.5 2.5-1.5" />
         </svg>
       );
     case 'Pesagem':
       return (
         <svg {...base}>
-          <path d="M3 3v18h18" />
-          <path d="M7 15l4-4 3 3 5-6" />
+          <path d="M3 4v17h18" />
+          <polyline points="7 15 11 11 14 14 19 8" />
           <circle cx="19" cy="8" r="1.5" />
         </svg>
       );
     case 'Vacinação':
       return (
         <svg {...base}>
-          <path d="M18 2l4 4" />
-          <path d="M17 3l-9.5 9.5" />
-          <path d="M14.5 5.5l4 4" />
-          <path d="M6 11l7 7-4.5 4.5H4v-4.5L8.5 13.5" />
+          <path d="M18.5 2.5l3 3" />
+          <path d="M17 4l-9 9" />
+          <path d="M14.5 6.5l3 3" />
+          <path d="M6 12l6 6-4 4H4v-4l2-2" />
           <path d="M2 22l2-2" />
         </svg>
       );
     case 'Frigorífico':
       return (
         <svg {...base}>
-          <path d="M14 17H9" />
-          <path d="M19 17h2v-4l-2.5-3H14v7" />
-          <path d="M3 6h11v11H3z" />
+          <rect x="2" y="6" width="13" height="10" rx="1.5" />
+          <path d="M15 10h3.5l2.5 3v3h-6v-6Z" />
           <circle cx="6.5" cy="17.5" r="2" />
-          <circle cx="16.5" cy="17.5" r="2" />
+          <circle cx="17.5" cy="17.5" r="2" />
         </svg>
       );
     case 'Relatório':
@@ -165,7 +166,7 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
           <polyline points="14 2 14 8 20 8" />
           <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="13" y2="17" />
+          <line x1="8" y1="17" x2="14" y2="17" />
         </svg>
       );
     case 'Perfil':
@@ -178,7 +179,7 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
     case 'gps':
       return (
         <svg {...base}>
-          <circle cx="12" cy="12" r="7" />
+          <circle cx="12" cy="12" r="6.5" />
           <circle cx="12" cy="12" r="2" />
           <line x1="12" y1="2" x2="12" y2="5" />
           <line x1="12" y1="19" x2="12" y2="22" />
@@ -190,7 +191,7 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
       return (
         <svg {...base}>
           <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-          <circle cx="12" cy="13" r="4" />
+          <circle cx="12" cy="13" r="3.8" />
         </svg>
       );
     case 'alerta':
@@ -225,8 +226,28 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
         <svg {...base}>
           <polyline points="3 6 5 6 21 6" />
           <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-          <path d="M10 11v6" />
-          <path d="M14 11v6" />
+          <line x1="10" y1="11" x2="10" y2="17" />
+          <line x1="14" y1="11" x2="14" y2="17" />
+        </svg>
+      );
+    case 'setaDireita':
+      return (
+        <svg {...base}>
+          <line x1="5" y1="12" x2="19" y2="12" />
+          <polyline points="13 6 19 12 13 18" />
+        </svg>
+      );
+    case 'mais':
+      return (
+        <svg {...base}>
+          <line x1="12" y1="5" x2="12" y2="19" />
+          <line x1="5" y1="12" x2="19" y2="12" />
+        </svg>
+      );
+    case 'atividade':
+      return (
+        <svg {...base}>
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
         </svg>
       );
     default:
@@ -436,18 +457,22 @@ export default function App() {
       ? salvo.piquetes
       : [
           { id: 'piq-1', nome: 'Piquete 1', areaHa: 4.5, diasOcupacao: 3, diasDescanso: 28, diasRestantes: 1.5, estado: 'Em pastejo', cabecas: 0, corCard: '#15803d' },
-          { id: 'piq-2', nome: 'Piquete 2', areaHa: 4.5, diasOcupacao: 3, diasDescanso: 28, diasRestantes: 28, estado: 'Em descanso', cabecas: 0, corCard: '#3b82f6' },
-          { id: 'piq-3', nome: 'Piquete 3', areaHa: 4.0, diasOcupacao: 3, diasDescanso: 28, diasRestantes: 28, estado: 'Em descanso', cabecas: 0, corCard: '#eab308' },
-          { id: 'piq-4', nome: 'Piquete 4', areaHa: 4.0, diasOcupacao: 3, diasDescanso: 28, diasRestantes: 28, estado: 'Em descanso', cabecas: 0, corCard: '#8b5cf6' },
+          { id: 'piq-2', nome: 'Piquete 2', areaHa: 4.5, diasOcupacao: 3, diasDescanso: 28, diasRestantes: 28, estado: 'Em descanso', cabecas: 0, corCard: '#2563eb' },
+          { id: 'piq-3', nome: 'Piquete 3', areaHa: 4.0, diasOcupacao: 3, diasDescanso: 28, diasRestantes: 28, estado: 'Em descanso', cabecas: 0, corCard: '#d97706' },
+          { id: 'piq-4', nome: 'Piquete 4', areaHa: 4.0, diasOcupacao: 3, diasDescanso: 28, diasRestantes: 28, estado: 'Em descanso', cabecas: 0, corCard: '#4f46e5' },
         ]
   );
 
+  const listaPiquetesExibicao =
+    Array.isArray(mapa?.confinamentos) && mapa.confinamentos.length > 0
+      ? mapa.confinamentos
+      : piquetes;
+
   const [cicloOcupacaoDias] = useState(salvo?.cicloOcupacaoDias ?? 8);
-  const [chuvaMm, setChuvaMm] = useState(salvo?.chuvaMm ?? '');
   const [areaPluviometroHa, setAreaPluviometroHa] = useState(() => {
     const doStorage = localStorage.getItem(AREA_MARCADA_KEY);
     if (doStorage && Number(doStorage) > 0) return String(Number(doStorage).toFixed(2));
-    return salvo?.areaPluviometroHa || '2.70';
+    return salvo?.areaPluviometroHa || '3.21';
   });
 
   const [forrageiraIrrigacao, setForrageiraIrrigacao] = useState(
@@ -459,16 +484,6 @@ export default function App() {
     if (doStorage && Number(doStorage) > 0) return String(Number(doStorage).toFixed(2));
     return salvo?.areaIrrigacaoHa || '2.70';
   });
-
-  const [climaAoVivo, setClimaAoVivo] = useState(
-    salvo?.climaAoVivo || {
-      tempC: 24.6,
-      umidadePct: 88,
-      ventoKmh: '11-36',
-      estacao: 'Estação local (-20.511, -54.636)',
-      atualizadoEm: '2026-12-09 17:00',
-    }
-  );
 
   const [manejos, setManejos] = useState(
     Array.isArray(salvo?.manejos)
@@ -515,17 +530,17 @@ export default function App() {
         STORAGE_KEY,
         JSON.stringify({
           telaAtiva, especie, relevo, produtorNome, poloNome, cidadePolo, perfilProdutor,
-          mapa, pasto, coordsAtuais, rebanho, piquetes, cicloOcupacaoDias, chuvaMm,
+          mapa, pasto, coordsAtuais, rebanho, piquetes, cicloOcupacaoDias,
           areaPluviometroHa, forrageiraIrrigacao, eficienciaIrrigacao, areaIrrigacaoHa,
-          climaAoVivo, manejos, lancamentos,
+          manejos, lancamentos,
         })
       );
     } catch {}
   }, [
     telaAtiva, especie, relevo, produtorNome, poloNome, cidadePolo, perfilProdutor,
-    mapa, pasto, coordsAtuais, rebanho, piquetes, cicloOcupacaoDias, chuvaMm,
+    mapa, pasto, coordsAtuais, rebanho, piquetes, cicloOcupacaoDias,
     areaPluviometroHa, forrageiraIrrigacao, eficienciaIrrigacao, areaIrrigacaoHa,
-    climaAoVivo, manejos, lancamentos,
+    manejos, lancamentos,
   ]);
 
   const animaisFiltrados = useMemo(
@@ -576,14 +591,14 @@ export default function App() {
   }, [animaisFiltrados, pasto, areaMarcadaHa, forrageiraIrrigacao]);
 
   useMemo(
-    () => ratearDiasPiquetesDesiguais(piquetes.map((p) => ({ nome: p.nome, areaHa: normalizarNumero(p.areaHa, 0) })), cicloOcupacaoDias),
-    [piquetes, cicloOcupacaoDias]
+    () => ratearDiasPiquetesDesiguais(listaPiquetesExibicao.map((p) => ({ nome: p.nome, areaHa: normalizarNumero(p.areaHa, 0) })), cicloOcupacaoDias),
+    [listaPiquetesExibicao, cicloOcupacaoDias]
   );
 
   const avisosPiquetes = useMemo(() => {
-    const emPastejo = piquetes.filter((p) => p.estado === 'Em pastejo');
-    return avaliarAvisosPiquetes(emPastejo.length > 0 ? emPastejo : piquetes);
-  }, [piquetes]);
+    const emPastejo = listaPiquetesExibicao.filter((p) => p.estado === 'Em pastejo');
+    return avaliarAvisosPiquetes(emPastejo.length > 0 ? emPastejo : listaPiquetesExibicao);
+  }, [listaPiquetesExibicao]);
 
   useEffect(() => {
     avisosPiquetes.forEach((item, idx) => {
@@ -592,11 +607,6 @@ export default function App() {
       dispararNotificacaoNativa({ id: 100 + idx, titulo: item.titulo, corpo: item.mensagem });
     });
   }, [avisosPiquetes]);
-
-  const resumoChuva = useMemo(
-    () => calcularChuvaLitros(normalizarNumero(chuvaMm, 0), normalizarNumero(areaPluviometroHa, 0)),
-    [chuvaMm, areaPluviometroHa]
-  );
 
   const resumoIrrigacao = useMemo(() => {
     const base = calcularIrrigacaoForrageira(
@@ -757,11 +767,6 @@ export default function App() {
     }
     setCoordsAtuais({ lat: res.lat, lng: res.lng, accuracy: res.accuracy });
     setStatusPermissoes((prev) => ({ ...prev, gps: 'Autorizado' }));
-    setClimaAoVivo((prev) => ({
-      ...prev,
-      estacao: `Estação local (${Number(res.lat).toFixed(3)}, ${Number(res.lng).toFixed(3)})`,
-      atualizadoEm: `${hojeIso} ${new Date().toTimeString().slice(0, 5)}`,
-    }));
     notificar(`GPS autorizado: ${res.lat.toFixed(4)}, ${res.lng.toFixed(4)}`);
   };
 
@@ -792,35 +797,6 @@ export default function App() {
     }
   };
 
-  const handleAtualizarClima = async () => {
-    if (coordsAtuais?.lat && coordsAtuais?.lng) {
-      try {
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${Number(coordsAtuais.lat).toFixed(4)}&longitude=${Number(coordsAtuais.lng).toFixed(4)}&current=temperature_2m,relative_humidity_2m,wind_speed_10m`;
-        const r = await fetch(url);
-        if (r.ok) {
-          const j = await r.json();
-          const cur = j?.current;
-          if (cur) {
-            const temp = Number(cur.temperature_2m);
-            const umid = Math.round(Number(cur.relative_humidity_2m));
-            const vento = Math.round(Number(cur.wind_speed_10m));
-            setClimaAoVivo({
-              tempC: Number.isFinite(temp) ? temp : 24.6,
-              umidadePct: Number.isFinite(umid) ? umid : 88,
-              ventoKmh: Number.isFinite(vento) ? `${Math.max(1, vento - 4)}-${vento + 12}` : '11-36',
-              estacao: `Estação local (${Number(coordsAtuais.lat).toFixed(3)}, ${Number(coordsAtuais.lng).toFixed(3)})`,
-              atualizadoEm: `${hojeIso} ${new Date().toTimeString().slice(0, 5)}`,
-            });
-            notificar('Clima atualizado.');
-            return;
-          }
-        }
-      } catch {}
-    }
-    setClimaAoVivo((prev) => ({ ...prev, atualizadoEm: `${hojeIso} ${new Date().toTimeString().slice(0, 5)}` }));
-    notificar('Dados da estação climática atualizados.');
-  };
-
   const infoRelevoAtual = RELEVO_DIAGNOSTICO[relevo] || {
     label: relevo === 'acidentado' ? 'Acidentado / Íngreme' : 'Plano / Tabuleiro',
     resumo: 'Declividade baixa e boa mecanização, com atenção a drenagem superficial e compactação.',
@@ -831,16 +807,31 @@ export default function App() {
     ],
   };
 
-  const menuItens = [
-    { id: 'Inicio', label: 'Início' },
-    { id: 'MapaGpsPasto', label: 'Pastos & Águas' },
-    { id: 'ManejoClima', label: 'Manejo & Clima' },
-    { id: 'Rebanho', label: 'Rebanho' },
-    { id: 'Pesagem', label: 'Pesagem' },
-    { id: 'Vacinação', label: 'Vacinação' },
-    { id: 'Frigorífico', label: 'Frigorífico' },
-    { id: 'Relatório', label: 'Relatório' },
-    { id: 'Perfil', label: 'Perfil' },
+  const secoesMenu = [
+    {
+      titulo: 'OPERACIONAL',
+      itens: [
+        { id: 'Inicio', label: 'Painel' },
+        { id: 'MapaGpsPasto', label: 'Pastos & GPS' },
+        { id: 'ManejoClima', label: 'Clima & Água' },
+      ],
+    },
+    {
+      titulo: 'PECUÁRIA & MANEJO',
+      itens: [
+        { id: 'Rebanho', label: 'Rebanho' },
+        { id: 'Pesagem', label: 'Pesagem' },
+        { id: 'Vacinação', label: 'Sanidade' },
+        { id: 'Frigorífico', label: 'Frigorífico' },
+      ],
+    },
+    {
+      titulo: 'ANÁLISE & GESTÃO',
+      itens: [
+        { id: 'Relatório', label: 'Relatório & Fin.' },
+        { id: 'Perfil', label: 'Perfil' },
+      ],
+    },
   ];
 
   const telaNormalizada =
@@ -852,117 +843,142 @@ export default function App() {
       ? 'Relatório'
       : telaAtiva;
 
-  const pageBg = '#f3f1e8';
-  const verdeEscuro = '#114b2d';
-  const verdeBotao = '#146c43';
-  const bordaSuave = '#e6e3d8';
+  const pageBg = '#f4f6f5';
+  const sidebarBg = '#ffffff';
+  const verdeAtivo = '#15803d';
+  const verdeHoverBg = '#f0fdf4';
+  const bordaSuave = '#e2e8f0';
 
   const cardBrancoStyle = {
     background: '#ffffff',
     border: `1px solid ${bordaSuave}`,
-    borderRadius: '18px',
-    padding: isMobile ? '13px' : '20px',
-    boxShadow: '0 2px 10px rgba(17, 75, 45, 0.04)',
+    borderRadius: '14px',
+    padding: isMobile ? '14px' : '20px',
+    boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
   };
 
   const subCardStyle = {
     background: '#ffffff',
     border: `1px solid ${bordaSuave}`,
-    borderRadius: '16px',
-    padding: isMobile ? '11px 12px' : '14px 16px',
-    boxShadow: '0 1px 4px rgba(15, 23, 42, 0.03)',
+    borderRadius: '12px',
+    padding: isMobile ? '12px 14px' : '15px 18px',
+    boxShadow: '0 1px 2px rgba(15, 23, 42, 0.03)',
   };
 
   const inputStyle = {
     width: '100%',
-    padding: '11px 13px',
-    borderRadius: '12px',
-    border: '1px solid #d6d3c9',
+    padding: '10px 12px',
+    borderRadius: '10px',
+    border: '1px solid #cbd5e1',
     fontSize: '14px',
     background: '#ffffff',
-    color: '#1e293b',
+    color: '#0f172a',
     boxSizing: 'border-box',
     outline: 'none',
   };
 
   const btnVerdeStyle = {
-    background: verdeBotao,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '8px',
+    background: verdeAtivo,
     color: '#ffffff',
     border: 'none',
-    borderRadius: '12px',
-    padding: '12px 16px',
-    fontWeight: 700,
-    fontSize: '14px',
+    borderRadius: '10px',
+    padding: '11px 16px',
+    fontWeight: 600,
+    fontSize: '13.5px',
     cursor: 'pointer',
   };
 
-  const btnCremeStyle = {
-    background: '#f2efe4',
-    color: '#1e293b',
-    border: '1px solid #e5e1d5',
-    borderRadius: '12px',
-    padding: '10px 12px',
-    fontWeight: 700,
+  const btnSecundarioStyle = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '7px',
+    background: '#f8fafc',
+    color: '#0f172a',
+    border: `1px solid ${bordaSuave}`,
+    borderRadius: '10px',
+    padding: '9px 13px',
+    fontWeight: 600,
     fontSize: '13px',
     cursor: 'pointer',
   };
 
   const sidebarAbertaNoMobile = isMobile && !menuRecolhido;
-  const larguraSidebar = isMobile ? (menuRecolhido ? 48 : 86) : menuRecolhido ? 64 : 138;
+  const larguraSidebar = isMobile ? (menuRecolhido ? 52 : 186) : menuRecolhido ? 64 : 232;
 
   const cabecalhoPadrao = (
     <div
       style={{
         display: 'flex',
-        alignItems: 'flex-start',
+        alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '8px',
-        marginBottom: '12px',
+        flexWrap: 'wrap',
+        gap: '12px',
+        paddingBottom: '14px',
+        borderBottom: `1px solid ${bordaSuave}`,
+        marginBottom: '16px',
       }}
     >
       <div style={{ minWidth: 0 }}>
-        <h1
-          style={{
-            margin: 0,
-            fontSize: sidebarAbertaNoMobile ? '18px' : isMobile ? '21px' : '26px',
-            lineHeight: 1.15,
-            fontWeight: 800,
-            color: '#14532d',
-            wordBreak: 'break-word',
-          }}
-        >
-          Painel de Gestão · {cidadePolo}
-        </h1>
         <div
           style={{
-            marginTop: '4px',
-            fontSize: sidebarAbertaNoMobile ? '11px' : '13px',
-            fontWeight: 600,
-            color: '#b45309',
-            lineHeight: 1.3,
+            fontSize: '11px',
+            fontWeight: 700,
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase',
+            color: verdeAtivo,
           }}
         >
           {poloNome} · v{VERSAO_ATUAL_NOME} · {perfilProdutor} · {especie === 'bovinos' ? 'Bovinos' : 'Ovinos'}
         </div>
+        <h1
+          style={{
+            margin: '3px 0 0',
+            fontSize: sidebarAbertaNoMobile ? '18px' : isMobile ? '20px' : '24px',
+            lineHeight: 1.2,
+            fontWeight: 700,
+            color: '#0f172a',
+          }}
+        >
+          Painel de Gestão · {cidadePolo}
+        </h1>
       </div>
 
-      <button
-        type="button"
-        onClick={() => zDT('Perfil')}
-        style={{
-          background: verdeEscuro,
-          color: '#ffffff',
-          border: 'none',
-          borderRadius: '999px',
-          padding: sidebarAbertaNoMobile ? '6px 11px' : '8px 15px',
-          fontWeight: 700,
-          fontSize: sidebarAbertaNoMobile ? '12px' : '14px',
-          cursor: 'pointer',
-          flexShrink: 0,
-        }}
-      >
-        {produtorNome}
-      </button>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          onClick={() => zDT('Rebanho')}
+          style={btnVerdeStyle}
+        >
+          <IconeAgro tipo="mais" size={16} color="#ffffff" />
+          <span>Novo Registro</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => zDT('Perfil')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '7px',
+            background: '#ffffff',
+            color: '#0f172a',
+            border: `1px solid ${bordaSuave}`,
+            borderRadius: '999px',
+            padding: '7px 14px',
+            fontWeight: 600,
+            fontSize: '13px',
+            cursor: 'pointer',
+          }}
+        >
+          <IconeAgro tipo="Perfil" size={15} color={verdeAtivo} />
+          <span>{produtorNome}</span>
+        </button>
+      </div>
     </div>
   );
 
@@ -1013,13 +1029,34 @@ export default function App() {
     );
   }, [rebanho, filtroRebanho]);
 
+  const feedAtividades = useMemo(() => {
+    const itens = [];
+    manejos.slice(0, 3).forEach((m) => {
+      itens.push({
+        id: `feed-${m.id}`,
+        titulo: `${m.tipo} · ${m.lote}`,
+        detalhe: m.descricao,
+        meta: formatarDataBr(m.data),
+      });
+    });
+    lancamentos.slice(0, 2).forEach((l) => {
+      itens.push({
+        id: `feed-${l.id}`,
+        titulo: `${l.tipo === 'receita' ? 'Receita' : 'Despesa'} · ${l.categoria}`,
+        detalhe: `R$ ${normalizarNumero(l.valor, 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        meta: formatarDataBr(l.data),
+      });
+    });
+    return itens.slice(0, 4);
+  }, [manejos, lancamentos]);
+
   return (
     <div
       style={{
         minHeight: '100dvh',
         display: 'flex',
         background: pageBg,
-        color: '#1e293b',
+        color: '#0f172a',
         fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
       }}
     >
@@ -1037,17 +1074,17 @@ export default function App() {
           role="status"
           style={{
             position: 'fixed',
-            top: 12,
+            top: 14,
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 9999,
-            background: aviso.erro ? '#dc2626' : verdeEscuro,
+            background: aviso.erro ? '#dc2626' : '#0f172a',
             color: '#ffffff',
             padding: '10px 16px',
-            borderRadius: '12px',
+            borderRadius: '10px',
             fontSize: '13px',
             fontWeight: 600,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.22)',
             maxWidth: '90vw',
           }}
         >
@@ -1060,12 +1097,13 @@ export default function App() {
           style={{
             width: `${larguraSidebar}px`,
             flexShrink: 0,
-            background: verdeEscuro,
-            color: '#ffffff',
+            background: sidebarBg,
+            borderRight: `1px solid ${bordaSuave}`,
+            color: '#334155',
             display: 'flex',
             flexDirection: 'column',
-            padding: menuRecolhido ? '12px 4px' : isMobile ? '12px 6px' : '16px 10px',
-            gap: '6px',
+            padding: menuRecolhido ? '14px 8px' : '16px 12px',
+            gap: '14px',
             position: 'sticky',
             top: 0,
             height: '100dvh',
@@ -1079,78 +1117,122 @@ export default function App() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: menuRecolhido ? 'center' : 'space-between',
-              gap: '2px',
-              padding: '2px 2px 8px',
+              gap: '6px',
+              paddingBottom: '10px',
+              borderBottom: `1px solid ${bordaSuave}`,
             }}
           >
             {!menuRecolhido && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontWeight: 800,
-                  fontSize: sidebarAbertaNoMobile ? '13px' : '16px',
-                  color: '#ffffff',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                <IconeAgro tipo="ManejoClima" size={sidebarAbertaNoMobile ? 14 : 17} color="#ffffff" />
-                <span>Taurinos</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                <div
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '8px',
+                    background: verdeHoverBg,
+                    border: '1px solid #bbf7d0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <IconeAgro tipo="ManejoClima" size={15} color={verdeAtivo} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a', lineHeight: 1.1 }}>
+                    Taurinos
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748b', lineHeight: 1.2 }}>
+                    Gestão Agro
+                  </div>
+                </div>
               </div>
             )}
+
             <button
               type="button"
               aria-label="Recolher ou expandir menu lateral"
               onClick={() => zR(menuRecolhido)}
               style={{
-                background: 'transparent',
-                color: '#cbd5e1',
-                border: 'none',
+                background: '#f8fafc',
+                color: '#475569',
+                border: `1px solid ${bordaSuave}`,
                 borderRadius: '8px',
-                padding: '3px 5px',
-                fontSize: '15px',
+                width: '28px',
+                height: '28px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '14px',
                 fontWeight: 700,
                 cursor: 'pointer',
+                flexShrink: 0,
               }}
             >
               {menuRecolhido ? '›' : '‹'}
             </button>
           </div>
 
-          {menuItens.map((item) => {
-            const ativo = telaNormalizada === item.id;
-            const corIcone = ativo ? verdeEscuro : '#e2e8f0';
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => zDT(item.id)}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '4px',
-                  padding: menuRecolhido ? '9px 2px' : sidebarAbertaNoMobile ? '8px 4px' : '10px 8px',
-                  borderRadius: '14px',
-                  border: 'none',
-                  background: ativo ? '#ffffff' : 'transparent',
-                  color: ativo ? verdeEscuro : '#e2e8f0',
-                  fontWeight: ativo ? 800 : 600,
-                  fontSize: sidebarAbertaNoMobile ? '11px' : '12.5px',
-                  lineHeight: 1.15,
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                <IconeAgro tipo={item.id} size={sidebarAbertaNoMobile ? 18 : 20} color={corIcone} />
-                {!menuRecolhido && <span>{item.label}</span>}
-              </button>
-            );
-          })}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {secoesMenu.map((secao) => (
+              <div key={secao.titulo} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {!menuRecolhido && (
+                  <div
+                    style={{
+                      fontSize: '10.5px',
+                      fontWeight: 700,
+                      letterSpacing: '0.06em',
+                      color: '#94a3b8',
+                      padding: '0 10px 4px',
+                    }}
+                  >
+                    {secao.titulo}
+                  </div>
+                )}
+
+                {secao.itens.map((item) => {
+                  const ativo = telaNormalizada === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.label}
+                      onClick={() => zDT(item.id)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: menuRecolhido ? 'center' : 'flex-start',
+                        gap: '10px',
+                        padding: menuRecolhido ? '10px 0' : '9px 11px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background: ativo ? verdeAtivo : 'transparent',
+                        color: ativo ? '#ffffff' : '#334155',
+                        fontWeight: ativo ? 600 : 500,
+                        fontSize: '13.5px',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        width: '100%',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      <IconeAgro
+                        tipo={item.id}
+                        size={17}
+                        color={ativo ? '#ffffff' : '#64748b'}
+                      />
+                      {!menuRecolhido && (
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {item.label}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </aside>
       )}
 
@@ -1158,133 +1240,235 @@ export default function App() {
         style={{
           flex: 1,
           minWidth: 0,
-          padding: telaNormalizada === 'MapaGpsPasto' ? 0 : sidebarAbertaNoMobile ? '12px 10px 26px' : isMobile ? '14px 12px 28px' : '22px 24px 36px',
+          padding: telaNormalizada === 'MapaGpsPasto' ? 0 : isMobile ? '14px 12px 28px' : '24px 28px 36px',
           boxSizing: 'border-box',
         }}
       >
         {telaNormalizada === 'Inicio' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxWidth: '720px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '1080px' }}>
             {cabecalhoPadrao}
 
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
-                gap: '10px',
+                gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, minmax(0, 1fr))',
+                gap: '12px',
               }}
             >
               <div style={subCardStyle}>
-                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>
-                  {especie === 'bovinos' ? 'Bovinos' : 'Ovinos'}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#64748b', fontSize: '12px', fontWeight: 600 }}>
+                  <span>{especie === 'bovinos' ? 'BOVINOS ATIVOS' : 'OVINOS ATIVOS'}</span>
+                  <IconeAgro tipo="Rebanho" size={16} color={verdeAtivo} />
                 </div>
-                <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+                <div style={{ fontSize: '28px', fontWeight: 700, color: '#0f172a', marginTop: '8px' }}>
                   {animaisFiltrados.length}
                 </div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                  {rebanho.length} no cadastro geral
+                </div>
               </div>
 
               <div style={subCardStyle}>
-                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>
-                  {especie === 'bovinos' ? 'Carga bovina' : 'Carga ovina'}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#64748b', fontSize: '12px', fontWeight: 600 }}>
+                  <span>CARGA ANIMAL</span>
+                  <IconeAgro tipo="Pesagem" size={16} color={verdeAtivo} />
                 </div>
-                <div style={{ fontSize: '26px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+                <div style={{ fontSize: '28px', fontWeight: 700, color: '#0f172a', marginTop: '8px' }}>
                   {resumoLotacao.totalUA.toFixed(2)}{' '}
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>UA</span>
+                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}>UA</span>
+                </div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                  {resumoLotacao.pesoTotalKg.toLocaleString('pt-BR')} kg totais
                 </div>
               </div>
 
               <div style={subCardStyle}>
-                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>
-                  {especie === 'bovinos' ? 'Lotação bovina' : 'Lotação ovina'}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#64748b', fontSize: '12px', fontWeight: 600 }}>
+                  <span>LOTAÇÃO MÉDIA</span>
+                  <IconeAgro tipo="MapaGpsPasto" size={16} color={verdeAtivo} />
                 </div>
-                <div style={{ fontSize: '26px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+                <div style={{ fontSize: '28px', fontWeight: 700, color: '#0f172a', marginTop: '8px' }}>
                   {resumoLotacao.uaPorHa.toFixed(2)}{' '}
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>UA/ha</span>
+                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}>UA/ha</span>
+                </div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                  Área marcada: {areaMarcadaHa.toFixed(2)} ha
+                </div>
+              </div>
+
+              <div style={subCardStyle}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#64748b', fontSize: '12px', fontWeight: 600 }}>
+                  <span>SALDO DO PERÍODO</span>
+                  <IconeAgro tipo="Relatório" size={16} color={verdeAtivo} />
+                </div>
+                <div
+                  style={{
+                    fontSize: '24px',
+                    fontWeight: 700,
+                    color: resumoFinanceiro.saldo >= 0 ? '#0f172a' : '#dc2626',
+                    marginTop: '8px',
+                  }}
+                >
+                  R$ {resumoFinanceiro.saldo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                </div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                  Rec. R$ {resumoFinanceiro.receitas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                 </div>
               </div>
             </div>
 
-            <div style={subCardStyle}>
-              <div style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                Peso por animal ({especie === 'bovinos' ? 'Bovinos' : 'Ovinos'})
-              </div>
-              {animaisFiltrados.length === 0 ? (
-                <div style={{ fontSize: '13px', color: '#64748b' }}>Nenhum animal cadastrado.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {animaisFiltrados.slice(0, 5).map((ani) => {
-                    const peso = normalizarNumero(ani.pesoKg, 0);
-                    const pct = Math.min(100, Math.max(12, (peso / 600) * 100));
-                    return (
-                      <div
-                        key={ani.id}
-                        onClick={() => handleAbrirPesagemAnimal(ani)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#334155' }}>{ani.brinco}</span>
-                        <div style={{ flex: 1, height: '10px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
-                          <div style={{ width: `${pct}%`, height: '100%', background: '#16a34a', borderRadius: '999px' }} />
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: isMobile ? '1fr' : '1.45fr 1fr',
+                gap: '14px',
+              }}
+            >
+              <div style={cardBrancoStyle}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+                  <div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748b', letterSpacing: '0.04em' }}>
+                      DESEMPENHO POR ANIMAL
+                    </div>
+                    <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                      Peso individual ({especie === 'bovinos' ? 'Bovinos' : 'Ovinos'})
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => zDT('Pesagem')} style={btnSecundarioStyle}>
+                    <span>Abrir pesagem</span>
+                    <IconeAgro tipo="setaDireita" size={14} color="#0f172a" />
+                  </button>
+                </div>
+
+                {animaisFiltrados.length === 0 ? (
+                  <div style={{ fontSize: '13.5px', color: '#64748b', padding: '12px 0' }}>
+                    Nenhum animal cadastrado no ramo selecionado.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {animaisFiltrados.slice(0, 5).map((ani) => {
+                      const peso = normalizarNumero(ani.pesoKg, 0);
+                      const pct = Math.min(100, Math.max(10, (peso / 600) * 100));
+                      return (
+                        <div
+                          key={ani.id}
+                          onClick={() => handleAbrirPesagemAnimal(ani)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '12px',
+                            cursor: 'pointer',
+                            padding: '6px 8px',
+                            borderRadius: '8px',
+                            background: '#f8fafc',
+                          }}
+                        >
+                          <div style={{ minWidth: '88px' }}>
+                            <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>{ani.brinco}</div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b' }}>{ani.raca || 'Nelore'}</div>
+                          </div>
+                          <div style={{ flex: 1, height: '8px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                            <div style={{ width: `${pct}%`, height: '100%', background: verdeAtivo, borderRadius: '999px' }} />
+                          </div>
+                          <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                            {peso} kg
+                          </div>
                         </div>
-                        <span style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap' }}>{peso} kg</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                      );
+                    })}
+                  </div>
+                )}
 
-            <div style={{ ...subCardStyle, borderLeft: `4px solid ${verdeBotao}` }}>
-              <div style={{ fontSize: '17px', fontWeight: 800, color: '#0f172a' }}>
-                Perfil moldado · {perfilProdutor}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '16px', paddingTop: '14px', borderTop: `1px solid ${bordaSuave}` }}>
+                  <button type="button" onClick={() => zDT('MapaGpsPasto')} style={btnVerdeStyle}>
+                    <IconeAgro tipo="MapaGpsPasto" size={15} color="#ffffff" />
+                    <span>Mapa & Piquetes</span>
+                    <IconeAgro tipo="setaDireita" size={15} color="#ffffff" />
+                  </button>
+                  <button type="button" onClick={() => zDT('ManejoClima')} style={btnSecundarioStyle}>
+                    <IconeAgro tipo="ManejoClima" size={15} color="#334155" />
+                    <span>Clima & Irrigação</span>
+                  </button>
+                </div>
               </div>
-              <p style={{ margin: '8px 0 0', fontSize: '13.5px', lineHeight: 1.48, color: '#334155' }}>
-                <strong>Ramo ativo:</strong> {especie === 'bovinos' ? 'Bovinos' : 'Ovinos'}.{' '}
-                <strong>Referência:</strong> Até ~1,5 UA/ha de referência inicial. Para alterar ou evoluir o perfil, abra <em>Perfil</em> e toque em <em>Evolução</em>.
-              </p>
+
+              <div style={cardBrancoStyle}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                  <div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748b', letterSpacing: '0.04em' }}>
+                      ATIVIDADES RECENTES
+                    </div>
+                    <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                      Registro da propriedade
+                    </div>
+                  </div>
+                  <IconeAgro tipo="atividade" size={18} color={verdeAtivo} />
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {feedAtividades.map((item) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        background: '#f8fafc',
+                        border: `1px solid ${bordaSuave}`,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a' }}>{item.titulo}</span>
+                        <span style={{ fontSize: '11.5px', color: '#64748b', whiteSpace: 'nowrap' }}>{item.meta}</span>
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#475569', marginTop: '3px' }}>{item.detalhe}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '16px', fontWeight: 800, color: '#0f172a' }}>
-                  <IconeAgro tipo="MapaGpsPasto" size={18} color="#0f172a" />
-                  <span>Mapa dos piquetes</span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
+                  <IconeAgro tipo="MapaGpsPasto" size={18} color={verdeAtivo} />
+                  <span>Piquetes e Rotação</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => zDT('MapaGpsPasto')}
-                  style={{ background: 'transparent', border: 'none', color: verdeBotao, fontWeight: 700, fontSize: '12.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'transparent', border: 'none', color: verdeAtivo, fontWeight: 700, fontSize: '13px', cursor: 'pointer' }}
                 >
-                  Abrir mapa →
+                  <span>Abrir mapa GPS</span>
+                  <IconeAgro tipo="setaDireita" size={15} color={verdeAtivo} />
                 </button>
               </div>
 
               <div
                 style={{
-                  background: '#e5ead8',
-                  borderRadius: '14px',
-                  padding: '10px',
                   display: 'grid',
-                  gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
+                  gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, minmax(0, 1fr))',
                   gap: '10px',
                 }}
               >
-                {piquetes.slice(0, 4).map((piq, idx) => {
-                  const coresPadrao = ['#15803d', '#3b82f6', '#eab308', '#8b5cf6'];
-                  const bgCor = piq.corCard || coresPadrao[idx % coresPadrao.length];
+                {listaPiquetesExibicao.slice(0, 4).map((piq, idx) => {
+                  const coresPadrao = ['#15803d', '#2563eb', '#d97706', '#4f46e5'];
+                  const bgCor = piq.corCard || piq.cor || coresPadrao[idx % coresPadrao.length];
                   return (
                     <div
                       key={piq.id}
                       onClick={() => zDT('MapaGpsPasto')}
-                      style={{ background: bgCor, color: '#ffffff', borderRadius: '12px', padding: '12px 10px', textAlign: 'center', cursor: 'pointer' }}
+                      style={{
+                        background: bgCor,
+                        color: '#ffffff',
+                        borderRadius: '10px',
+                        padding: '13px 12px',
+                        cursor: 'pointer',
+                      }}
                     >
-                      <div style={{ fontWeight: 800, fontSize: '14px' }}>{piq.nome}</div>
-                      <div style={{ fontSize: '12px', marginTop: '4px', opacity: 0.95 }}>
-                        {normalizarNumero(piq.cabecas, 0)} cab. · {normalizarNumero(piq.diasRestantes, 0)} d
+                      <div style={{ fontWeight: 700, fontSize: '14px' }}>{piq.nome}</div>
+                      <div style={{ fontSize: '12px', marginTop: '4px', opacity: 0.92 }}>
+                        {normalizarNumero(piq.cabecas, 0)} cab. · {normalizarNumero(piq.diasRestantes, 0)} d · {normalizarNumero(piq.areaHa, 0).toFixed(2)} ha
                       </div>
                     </div>
                   );
@@ -1314,91 +1498,40 @@ export default function App() {
         )}
 
         {telaNormalizada === 'ManejoClima' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '720px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a' }}>
-                <IconeAgro tipo="gps" size={18} color="#0f172a" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
+                <IconeAgro tipo="gps" size={18} color={verdeAtivo} />
                 <span>Permissões Nativas do Aparelho</span>
               </div>
-              <p style={{ margin: '8px 0 12px', fontSize: '13.5px', lineHeight: 1.48, color: '#475569' }}>
-                Autorize localização, câmera e notificações: leitura do mapa em campo, clima da sua posição, diagnóstico dos animais pela câmera e alertas de troca de piquete.
+              <p style={{ margin: '6px 0 12px', fontSize: '13.5px', lineHeight: 1.5, color: '#475569' }}>
+                Autorize localização, câmera e notificações para marcação de áreas em campo, clima local, leitura dorsal e alertas de troca de piquete.
               </p>
 
-              <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={handleAutorizarGps}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    background: verdeBotao,
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '12px',
-                    padding: '10px 8px',
-                    fontWeight: 700,
-                    fontSize: '12.5px',
-                    cursor: 'pointer',
-                  }}
-                >
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
+                <button type="button" onClick={handleAutorizarGps} style={btnVerdeStyle}>
                   <IconeAgro tipo="gps" size={16} color="#ffffff" />
-                  <span>Autorizar GPS</span>
+                  <span>GPS ({statusPermissoes.gps})</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleAutorizarCamera}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    background: verdeBotao,
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '12px',
-                    padding: '10px 8px',
-                    fontWeight: 700,
-                    fontSize: '12.5px',
-                    cursor: 'pointer',
-                  }}
-                >
+                <button type="button" onClick={handleAutorizarCamera} style={btnVerdeStyle}>
                   <IconeAgro tipo="camera" size={16} color="#ffffff" />
-                  <span>Autorizar Câmera</span>
+                  <span>Câmera ({statusPermissoes.camera})</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleAutorizarAlertas}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    background: '#f2efe4',
-                    color: '#0f172a',
-                    border: '1px solid #e2dfd3',
-                    borderRadius: '12px',
-                    padding: '10px 8px',
-                    fontWeight: 700,
-                    fontSize: '12.5px',
-                    cursor: 'pointer',
-                  }}
-                >
+                <button type="button" onClick={handleAutorizarAlertas} style={btnSecundarioStyle}>
                   <IconeAgro tipo="alerta" size={16} color="#0f172a" />
-                  <span>Autorizar Alertas</span>
+                  <span>Alertas ({statusPermissoes.alertas})</span>
                 </button>
               </div>
             </div>
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="relevo" size={18} color="#0f172a" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
+                <IconeAgro tipo="relevo" size={18} color={verdeAtivo} />
                 <span>Relevo e Diagnóstico de Manejo</span>
               </div>
-              <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
                 Tipo de relevo predominante na área:
               </label>
               <select value={relevo} onChange={(e) => setRelevo(e.target.value)} style={{ ...inputStyle, marginBottom: '12px' }}>
@@ -1406,174 +1539,119 @@ export default function App() {
                 <option value="acidentado">Acidentado / Íngreme</option>
               </select>
 
-              <div style={{ background: '#f8fafc', borderLeft: '4px solid #2563eb', borderRadius: '12px', padding: '12px' }}>
-                <div style={{ fontWeight: 800, fontSize: '14.5px', color: '#1d4ed8' }}>
+              <div style={{ background: '#f8fafc', borderLeft: `4px solid ${verdeAtivo}`, borderRadius: '10px', padding: '14px' }}>
+                <div style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>
                   Diagnóstico técnico · {infoRelevoAtual.label}
                 </div>
-                <p style={{ margin: '6px 0 8px', fontSize: '13.5px', lineHeight: 1.45, color: '#1e3a8a' }}>
+                <p style={{ margin: '6px 0 8px', fontSize: '13.5px', lineHeight: 1.5, color: '#334155' }}>
                   {infoRelevoAtual.resumo}
                 </p>
-                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13.5px', lineHeight: 1.5, color: '#1e3a8a' }}>
+                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', lineHeight: 1.55, color: '#334155' }}>
                   {(infoRelevoAtual.manejo || []).map((item, i) => (
                     <li key={i}>{item}</li>
                   ))}
                 </ul>
-                <div style={{ marginTop: '8px', fontSize: '12.5px', color: '#1d4ed8' }}>
-                  Este parecer é incluído automaticamente no Relatório Técnico.
-                </div>
               </div>
             </div>
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="gota" size={18} color="#0284c7" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
+                <IconeAgro tipo="gota" size={18} color={verdeAtivo} />
                 <span>Irrigação e Pastejo Rotacionado por Forrageira</span>
               </div>
 
-              <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                Forrageira implantada:
-              </label>
-              <select value={forrageiraIrrigacao} onChange={(e) => setForrageiraIrrigacao(e.target.value)} style={{ ...inputStyle, marginBottom: '10px' }}>
-                {Object.entries(FORRAGEIRAS_MANEJO).map(([key, item]) => (
-                  <option key={key} value={key}>{item.nome}</option>
-                ))}
-              </select>
-
-              <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                Área irrigada (ha):
-              </label>
-              <input type="number" step="0.01" min="0" value={areaIrrigacaoHa} onChange={(e) => setAreaIrrigacaoHa(e.target.value)} style={{ ...inputStyle, marginBottom: '12px' }} />
-
-              <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px', marginBottom: '12px' }}>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Lâmina bruta diária</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                    {resumoIrrigacao.laminaBrutaMm} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>mm/dia</span>
-                  </div>
-                </div>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Volume necessário</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                    {resumoIrrigacao.litrosDia.toLocaleString('pt-BR')} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>L/dia</span>
-                  </div>
-                </div>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Ocupação máxima</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                    {dimensionamento.diasOcupacao || 3} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>dias/piquete</span>
-                  </div>
-                </div>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Período de descanso</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                    {dimensionamento.diasDescanso || 28} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>dias</span>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ background: '#f8faf9', borderLeft: `4px solid ${verdeBotao}`, borderRadius: '12px', padding: '12px', fontSize: '13.5px', lineHeight: 1.48, color: '#1e293b' }}>
-                <div><strong>Melhor janela de irrigação:</strong> {resumoIrrigacao.melhorHorario}</div>
-                <div style={{ marginTop: '6px' }}><strong>Benefícios agronômicos:</strong> {resumoIrrigacao.beneficios}</div>
-              </div>
-            </div>
-
-            <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px', marginBottom: '12px' }}>
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a' }}>
-                    <IconeAgro tipo="ManejoClima" size={18} color="#0f172a" />
-                    <span>Clima ao Vivo e Pluviômetro</span>
-                  </div>
-                  <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
-                    {climaAoVivo.estacao} · {climaAoVivo.atualizadoEm}
-                  </div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                    Forrageira implantada:
+                  </label>
+                  <select value={forrageiraIrrigacao} onChange={(e) => setForrageiraIrrigacao(e.target.value)} style={inputStyle}>
+                    {Object.entries(FORRAGEIRAS_MANEJO).map(([key, item]) => (
+                      <option key={key} value={key}>{item.nome}</option>
+                    ))}
+                  </select>
                 </div>
-                <button type="button" onClick={handleAtualizarClima} style={btnCremeStyle}>Atualizar</button>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '8px', marginBottom: '12px' }}>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Temperatura</div>
-                  <div style={{ fontSize: '20px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                    {climaAoVivo.tempC} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>°C</span>
-                  </div>
-                </div>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Umidade atual</div>
-                  <div style={{ fontSize: '20px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                    {climaAoVivo.umidadePct} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>%</span>
-                  </div>
-                </div>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Vento / Rajada</div>
-                  <div style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>{climaAoVivo.ventoKmh}</div>
-                  <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>km/h</div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                    Área irrigada (ha):
+                  </label>
+                  <input type="number" step="0.01" min="0" value={areaIrrigacaoHa} onChange={(e) => setAreaIrrigacaoHa(e.target.value)} style={inputStyle} />
                 </div>
               </div>
 
-              <div style={{ background: '#f8faf9', borderLeft: `4px solid ${verdeBotao}`, borderRadius: '14px', padding: '12px' }}>
-                <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0f172a' }}>Pluviômetro da Propriedade (mm para Litros)</div>
-                <div style={{ fontSize: '12.5px', color: '#475569', marginTop: '4px', marginBottom: '10px' }}>
-                  Área de referência: <strong>{normalizarNumero(areaPluviometroHa, 0).toFixed(2)} hectares</strong> ({Math.round(normalizarNumero(areaPluviometroHa, 0) * 10000).toLocaleString('pt-BR')} m²) · sincronizada com o mapa.
-                </div>
-
-                <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                  Chuva registrada no pluviômetro (mm):
-                </label>
-                <input type="number" step="any" min="0" placeholder="Ex: 25" value={chuvaMm} onChange={(e) => setChuvaMm(e.target.value)} style={{ ...inputStyle, marginBottom: '10px' }} />
-
-                <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-                  <div style={subCardStyle}>
-                    <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Volume precipitado</div>
-                    <div style={{ fontSize: '20px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                      {Math.round(resumoChuva.litros).toLocaleString('pt-BR')} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>litros</span>
-                    </div>
-                  </div>
-                  <div style={subCardStyle}>
-                    <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Equivalente em m³</div>
-                    <div style={{ fontSize: '20px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                      {Math.round(resumoChuva.metrosCubicos).toLocaleString('pt-BR')} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>m³</span>
-                    </div>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, minmax(0, 1fr))', gap: '10px', marginBottom: '12px' }}>
+                <div style={subCardStyle}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Lâmina bruta diária</div>
+                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                    {resumoIrrigacao.laminaBrutaMm} <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>mm/dia</span>
                   </div>
                 </div>
+                <div style={subCardStyle}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Volume necessário</div>
+                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                    {resumoIrrigacao.litrosDia.toLocaleString('pt-BR')} <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>L/dia</span>
+                  </div>
+                </div>
+                <div style={subCardStyle}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Ocupação máxima</div>
+                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                    {dimensionamento.diasOcupacao || 3} <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>dias/piquete</span>
+                  </div>
+                </div>
+                <div style={subCardStyle}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Período de descanso</div>
+                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                    {dimensionamento.diasDescanso || 28} <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>dias</span>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ background: '#f8fafc', borderRadius: '10px', padding: '12px 14px', fontSize: '13px', lineHeight: 1.5, color: '#334155' }}>
+                <div><strong>Melhor janela de irrigação:</strong> {resumoIrrigacao.melhorHorario}</div>
+                <div style={{ marginTop: '4px' }}><strong>Benefícios agronômicos:</strong> {resumoIrrigacao.beneficios}</div>
               </div>
             </div>
+
+            <ClimaSincronizado
+              areaHa={areaMarcadaHa > 0 ? areaMarcadaHa : normalizarNumero(areaPluviometroHa, 3.21)}
+              notificar={notificar}
+            />
           </div>
         )}
 
         {telaNormalizada === 'Rebanho' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '720px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
             <form onSubmit={handleSalvarAnimalSistema} style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a' }}>
-                  <IconeAgro tipo="Rebanho" size={19} color="#0f172a" />
-                  <span>+ Cadastrar Animal por Brinco</span>
-                </div>
-                <span style={{ color: '#64748b', fontWeight: 700, fontSize: '18px' }}>⋮</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>
+                <IconeAgro tipo="Rebanho" size={18} color={verdeAtivo} />
+                <span>Cadastrar Animal por Brinco</span>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Espécie:</label>
-                  <select value={cadEspecie} onChange={(e) => setCadEspecie(e.target.value)} style={inputStyle}>
-                    <option value="bovinos">Bovino (Gado)</option>
-                    <option value="ovinos">Ovino (Carneiro / Ovelha)</option>
-                  </select>
-                </div>
-
-                <input type="text" placeholder="Nº do Brinco (Ex: BR-101 ou OV-55)" value={novoBrinco} onChange={(e) => setNovoBrinco(e.target.value)} style={inputStyle} />
-                <input type="number" step="0.5" min="1" placeholder="Peso de entrada (kg)" value={novoPeso} onChange={(e) => setNovoPeso(e.target.value)} style={inputStyle} />
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Data da pesagem de entrada:</label>
-                  <input type="date" value={dataPesagemEntrada} onChange={(e) => setDataPesagemEntrada(e.target.value)} style={inputStyle} />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Raça:</label>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Espécie:</label>
+                    <select value={cadEspecie} onChange={(e) => setCadEspecie(e.target.value)} style={inputStyle}>
+                      <option value="bovinos">Bovino (Gado)</option>
+                      <option value="ovinos">Ovino (Carneiro / Ovelha)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Data da pesagem de entrada:</label>
+                    <input type="date" value={dataPesagemEntrada} onChange={(e) => setDataPesagemEntrada(e.target.value)} style={inputStyle} />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+                  <input type="text" placeholder="Nº do Brinco (Ex: BR-101 ou OV-55)" value={novoBrinco} onChange={(e) => setNovoBrinco(e.target.value)} style={inputStyle} />
+                  <input type="number" step="0.5" min="1" placeholder="Peso de entrada (kg)" value={novoPeso} onChange={(e) => setNovoPeso(e.target.value)} style={inputStyle} />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Raça:</label>
                     <select value={novaRaca} onChange={(e) => setNovaRaca(e.target.value)} style={inputStyle}>
                       <option value="Nelore">Nelore</option>
                       <option value="Angus">Angus</option>
@@ -1584,85 +1662,93 @@ export default function App() {
                     </select>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Sexo:</label>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Sexo:</label>
                     <select value={novoSexo} onChange={(e) => setNovoSexo(e.target.value)} style={inputStyle}>
                       <option value="Macho">Macho</option>
                       <option value="Fêmea">Fêmea</option>
                     </select>
                   </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Piquete / Lote:</label>
+                    <select value={novoLote} onChange={(e) => setNovoLote(e.target.value)} style={inputStyle}>
+                      <option value="Sem lote / Outro">Sem lote / Outro</option>
+                      <option value="Lote 1">Lote 1</option>
+                      <option value="Lote 2">Lote 2</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Piquete / Lote:</label>
-                  <select value={novoLote} onChange={(e) => setNovoLote(e.target.value)} style={inputStyle}>
-                    <option value="Sem lote / Outro">Sem lote / Outro</option>
-                    <option value="Lote 1">Lote 1</option>
-                    <option value="Lote 2">Lote 2</option>
-                  </select>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Vacinado:</label>
+                    <select value={novoVacinou} onChange={(e) => setNovoVacinou(e.target.value)} style={inputStyle}>
+                      <option value="Não">Não</option>
+                      <option value="Sim">Sim</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Observações:</label>
+                    <input type="text" placeholder="Ex: animal calmo no tronco..." value={novasObservacoes} onChange={(e) => setNovasObservacoes(e.target.value)} style={inputStyle} />
+                  </div>
                 </div>
 
-                <div style={{ background: '#f8faf9', borderLeft: `4px solid ${verdeBotao}`, borderRadius: '12px', padding: '12px' }}>
-                  <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Vacinou?</label>
-                  <select value={novoVacinou} onChange={(e) => setNovoVacinou(e.target.value)} style={inputStyle}>
-                    <option value="Não">Não</option>
-                    <option value="Sim">Sim</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Observações:</label>
-                  <input type="text" placeholder="Ex: animal calmo no tronco..." value={novasObservacoes} onChange={(e) => setNovasObservacoes(e.target.value)} style={inputStyle} />
-                </div>
-
-                <div style={{ background: '#f8faf9', borderLeft: `4px solid ${verdeBotao}`, borderRadius: '14px', padding: '12px' }}>
-                  <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0f172a' }}>Câmera acima do tronco (Leitura Dorsal)</div>
-                  <div style={{ fontSize: '12.5px', color: '#475569', marginTop: '4px', lineHeight: 1.4 }}>
+                <div style={{ background: '#f8fafc', border: `1px solid ${bordaSuave}`, borderRadius: '12px', padding: '12px 14px' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>Câmera acima do tronco (Leitura Dorsal)</div>
+                  <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '3px' }}>
                     Linhas acompanham o movimento ao vivo para avaliar costas, postura e peso.
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '8px', marginTop: '10px' }}>
-                    <button
-                      type="button"
-                      onClick={handleAutorizarCamera}
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', background: verdeBotao, color: '#ffffff', border: 'none', borderRadius: '12px', padding: '10px', fontWeight: 700, fontSize: '12.5px', cursor: 'pointer' }}
-                    >
-                      <IconeAgro tipo="camera" size={16} color="#ffffff" />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
+                    <button type="button" onClick={handleAutorizarCamera} style={btnVerdeStyle}>
+                      <IconeAgro tipo="camera" size={15} color="#ffffff" />
                       <span>Câmera ao Vivo</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => notificar('Selecione uma foto da galeria para leitura.')}
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', background: verdeEscuro, color: '#ffffff', border: 'none', borderRadius: '12px', padding: '10px', fontWeight: 700, fontSize: '12.5px', cursor: 'pointer' }}
-                    >
-                      <IconeAgro tipo="galeria" size={16} color="#ffffff" />
+                    <button type="button" onClick={() => notificar('Selecione uma foto da galeria para leitura.')} style={btnSecundarioStyle}>
+                      <IconeAgro tipo="galeria" size={15} color="#0f172a" />
                       <span>Foto / Galeria</span>
                     </button>
                   </div>
                 </div>
 
-                <button type="submit" style={{ ...btnVerdeStyle, marginTop: '4px' }}>Salvar Animal no Sistema</button>
+                <button type="submit" style={{ ...btnVerdeStyle, marginTop: '4px' }}>
+                  <IconeAgro tipo="mais" size={16} color="#ffffff" />
+                  <span>Salvar Animal no Sistema</span>
+                </button>
               </div>
             </form>
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="Rebanho" size={18} color="#0f172a" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
+                <IconeAgro tipo="Rebanho" size={18} color={verdeAtivo} />
                 <span>Rebanho Cadastrado ({rebanho.length})</span>
               </div>
               <input type="text" placeholder="Buscar por brinco, raça, vacina ou lote..." value={filtroRebanho} onChange={(e) => setFiltroRebanho(e.target.value)} style={{ ...inputStyle, marginBottom: '10px' }} />
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {rebanhoBuscado.map((ani) => (
-                  <div key={ani.id} style={{ background: '#f8faf9', border: `1px solid ${bordaSuave}`, borderRadius: '14px', padding: '10px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <div
+                    key={ani.id}
+                    style={{
+                      background: '#f8fafc',
+                      border: `1px solid ${bordaSuave}`,
+                      borderRadius: '10px',
+                      padding: '10px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                    }}
+                  >
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#0f172a' }}>
+                      <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#0f172a' }}>
                         [{(ani.especie || 'bovinos').toUpperCase()}] {ani.brinco} — {ani.pesoKg} kg ({ani.raca || 'Nelore'}, {ani.sexo || 'Macho'})
                       </div>
                       <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
                         Lote: {ani.lote || 'Lote 1'} · Vacina: {ani.vacinado || 'Não'}
                       </div>
                     </div>
-                    <button type="button" onClick={() => handleAbrirPesagemAnimal(ani)} style={{ background: verdeEscuro, color: '#ffffff', border: 'none', borderRadius: '10px', padding: '8px 12px', fontWeight: 700, fontSize: '12.5px', cursor: 'pointer', flexShrink: 0 }}>
-                      Pesar
+                    <button type="button" onClick={() => handleAbrirPesagemAnimal(ani)} style={btnSecundarioStyle}>
+                      <IconeAgro tipo="Pesagem" size={14} color={verdeAtivo} />
+                      <span>Pesar</span>
                     </button>
                   </div>
                 ))}
@@ -1672,74 +1758,88 @@ export default function App() {
         )}
 
         {telaNormalizada === 'Pesagem' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '720px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
             <form onSubmit={handleBuscarBrincoPesagem} style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="Pesagem" size={18} color="#0f172a" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
+                <IconeAgro tipo="Pesagem" size={18} color={verdeAtivo} />
                 <span>Pesagem por brinco</span>
               </div>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <input type="text" placeholder="Digite o nº do brinco..." value={buscaBrincoPesagem} onChange={(e) => setBuscaBrincoPesagem(e.target.value)} style={{ ...inputStyle, flex: 1 }} />
-                <button type="submit" style={{ background: verdeEscuro, color: '#ffffff', border: 'none', borderRadius: '12px', padding: '11px 14px', fontWeight: 700, fontSize: '13.5px', cursor: 'pointer', flexShrink: 0 }}>
-                  Buscar
-                </button>
+                <button type="submit" style={btnVerdeStyle}>Buscar</button>
               </div>
             </form>
 
             {animalPesagemAtual && (
               <>
-                <div style={{ ...cardBrancoStyle, borderLeft: `4px solid ${verdeBotao}` }}>
-                  <div style={{ fontSize: '19px', fontWeight: 800, color: '#0f172a' }}>{animalPesagemAtual.brinco}</div>
-                  <div style={{ fontSize: '13.5px', color: '#475569', marginTop: '4px' }}>
-                    {animalPesagemAtual.especie === 'ovinos' ? 'Ovino' : 'Bovino'} · {animalPesagemAtual.raca || 'Nelore'} · {animalPesagemAtual.sexo || 'Macho'}
+                <div style={cardBrancoStyle}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                    <div>
+                      <div style={{ fontSize: '19px', fontWeight: 700, color: '#0f172a' }}>{animalPesagemAtual.brinco}</div>
+                      <div style={{ fontSize: '13px', color: '#64748b', marginTop: '2px' }}>
+                        {animalPesagemAtual.especie === 'ovinos' ? 'Ovino' : 'Bovino'} · {animalPesagemAtual.raca || 'Nelore'} · {animalPesagemAtual.sexo || 'Macho'}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRemoverAnimal(animalPesagemAtual.id)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: '#dc2626',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '10px',
+                        padding: '8px 12px',
+                        fontWeight: 600,
+                        fontSize: '12.5px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <IconeAgro tipo="lixeira" size={14} color="#ffffff" />
+                      <span>Remover animal</span>
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleRemoverAnimal(animalPesagemAtual.id)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '10px', background: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '8px 12px', fontWeight: 700, fontSize: '12.5px', cursor: 'pointer' }}
-                  >
-                    <IconeAgro tipo="lixeira" size={15} color="#ffffff" />
-                    <span>Remover animal</span>
-                  </button>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px', marginTop: '12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, minmax(0, 1fr))', gap: '10px', marginTop: '14px' }}>
                     <div style={subCardStyle}>
-                      <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Peso de entrada · {metricasPesagem.dataEntrada}</div>
-                      <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                        {metricasPesagem.pesoEntrada} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>kg</span>
+                      <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Entrada · {metricasPesagem.dataEntrada}</div>
+                      <div style={{ fontSize: '21px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                        {metricasPesagem.pesoEntrada} <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>kg</span>
                       </div>
                     </div>
                     <div style={subCardStyle}>
-                      <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Peso atual · {metricasPesagem.dataAtual}</div>
-                      <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                        {metricasPesagem.pesoAtual} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>kg</span>
+                      <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Atual · {metricasPesagem.dataAtual}</div>
+                      <div style={{ fontSize: '21px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                        {metricasPesagem.pesoAtual} <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>kg</span>
                       </div>
                     </div>
                     <div style={subCardStyle}>
-                      <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Ganho total</div>
-                      <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                        {metricasPesagem.ganhoTotal.toFixed(1)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>kg</span>
+                      <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Ganho total</div>
+                      <div style={{ fontSize: '21px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                        {metricasPesagem.ganhoTotal.toFixed(1)} <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>kg</span>
                       </div>
                     </div>
                     <div style={subCardStyle}>
-                      <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>GMD acumulado</div>
-                      <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+                      <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>GMD acumulado</div>
+                      <div style={{ fontSize: '21px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
                         {metricasPesagem.gmdAcumulado !== null ? metricasPesagem.gmdAcumulado.toFixed(2) : '—'}{' '}
-                        <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>kg/dia</span>
+                        <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>kg/dia</span>
                       </div>
                     </div>
                   </div>
 
-                  <div style={{ fontSize: '12.5px', color: '#475569', marginTop: '10px' }}>
+                  <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '10px' }}>
                     GMD do último período: {metricasPesagem.gmdUltimo !== null ? `${metricasPesagem.gmdUltimo.toFixed(2)} kg/dia` : '— kg/dia'}.
                   </div>
                 </div>
 
                 <div style={cardBrancoStyle}>
-                  <div style={{ fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '8px' }}>Evolução do peso</div>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>Evolução do peso</div>
                   {historicoPesagemAnimal.length < 2 ? (
                     <div style={{ fontSize: '13.5px', color: '#64748b' }}>Registre mais uma pesagem para ver a curva de evolução.</div>
                   ) : (
@@ -1759,18 +1859,18 @@ export default function App() {
                       const ultimoPonto = pontosSvg.split(' ').pop()?.split(',') || [246, 104];
 
                       return (
-                        <div style={{ background: '#f7f9f7', borderRadius: '14px', padding: '10px' }}>
-                          <svg viewBox="0 0 270 132" style={{ width: '100%', height: '140px', display: 'block' }}>
+                        <div style={{ background: '#f8fafc', borderRadius: '10px', padding: '12px', border: `1px solid ${bordaSuave}` }}>
+                          <svg viewBox="0 0 270 132" style={{ width: '100%', height: '145px', display: 'block' }}>
                             <line x1="32" y1="22" x2="256" y2="22" stroke="#e2e8f0" strokeWidth="1" />
                             <line x1="32" y1="62" x2="256" y2="62" stroke="#e2e8f0" strokeWidth="1" />
                             <line x1="32" y1="102" x2="256" y2="102" stroke="#e2e8f0" strokeWidth="1" />
                             <text x="4" y="25" fontSize="10" fill="#64748b">{maxP}</text>
                             <text x="4" y="65" fontSize="10" fill="#64748b">{medP}</text>
                             <text x="4" y="105" fontSize="10" fill="#64748b">{minP}</text>
-                            <polyline fill="rgba(22, 101, 52, 0.14)" stroke="none" points={`36,104 ${pontosSvg} 246,104`} />
-                            <polyline fill="none" stroke={verdeBotao} strokeWidth="2.5" points={pontosSvg} />
-                            <circle cx="36" cy={pontosSvg.split(' ')[0].split(',')[1]} r="4" fill="#ffffff" stroke={verdeBotao} strokeWidth="2.5" />
-                            <circle cx={ultimoPonto[0]} cy={ultimoPonto[1]} r="4" fill="#ffffff" stroke={verdeBotao} strokeWidth="2.5" />
+                            <polyline fill="rgba(21, 128, 61, 0.12)" stroke="none" points={`36,104 ${pontosSvg} 246,104`} />
+                            <polyline fill="none" stroke={verdeAtivo} strokeWidth="2.5" points={pontosSvg} />
+                            <circle cx="36" cy={pontosSvg.split(' ')[0].split(',')[1]} r="4" fill="#ffffff" stroke={verdeAtivo} strokeWidth="2.5" />
+                            <circle cx={ultimoPonto[0]} cy={ultimoPonto[1]} r="4" fill="#ffffff" stroke={verdeAtivo} strokeWidth="2.5" />
                             <text x="36" y="122" textAnchor="middle" fontSize="10" fill="#64748b">{formatarDataBr(historicoPesagemAnimal[0]?.data).slice(0, 5)}</text>
                             <text x="246" y="122" textAnchor="middle" fontSize="10" fill="#64748b">{formatarDataBr(historicoPesagemAnimal[historicoPesagemAnimal.length - 1]?.data).slice(0, 5)}</text>
                           </svg>
@@ -1781,15 +1881,15 @@ export default function App() {
                 </div>
 
                 <form onSubmit={handleSalvarNovaPesagem} style={cardBrancoStyle}>
-                  <div style={{ fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>Nova pesagem</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px', marginBottom: '10px' }}>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>Nova pesagem</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px', marginBottom: '12px' }}>
                     <div>
-                      <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Data:</label>
+                      <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Data:</label>
                       <input type="date" value={dataNovaPesagem} onChange={(e) => setDataNovaPesagem(e.target.value)} style={inputStyle} />
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Peso (kg):</label>
-                      <input type="number" step="0.5" min="1" placeholder="Ex: 412" value={valorNovaPesagem} onChange={(e) => setValorNovaPesagem(e.target.value)} style={inputStyle} />
+                      <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Peso (kg):</label>
+                      <input type="number" step="0.5" min="1" placeholder="Ex: 465" value={valorNovaPesagem} onChange={(e) => setValorNovaPesagem(e.target.value)} style={inputStyle} />
                     </div>
                   </div>
                   <button type="submit" style={{ ...btnVerdeStyle, width: '100%' }}>Salvar pesagem</button>
@@ -1800,29 +1900,34 @@ export default function App() {
         )}
 
         {telaNormalizada === 'Vacinação' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '720px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
             <form onSubmit={handleRegistrarManejo} style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="Vacinação" size={18} color="#0f172a" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
+                <IconeAgro tipo="Vacinação" size={18} color={verdeAtivo} />
                 <span>Vacinação e Manejo Sanitário</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <select value={tipoManejo} onChange={(e) => setTipoManejo(e.target.value)} style={inputStyle}>
-                  <option value="Pesagem / Sanidade">Pesagem / Sanidade</option>
-                  <option value="Vacinação">Vacinação</option>
-                  <option value="Vermifugação">Vermifugação</option>
-                  <option value="Suplementação">Suplementação</option>
-                </select>
-                <input type="text" placeholder="Lote" value={loteManejo} onChange={(e) => setLoteManejo(e.target.value)} style={inputStyle} />
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+                  <select value={tipoManejo} onChange={(e) => setTipoManejo(e.target.value)} style={inputStyle}>
+                    <option value="Pesagem / Sanidade">Pesagem / Sanidade</option>
+                    <option value="Vacinação">Vacinação</option>
+                    <option value="Vermifugação">Vermifugação</option>
+                    <option value="Suplementação">Suplementação</option>
+                  </select>
+                  <input type="text" placeholder="Lote" value={loteManejo} onChange={(e) => setLoteManejo(e.target.value)} style={inputStyle} />
+                </div>
                 <input type="text" placeholder="Descrição da vacina ou manejo..." value={descricaoManejo} onChange={(e) => setDescricaoManejo(e.target.value)} style={inputStyle} />
-                <button type="submit" style={btnVerdeStyle}>Salvar Registro</button>
+                <button type="submit" style={btnVerdeStyle}>
+                  <IconeAgro tipo="mais" size={16} color="#ffffff" />
+                  <span>Salvar Registro</span>
+                </button>
               </div>
             </form>
 
             <div style={cardBrancoStyle}>
-              <div style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>Registros ({manejos.length})</div>
+              <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>Registros ({manejos.length})</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {manejos.map((m) => (
                   <div key={m.id} style={subCardStyle}>
@@ -1838,95 +1943,118 @@ export default function App() {
         )}
 
         {telaNormalizada === 'Frigorífico' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '720px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="Frigorífico" size={18} color="#0f172a" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
+                <IconeAgro tipo="Frigorífico" size={18} color={verdeAtivo} />
                 <span>Expedição e Carga de Animais</span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
                 <div style={subCardStyle}>
-                  <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Peso total do lote</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Peso total do lote</div>
+                  <div style={{ fontSize: '22px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
                     {resumoLotacao.pesoTotalKg.toLocaleString('pt-BR')} kg
                   </div>
                 </div>
                 <div style={subCardStyle}>
-                  <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Total em UA</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Total em UA</div>
+                  <div style={{ fontSize: '22px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
                     {resumoLotacao.totalUA.toFixed(2)} UA
                   </div>
                 </div>
               </div>
             </div>
+
+            <ModuloFrigorifico
+              rebanho={rebanho}
+              estadoInicial="MS"
+              brincoInicial={animalPesagemAtual?.brinco || ''}
+              onSelecionarAnimal={(ani) => {
+                if (ani?.brinco) {
+                  setBuscaBrincoPesagem(String(ani.brinco));
+                }
+                if (ani?.id) {
+                  setBrincoSelecionadoId(ani.id);
+                }
+              }}
+            />
           </div>
         )}
 
         {telaNormalizada === 'Relatório' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '720px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="Relatório" size={18} color="#0f172a" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>
+                <IconeAgro tipo="Relatório" size={18} color={verdeAtivo} />
                 <span>Relatório e Controle Financeiro</span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: sidebarAbertaNoMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px', marginBottom: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '10px', marginBottom: '14px' }}>
                 <div style={subCardStyle}>
-                  <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Receitas</div>
-                  <div style={{ fontSize: '19px', fontWeight: 800, color: verdeBotao, marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Receitas</div>
+                  <div style={{ fontSize: '20px', fontWeight: 700, color: verdeAtivo, marginTop: '4px' }}>
                     R$ {resumoFinanceiro.receitas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                   </div>
                 </div>
                 <div style={subCardStyle}>
-                  <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>Despesas</div>
-                  <div style={{ fontSize: '19px', fontWeight: 800, color: '#dc2626', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Despesas</div>
+                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#dc2626', marginTop: '4px' }}>
                     R$ {resumoFinanceiro.despesas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </div>
+                </div>
+                <div style={subCardStyle}>
+                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Saldo líquido</div>
+                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                    R$ {resumoFinanceiro.saldo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                   </div>
                 </div>
               </div>
 
-              <form onSubmit={handleAdicionarLancamento} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <form onSubmit={handleAdicionarLancamento} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr)) auto', gap: '10px' }}>
                 <select value={tipoLancamento} onChange={(e) => setTipoLancamento(e.target.value)} style={inputStyle}>
                   <option value="despesa">Despesa</option>
                   <option value="receita">Receita</option>
                 </select>
                 <input type="text" placeholder="Categoria" value={categoriaLancamento} onChange={(e) => setCategoriaLancamento(e.target.value)} style={inputStyle} />
                 <input type="number" step="0.01" min="0.01" placeholder="Valor (R$)" value={valorLancamento} onChange={(e) => setValorLancamento(e.target.value)} style={inputStyle} />
-                <button type="submit" style={btnVerdeStyle}>+ Lançar</button>
+                <button type="submit" style={btnVerdeStyle}>
+                  <IconeAgro tipo="mais" size={16} color="#ffffff" />
+                  <span>Lançar</span>
+                </button>
               </form>
             </div>
           </div>
         )}
 
         {telaNormalizada === 'Perfil' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '720px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="Perfil" size={18} color="#0f172a" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>
+                <IconeAgro tipo="Perfil" size={18} color={verdeAtivo} />
                 <span>Perfil e Evolução do Produtor</span>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Nome exibido:</label>
+                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Nome exibido:</label>
                   <input type="text" value={produtorNome} onChange={(e) => setProdutorNome(e.target.value)} style={inputStyle} />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Polo / Instituição:</label>
+                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Polo / Instituição:</label>
                   <input type="text" value={poloNome} onChange={(e) => setPoloNome(e.target.value)} style={inputStyle} />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Cidade do painel:</label>
+                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Cidade do painel:</label>
                   <input type="text" value={cidadePolo} onChange={(e) => setCidadePolo(e.target.value)} style={inputStyle} />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Perfil do produtor:</label>
+                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Perfil do produtor:</label>
                   <select value={perfilProdutor} onChange={(e) => setPerfilProdutor(e.target.value)} style={inputStyle}>
                     <option value="Pequeno produtor">Pequeno produtor</option>
                     <option value="Médio produtor">Médio produtor</option>
@@ -1934,7 +2062,7 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Ramo ativo:</label>
+                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Ramo ativo:</label>
                   <select value={especie} onChange={(e) => setEspecie(e.target.value)} style={inputStyle}>
                     <option value="bovinos">Bovinos</option>
                     <option value="ovinos">Ovinos</option>
