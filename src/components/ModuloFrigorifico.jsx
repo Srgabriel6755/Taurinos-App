@@ -115,20 +115,48 @@ function lerRebanhoDoStorage() {
         return appState.rebanho;
       }
     }
-
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k) continue;
-      const raw = localStorage.getItem(k);
-      if (!raw || (!raw.includes('brinco') && !raw.includes('peso'))) continue;
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0 && typeof parsed[0] === 'object') {
-        return parsed;
-      }
-    }
   } catch {}
   return [];
 }
+
+const cardJanelaStyle = {
+  background: '#ffffff',
+  border: '1px solid #e2e8f0',
+  borderRadius: '16px',
+  padding: '14px',
+  boxShadow: '0 4px 16px rgba(15, 23, 42, 0.05)',
+  color: '#0f172a',
+  fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  width: '100%',
+  maxWidth: '100%',
+  boxSizing: 'border-box',
+  overflow: 'hidden',
+  textAlign: 'center',
+};
+
+const labelCampoStyle = {
+  display: 'block',
+  fontSize: '11.5px',
+  fontWeight: 700,
+  color: '#334155',
+  marginBottom: '4px',
+  lineHeight: 1.25,
+  textAlign: 'center',
+};
+
+const inputCampoStyle = {
+  width: '100%',
+  minWidth: 0,
+  padding: '10px 8px',
+  borderRadius: '10px',
+  border: '1px solid #cbd5e1',
+  fontSize: '14px',
+  fontWeight: 700,
+  background: '#ffffff',
+  color: '#0f172a',
+  boxSizing: 'border-box',
+  textAlign: 'center',
+};
 
 export default function ModuloFrigorifico({
   rebanho = [],
@@ -259,30 +287,30 @@ export default function ModuloFrigorifico({
   }, [valorArrobaEstadoInput, rendimentoPctInput, pesoManualInput, animalIdentificado]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: '12px',
+        width: '100%',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+      }}
+    >
       {/* JANELA 1: Valor da @ do gado no estado */}
-      <section
-        aria-label="Janela Valor da Arroba no Estado"
-        style={{
-          background: '#ffffff',
-          border: '1px solid #e2e8f0',
-          borderRadius: '18px',
-          padding: '15px',
-          boxShadow: '0 6px 20px rgba(15, 23, 42, 0.06)',
-          color: '#0f172a',
-          fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        }}
-      >
+      <section aria-label="Janela Valor da Arroba no Estado" style={cardJanelaStyle}>
         <div
           style={{
             display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            marginBottom: '10px',
+            justifyContent: 'center',
+            gap: '6px',
+            marginBottom: '12px',
           }}
         >
-          <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a' }}>
+          <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a', textAlign: 'center' }}>
             1. Valor da @ do Gado no Estado
           </div>
           <span
@@ -291,38 +319,34 @@ export default function ModuloFrigorifico({
               color: '#14532d',
               border: '1px solid #86efac',
               borderRadius: '999px',
-              padding: '3px 9px',
+              padding: '3px 10px',
               fontSize: '11.5px',
               fontWeight: 800,
+              whiteSpace: 'nowrap',
             }}
           >
             {estadoUf} · 1 @ = 15 kg
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '88px 1fr 96px', gap: '8px' }}>
-          <div>
-            <label
-              htmlFor="janela1-uf"
-              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-            >
-              Estado
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(68px, 80px) minmax(0, 1fr) minmax(72px, 84px)',
+            gap: '8px',
+            alignItems: 'center',
+            width: '100%',
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="janela1-uf" style={labelCampoStyle}>
+              UF
             </label>
             <select
               id="janela1-uf"
               value={estadoUf}
               onChange={(e) => setEstadoUf(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 8px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                fontSize: '13.5px',
-                fontWeight: 800,
-                background: '#ffffff',
-                color: '#0f172a',
-                boxSizing: 'border-box',
-              }}
+              style={inputCampoStyle}
             >
               {ESTADOS_BR.map((uf) => (
                 <option key={uf} value={uf}>
@@ -332,12 +356,9 @@ export default function ModuloFrigorifico({
             </select>
           </div>
 
-          <div>
-            <label
-              htmlFor="janela1-valor-arroba"
-              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-            >
-              Valor da @ em {estadoUf} (R$)
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="janela1-valor-arroba" style={labelCampoStyle}>
+              Valor @ em {estadoUf} (R$)
             </label>
             <input
               id="janela1-valor-arroba"
@@ -346,25 +367,12 @@ export default function ModuloFrigorifico({
               placeholder="Ex: 310,00"
               value={valorArrobaEstadoInput}
               onChange={(e) => alterarValorArrobaEstado(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 12px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                fontSize: '14px',
-                fontWeight: 700,
-                background: '#ffffff',
-                color: '#0f172a',
-                boxSizing: 'border-box',
-              }}
+              style={inputCampoStyle}
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="janela1-rendimento"
-              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-            >
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="janela1-rendimento" style={labelCampoStyle}>
               Carcaça (%)
             </label>
             <input
@@ -374,45 +382,29 @@ export default function ModuloFrigorifico({
               placeholder="53"
               value={rendimentoPctInput}
               onChange={(e) => setRendimentoPctInput(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 10px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                fontSize: '14px',
-                fontWeight: 700,
-                background: '#ffffff',
-                color: '#0f172a',
-                boxSizing: 'border-box',
-              }}
+              style={inputCampoStyle}
             />
           </div>
         </div>
       </section>
 
       {/* JANELA 2: Número do brinco do animal, último peso e cálculo de carcaça/@/valor */}
-      <section
-        aria-label="Janela Brinco e Cálculo do Animal"
-        style={{
-          background: '#ffffff',
-          border: '1px solid #e2e8f0',
-          borderRadius: '18px',
-          padding: '15px',
-          boxShadow: '0 6px 20px rgba(15, 23, 42, 0.06)',
-          color: '#0f172a',
-          fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        }}
-      >
-        <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a', marginBottom: '10px' }}>
+      <section aria-label="Janela Brinco e Cálculo do Animal" style={cardJanelaStyle}>
+        <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a', marginBottom: '12px', textAlign: 'center' }}>
           2. Brinco do Animal e Cálculo de Frigorífico
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
-          <div>
-            <label
-              htmlFor="janela2-brinco"
-              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-            >
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: '8px',
+            marginBottom: '10px',
+            width: '100%',
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="janela2-brinco" style={labelCampoStyle}>
               Número do brinco
             </label>
             <input
@@ -421,25 +413,12 @@ export default function ModuloFrigorifico({
               placeholder="Ex: BR-3030"
               value={brincoInput}
               onChange={(e) => setBrincoInput(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 12px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                fontSize: '14px',
-                fontWeight: 700,
-                background: '#ffffff',
-                color: '#0f172a',
-                boxSizing: 'border-box',
-              }}
+              style={inputCampoStyle}
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="janela2-ultimo-peso"
-              style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}
-            >
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="janela2-ultimo-peso" style={labelCampoStyle}>
               Último peso (kg)
             </label>
             <input
@@ -449,17 +428,7 @@ export default function ModuloFrigorifico({
               placeholder="Ex: 450"
               value={pesoManualInput}
               onChange={(e) => setPesoManualInput(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 12px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                fontSize: '14px',
-                fontWeight: 700,
-                background: '#ffffff',
-                color: '#0f172a',
-                boxSizing: 'border-box',
-              }}
+              style={inputCampoStyle}
             />
           </div>
         </div>
@@ -468,10 +437,12 @@ export default function ModuloFrigorifico({
           <div
             style={{
               marginBottom: '10px',
-              padding: '8px 12px',
+              padding: '9px 10px',
               borderRadius: '10px',
-              fontSize: '12.5px',
+              fontSize: '12px',
               fontWeight: 600,
+              textAlign: 'center',
+              lineHeight: 1.4,
               background: animalIdentificado ? '#f0fdf4' : '#fffbeb',
               border: animalIdentificado ? '1px solid #bbf7d0' : '1px solid #fde68a',
               color: animalIdentificado ? '#166534' : '#92400e',
@@ -489,27 +460,48 @@ export default function ModuloFrigorifico({
               </>
             ) : (
               <>
-                Brinco <strong>"{brincoInput.trim()}"</strong> não encontrado — digite o último peso (kg) ao lado para calcular.
+                Brinco <strong>"{brincoInput.trim()}"</strong> não encontrado — informe o peso (kg) ao lado para calcular.
               </>
             )}
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            gap: '8px',
+            alignItems: 'stretch',
+            width: '100%',
+          }}
+        >
           <div
             style={{
               background: '#f8fafc',
               border: '1px solid #e2e8f0',
               borderRadius: '12px',
-              padding: '10px',
+              padding: '10px 6px',
               textAlign: 'center',
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
             <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>Carcaça</div>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+            <div
+              style={{
+                fontSize: 'clamp(13px, 3.6vw, 15.5px)',
+                fontWeight: 800,
+                color: '#0f172a',
+                marginTop: '4px',
+                lineHeight: 1.2,
+              }}
+            >
               {formatNumero(calculo.carcacaKg, 1)} kg
             </div>
-            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
+            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '3px', lineHeight: 1.25 }}>
               {formatNumero(calculo.rendimentoPct, 0)}% de {formatNumero(calculo.pesoVivoKg, 1)} kg
             </div>
           </div>
@@ -519,15 +511,28 @@ export default function ModuloFrigorifico({
               background: '#f8fafc',
               border: '1px solid #e2e8f0',
               borderRadius: '12px',
-              padding: '10px',
+              padding: '10px 6px',
               textAlign: 'center',
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
             <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>Arrobas (@)</div>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: '#15803d', marginTop: '4px' }}>
+            <div
+              style={{
+                fontSize: 'clamp(13px, 3.6vw, 15.5px)',
+                fontWeight: 800,
+                color: '#15803d',
+                marginTop: '4px',
+                lineHeight: 1.2,
+              }}
+            >
               {formatNumero(calculo.arrobas, 2)} @
             </div>
-            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
+            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '3px', lineHeight: 1.25 }}>
               Carcaça ÷ 15 kg
             </div>
           </div>
@@ -537,15 +542,29 @@ export default function ModuloFrigorifico({
               background: '#ecfdf5',
               border: '1px solid #86efac',
               borderRadius: '12px',
-              padding: '10px',
+              padding: '10px 6px',
               textAlign: 'center',
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
             <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534' }}>Valor do animal</div>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: '#14532d', marginTop: '4px' }}>
+            <div
+              style={{
+                fontSize: 'clamp(12.5px, 3.4vw, 15px)',
+                fontWeight: 800,
+                color: '#14532d',
+                marginTop: '4px',
+                lineHeight: 1.2,
+                overflowWrap: 'anywhere',
+              }}
+            >
               {formatBRL(calculo.valorAnimal)}
             </div>
-            <div style={{ fontSize: '10.5px', color: '#166534', marginTop: '2px' }}>
+            <div style={{ fontSize: '10.5px', color: '#166534', marginTop: '3px', lineHeight: 1.25 }}>
               @ {estadoUf}: {formatBRL(calculo.valorArroba)}
             </div>
           </div>

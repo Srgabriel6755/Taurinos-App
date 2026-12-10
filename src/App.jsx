@@ -521,6 +521,9 @@ export default function App() {
       const fmt = areaMarcadaHa.toFixed(2);
       setAreaPluviometroHa((p) => (p === fmt ? p : fmt));
       setAreaIrrigacaoHa((p) => (p === fmt ? p : fmt));
+    } else {
+      setAreaPluviometroHa('0.00');
+      setAreaIrrigacaoHa('0.00');
     }
   }, [areaMarcadaHa]);
 
@@ -1613,7 +1616,7 @@ export default function App() {
             </div>
 
             <ClimaSincronizado
-              areaHa={areaMarcadaHa > 0 ? areaMarcadaHa : normalizarNumero(areaPluviometroHa, 3.21)}
+              areaHa={areaMarcadaHa > 0 ? areaMarcadaHa : normalizarNumero(areaPluviometroHa, 0)}
               notificar={notificar}
             />
           </div>
@@ -1946,19 +1949,19 @@ export default function App() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
-            <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
+            <div style={{ ...cardBrancoStyle, textAlign: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
                 <IconeAgro tipo="Frigorífico" size={18} color={verdeAtivo} />
                 <span>Expedição e Carga de Animais</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-                <div style={subCardStyle}>
+                <div style={{ ...subCardStyle, textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Peso total do lote</div>
                   <div style={{ fontSize: '22px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
                     {resumoLotacao.pesoTotalKg.toLocaleString('pt-BR')} kg
                   </div>
                 </div>
-                <div style={subCardStyle}>
+                <div style={{ ...subCardStyle, textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Total em UA</div>
                   <div style={{ fontSize: '22px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
                     {resumoLotacao.totalUA.toFixed(2)} UA
