@@ -131,9 +131,9 @@ export default function MapaGpsPasto({
     Array.isArray(mapa?.pontosContorno) ? mapa.pontosContorno : []
   );
 
-  // Sistema de Confinamento vs Confinamento Rotacionado e Gerador Inteligente
+  // Sistema de Confinamento vs Rotacionado e parâmetros da janela de lotação
   const [sistemaManejo, setSistemaManejo] = useState('rotacionado'); // 'confinamento' | 'rotacionado'
-  const [animaisAlvo, setAnimaisAlvo] = useState('70');
+  const [animaisAlvo, setAnimaisAlvo] = useState('12');
   const [pesoMedioRefKg, setPesoMedioRefKg] = useState(() => {
     const mediaRebanho =
       Array.isArray(rebanho) && rebanho.length > 0
@@ -603,7 +603,7 @@ export default function MapaGpsPasto({
     notificar(`${novaPraca.nome} adicionada — arraste no mapa para posicionar.`);
   };
 
-  // Cálculo agronômico e gerador de piquetes usando EXCLUSIVAMENTE a Área de Confinamento marcada
+  // Cálculo agronômico usando EXCLUSIVAMENTE a Área de Confinamento marcada e o número de gados informado
   const simulacaoManejo = useMemo(() => {
     const haBase = areaConfinamentoMarcadaHa;
     const pesoMedio = Math.max(20, toNum(pesoMedioRefKg, 450));
@@ -612,7 +612,7 @@ export default function MapaGpsPasto({
     const uaHa = Math.max(0.2, toNum(uaHaAlvo, 2.5));
     const ocupacaoDias = Math.max(1, toNum(diasOcupacaoPiquete, 3));
     const descansoDias = Math.max(1, toNum(diasDescansoPiquete, 28));
-    const qtdAnimaisDesejada = Math.max(1, Math.round(toNum(animaisAlvo, 70)));
+    const qtdAnimaisInformada = Math.max(1, Math.round(toNum(animaisAlvo, 12)));
 
     // Número ideal de piquetes para descanso e ocupação
     const numPiquetesIdeal = Math.max(
@@ -622,18 +622,26 @@ export default function MapaGpsPasto({
     const haIdealPorPiquete = haBase > 0 ? haBase / numPiquetesIdeal : 0;
     const m2IdealPorPiquete = haIdealPorPiquete * 10000;
 
-    // Total de UA e cabeças suportadas na Área de Confinamento marcada
-    const totalUasNaArea = haBase * uaHa;
-    const totalGadoRotacionado = haBase > 0 ? Math.max(0, Math.floor(totalUasNaArea / uaPorCabeca)) : 0;
+    // Capacidade máxima recomendada na Área de Confinamento marcada pela taxa UA/ha e peso médio
+    const totalUasSuportadas = haBase * uaHa;
+    const cabecasSuportadasTotal =
+      haBase > 0 ? Math.max(0, Math.floor(totalUasSuportadas / uaPorCabeca)) : 0;
 
-    // Quantas cabeças cabem em cada piquete no sistema de confinamento (com base na área do piquete e UA/ha)
-    const uasPorPiqueteConfinamento = haIdealPorPiquete * uaHa;
-    const cabecasPorPiqueteConfinamento =
-      haIdealPorPiquete > 0 ? Math.max(0, Math.floor(uasPorPiqueteConfinamento / uaPorCabeca)) : 0;
+    // Validação inteligente: o número de gados informado excede a capacidade da área e da UA/ha?
+    const excedeCapacidade = haBase > 0 && qtdAnimaisInformada > cabecasSuportadasTotal;
 
-    // Área estimada necessária para a quantidade de animais informada
-    const uasNecessarias = qtdAnimaisDesejada * uaPorCabeca;
-    const haNecessariosParaRebanho = uasNecessarias / uaHa;
+    // Quantidade de cabeças por piquete no confinamento (com base no número informado e na capacidade por UA/ha)
+    const cabecasPorPiqueteInformado = Math.max(
+      1,
+      Math.round(qtdAnimaisInformada / Math.max(1, numPiquetesIdeal))
+    );
+    const cabecasPorPiqueteLimiteUa =
+      haIdealPorPiquete > 0
+        ? Math.max(0, Math.floor((haIdealPorPiquete * uaHa) / uaPorCabeca))
+        : 0;
+
+    // UA demandada pelo número de animais digitado
+    const uasInformadas = qtdAnimaisInformada * uaPorCabeca;
 
     const piquetesAtivosLista =
       Array.isArray(piquetesGerados) && piquetesGerados.length > 0
@@ -649,14 +657,16 @@ export default function MapaGpsPasto({
       uaHa,
       ocupacaoDias,
       descansoDias,
-      qtdAnimaisDesejada,
+      qtdAnimaisInformada,
       numPiquetesIdeal,
       haIdealPorPiquete,
       m2IdealPorPiquete,
-      totalUasNaArea,
-      totalGadoRotacionado,
-      cabecasPorPiqueteConfinamento,
-      haNecessariosParaRebanho,
+      totalUasSuportadas,
+      cabecasSuportadasTotal,
+      excedeCapacidade,
+      cabecasPorPiqueteInformado,
+      cabecasPorPiqueteLimiteUa,
+      uasInformadas,
       piquetesAtivosLista,
     };
   }, [
@@ -691,8 +701,8 @@ export default function MapaGpsPasto({
     const haCada = Number((haBase / qtdPiquetes).toFixed(4));
     const cabecasCada =
       sistemaManejo === 'rotacionado'
-        ? simulacaoManejo.totalGadoRotacionado
-        : simulacaoManejo.cabecasPorPiqueteConfinamento;
+        ? simulacaoManejo.qtdAnimaisInformada
+        : simulacaoManejo.cabecasPorPiqueteInformado;
 
     const cores = ['#16a34a', '#2563eb', '#d97706', '#0d9488', '#4f46e5'];
 
@@ -1462,7 +1472,7 @@ export default function MapaGpsPasto({
               </button>
             </div>
 
-            {/* Escolha de Sistema: Rotacionado vs Confinamento */}
+            {/* Janela de Escolha de Sistema, UA/ha e Quantidade de Gados */}
             <div
               style={{
                 background: '#f8fafc',
@@ -1475,7 +1485,7 @@ export default function MapaGpsPasto({
               }}
             >
               <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0f172a' }}>
-                Sistema e Capacidade por UA/ha
+                Tipo de Sistema e Cálculo por UA/ha
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -1574,6 +1584,52 @@ export default function MapaGpsPasto({
                 </div>
               </div>
 
+              {/* Campo para digitar quantos gados quer colocar (Rotacionado e Confinamento) */}
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}>
+                  {sistemaManejo === 'rotacionado'
+                    ? 'Quantidade de gados no rotacionado (cabeças)'
+                    : 'Quantidade de gados no confinamento (cabeças)'}
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="5000"
+                  value={animaisAlvo}
+                  onChange={(e) => setAnimaisAlvo(e.target.value)}
+                  style={{
+                    width: '100%',
+                    marginTop: '3px',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    border: simulacaoManejo.excedeCapacidade ? '2px solid #dc2626' : '1px solid #cbd5e1',
+                    background: simulacaoManejo.excedeCapacidade ? '#fef2f2' : '#ffffff',
+                    fontSize: '13.5px',
+                    fontWeight: 800,
+                    color: '#0f172a',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+
+              {/* Alerta inteligente quando o número de animais supera a capacidade da área e UA/ha */}
+              {simulacaoManejo.excedeCapacidade && (
+                <div
+                  style={{
+                    background: '#fef2f2',
+                    border: '1px solid #fca5a5',
+                    color: '#b91c1c',
+                    borderRadius: '10px',
+                    padding: '9px 10px',
+                    fontSize: '12.5px',
+                    fontWeight: 800,
+                  }}
+                >
+                  numero de animais muito elevado reduz (máx. pela área e taxa:{' '}
+                  {simulacaoManejo.cabecasSuportadasTotal} cabeças)
+                </div>
+              )}
+
               {sistemaManejo === 'rotacionado' ? (
                 <div
                   style={{
@@ -1588,10 +1644,11 @@ export default function MapaGpsPasto({
                   }}
                 >
                   <div>
-                    <strong>Total de gado no rotacionado:</strong>{' '}
-                    <strong>{simulacaoManejo.totalGadoRotacionado} cabeças</strong> na área marcada de{' '}
-                    {formatHa(simulacaoManejo.haBase)} ({simulacaoManejo.totalUasNaArea.toFixed(2)} UA a{' '}
-                    {simulacaoManejo.uaHa} UA/ha).
+                    <strong>Total de gado informado no rotacionado:</strong>{' '}
+                    <strong>{simulacaoManejo.qtdAnimaisInformada} cabeças</strong> (
+                    {simulacaoManejo.uasInformadas.toFixed(2)} UA · limite pela área de{' '}
+                    {formatHa(simulacaoManejo.haBase)} a {simulacaoManejo.uaHa} UA/ha:{' '}
+                    <strong>{simulacaoManejo.cabecasSuportadasTotal} cabeças</strong>).
                   </div>
                   <div>
                     <strong>Permanência por piquete:</strong> lote gira a cada{' '}
@@ -1615,79 +1672,18 @@ export default function MapaGpsPasto({
                 >
                   <div>
                     <strong>Gado em cada piquete (confinamento):</strong>{' '}
-                    <strong>{simulacaoManejo.cabecasPorPiqueteConfinamento} cabeças por piquete</strong>{' '}
-                    ({formatHa(simulacaoManejo.haIdealPorPiquete)} cada · {simulacaoManejo.uaHa} UA/ha).
+                    <strong>{simulacaoManejo.cabecasPorPiqueteInformado} cabeças por piquete</strong>{' '}
+                    ({simulacaoManejo.qtdAnimaisInformada} cabeças em {simulacaoManejo.numPiquetesIdeal}{' '}
+                    piquetes de {formatHa(simulacaoManejo.haIdealPorPiquete)}).
                   </div>
                   <div>
-                    <strong>Capacidade somada dos {simulacaoManejo.numPiquetesIdeal} piquetes:</strong>{' '}
-                    <strong>
-                      {simulacaoManejo.cabecasPorPiqueteConfinamento *
-                        simulacaoManejo.numPiquetesIdeal}{' '}
-                      cabeças
-                    </strong>{' '}
-                    na área de {formatHa(simulacaoManejo.haBase)}.
+                    <strong>Limite por UA/ha na área marcada:</strong>{' '}
+                    <strong>{simulacaoManejo.cabecasPorPiqueteLimiteUa} cab./piquete</strong> (
+                    {simulacaoManejo.cabecasSuportadasTotal} cabeças no total a {simulacaoManejo.uaHa}{' '}
+                    UA/ha).
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Gerador de Piquetes */}
-            <div
-              style={{
-                background: '#f0fdf4',
-                border: '1px solid #86efac',
-                borderRadius: '14px',
-                padding: '12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-              }}
-            >
-              <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#14532d' }}>
-                Gerar Piquetes da Área de Confinamento
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <input
-                  type="number"
-                  min="1"
-                  max="2000"
-                  value={animaisAlvo}
-                  onChange={(e) => setAnimaisAlvo(e.target.value)}
-                  aria-label="Quantidade de animais de referência"
-                  style={{
-                    width: '100px',
-                    padding: '9px 10px',
-                    borderRadius: '10px',
-                    border: '1px solid #86efac',
-                    background: '#ffffff',
-                    fontSize: '14px',
-                    fontWeight: 800,
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={handleGerarPiquetes}
-                  style={{
-                    flex: 1,
-                    background: '#15803d',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '10px',
-                    padding: '10px 12px',
-                    fontSize: '13px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Gerar piquetes ({simulacaoManejo.numPiquetesIdeal})
-                </button>
-              </div>
-
-              <div style={{ fontSize: '11.5px', color: '#166534', fontWeight: 600 }}>
-                Área estimada para {simulacaoManejo.qtdAnimaisDesejada} animais:{' '}
-                <strong>{formatHa(simulacaoManejo.haNecessariosParaRebanho)}</strong>
-              </div>
             </div>
 
             {/* Lista dos piquetes gerados mostrando área e cabeças por piquete */}
