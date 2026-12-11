@@ -21,6 +21,10 @@ function formatM(valor) {
   return `${Math.round(Math.max(0, toNum(valor, 0))).toLocaleString('pt-BR')} m`;
 }
 
+/**
+ * Ordena vértices em sentido anti-horário ao redor do centroide
+ * para impedir linhas cruzadas ao marcar pontos fora de sequência.
+ */
 export function ordenarPontosSemCruzamento(pontos = []) {
   if (!Array.isArray(pontos) || pontos.length < 3) return Array.isArray(pontos) ? pontos : [];
 
@@ -101,73 +105,82 @@ function areaPoligonoXY(poly) {
   return Math.abs(soma) / 2;
 }
 
-function garantirSentidoAntiHorario(poly) {
-  if (!Array.isArray(poly) || poly.length < 3) return poly;
-  let area2 = 0;
+function recortarSemiplano(poly, eixo, limite, manterMenorOuIgual) {
+  if (!Array.isArray(poly) || poly.length === 0) return [];
+  const saida = [];
+  const dentro = (pt) => (manterMenorOuIgual ? pt[eixo] <= limite : pt[eixo] >= limite);
+
   for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    area2 += a.x * b.y - b.x * a.y;
+    const atual = poly[i];
+    const prev = poly[(i + poly.length - 1) % poly.length];
+    const atualDentro = dentro(atual);
+    const prevDentro = dentro(prev);
+
+    if (atualDentro) {
+      if (!prevDentro) {
+        const denom = atual[eixo] - prev[eixo];
+        const t = Math.abs(denom) < 1e-12 ? 0 : (limite - prev[eixo]) / denom;
+        saida.push({
+          x: prev.x + t * (atual.x - prev.x),
+          y: prev.y + t * (atual.y - prev.y),
+        });
+      }
+      saida.push(atual);
+    } else if (prevDentro) {
+      const denom = atual[eixo] - prev[eixo];
+      const t = Math.abs(denom) < 1e-12 ? 0 : (limite - prev[eixo]) / denom;
+      saida.push({
+        x: prev.x + t * (atual.x - prev.x),
+        y: prev.y + t * (atual.y - prev.y),
+      });
+    }
   }
-  return area2 < 0 ? [...poly].reverse() : poly;
+  return saida;
 }
 
-function recortarPoligonoContraConvexo(sujeito, clipe) {
-  if (!Array.isArray(sujeito) || sujeito.length < 3) return [];
-  const clipCCW = garantirSentidoAntiHorario(clipe);
-  let saida = [...sujeito];
+function fatiarPoligonoEmNPartesIguais(poly, nPartes, eixo) {
+  if (nPartes <= 1 || poly.length < 3) return [poly];
+  const areaTotal = areaPoligonoXY(poly);
+  if (areaTotal <= 0) return [poly];
 
-  for (let i = 0; i < clipCCW.length; i++) {
-    const A = clipCCW[i];
-    const B = clipCCW[(i + 1) % clipCCW.length];
-    const entrada = saida;
-    saida = [];
-    if (entrada.length === 0) break;
+  const coords = poly.map((p) => p[eixo]);
+  let minVal = Math.min(...coords);
+  const maxVal = Math.max(...coords);
 
-    const dentro = (P) => (B.x - A.x) * (P.y - A.y) - (B.y - A.y) * (P.x - A.x) >= -1e-9;
+  const fatias = [];
+  let restante = poly;
 
-    const intersecao = (P1, P2) => {
-      const dx1 = P2.x - P1.x;
-      const dy1 = P2.y - P1.y;
-      const dx2 = B.x - A.x;
-      const dy2 = B.y - A.y;
-      const denom = dx1 * dy2 - dy1 * dx2;
-      if (Math.abs(denom) < 1e-12) return P2;
-      const t = ((A.x - P1.x) * dy2 - (A.y - P1.y) * dx2) / denom;
-      return {
-        x: P1.x + t * dx1,
-        y: P1.y + t * dy1,
-      };
-    };
+  for (let k = 1; k < nPartes; k++) {
+    const alvoArea = areaTotal / nPartes;
+    let lo = minVal;
+    let hi = maxVal;
 
-    for (let j = 0; j < entrada.length; j++) {
-      const atual = entrada[j];
-      const prev = entrada[(j + entrada.length - 1) % entrada.length];
-      const atualDentro = dentro(atual);
-      const prevDentro = dentro(prev);
-
-      if (atualDentro) {
-        if (!prevDentro) {
-          saida.push(intersecao(prev, atual));
-        }
-        saida.push(atual);
-      } else if (prevDentro) {
-        saida.push(intersecao(prev, atual));
+    for (let iter = 0; iter < 24; iter++) {
+      const mid = (lo + hi) / 2;
+      const pedaco = recortarSemiplano(restante, eixo, mid, true);
+      if (areaPoligonoXY(pedaco) < alvoArea) {
+        lo = mid;
+      } else {
+        hi = mid;
       }
     }
-  }
 
-  const limpos = [];
-  for (const pt of saida) {
-    const ultimo = limpos[limpos.length - 1];
-    if (!ultimo || Math.hypot(pt.x - ultimo.x, pt.y - ultimo.y) > 0.05) {
-      limpos.push(pt);
+    const corte = (lo + hi) / 2;
+    const fatiaAtual = recortarSemiplano(restante, eixo, corte, true);
+    restante = recortarSemiplano(restante, eixo, corte, false);
+    minVal = corte;
+    if (fatiaAtual.length >= 3) {
+      fatias.push(fatiaAtual);
     }
   }
-  return limpos.length >= 3 ? limpos : [];
+
+  if (restante.length >= 3) {
+    fatias.push(restante);
+  }
+  return fatias;
 }
 
-function subdividirPoligonoLaranjaSemDiagonais(pontosLaranja, qtdPiquetes) {
+function subdividirPoligonoLaranjaExato(pontosLaranja, qtdPiquetes) {
   const ordenados = ordenarPontosSemCruzamento(pontosLaranja);
   if (ordenados.length < 3 || qtdPiquetes < 1) return [];
 
@@ -175,77 +188,77 @@ function subdividirPoligonoLaranjaSemDiagonais(pontosLaranja, qtdPiquetes) {
   const metrosPorLat = 111320;
   const metrosPorLng = 111320 * Math.cos((latMedia * Math.PI) / 180);
 
-  const polyM = garantirSentidoAntiHorario(
-    ordenados.map((p) => ({
-      x: toNum(p.lng) * metrosPorLng,
-      y: toNum(p.lat) * metrosPorLat,
-    }))
-  );
+  const polyM = ordenados.map((p) => ({
+    x: toNum(p.lng) * metrosPorLng,
+    y: toNum(p.lat) * metrosPorLat,
+  }));
 
   const xs = polyM.map((p) => p.x);
   const ys = polyM.map((p) => p.y);
-  const minX = Math.min(...xs);
+  const largura = Math.max(...xs) - Math.min(...xs);
+  const altura = Math.max(...ys) - Math.min(...ys);
+
+  const cols = Math.max(
+    1,
+    Math.round(Math.sqrt((qtdPiquetes * Math.max(largura, 1)) / Math.max(altura, 1)))
+  );
+  const basePorCol = Math.floor(qtdPiquetes / cols);
+  const restoCols = qtdPiquetes % cols;
+
+  const areaTotalM2 = areaPoligonoXY(polyM);
+  const areaAlvoPiquete = areaTotalM2 / qtdPiquetes;
+
+  const colunas = [];
+  let poligonoRestante = polyM;
+  let minX = Math.min(...xs);
   const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
 
-  const largura = Math.max(1, maxX - minX);
-  const altura = Math.max(1, maxY - minY);
+  for (let c = 0; c < cols; c++) {
+    const linhasNestaCol = basePorCol + (c < restoCols ? 1 : 0);
+    if (linhasNestaCol <= 0) continue;
 
-  const cols = Math.max(1, Math.round(Math.sqrt((qtdPiquetes * largura) / altura)));
-  const rows = Math.max(1, Math.ceil(qtdPiquetes / cols));
-
-  const dx = largura / cols;
-  const dy = altura / rows;
-
-  const candidatos = [];
-
-  for (let r = 0; r < rows; r++) {
-    const y0 = minY + r * dy;
-    const y1 = r === rows - 1 ? maxY : y0 + dy;
-
-    for (let c = 0; c < cols; c++) {
-      const x0 = minX + c * dx;
-      const x1 = c === cols - 1 ? maxX : x0 + dx;
-
-      const celulaRetangular = [
-        { x: x0, y: y0 },
-        { x: x1, y: y0 },
-        { x: x1, y: y1 },
-        { x: x0, y: y1 },
-      ];
-
-      const recortada = recortarPoligonoContraConvexo(celulaRetangular, polyM);
-      const areaM2 = areaPoligonoXY(recortada);
-      if (recortada.length >= 3 && areaM2 > 1) {
-        candidatos.push({
-          poly: recortada,
-          areaM2,
-        });
+    if (c === cols - 1) {
+      if (poligonoRestante.length >= 3) {
+        colunas.push({ poly: poligonoRestante, linhas: linhasNestaCol });
       }
+      break;
+    }
+
+    const areaColunaAlvo = areaAlvoPiquete * linhasNestaCol;
+    let lo = minX;
+    let hi = maxX;
+    for (let iter = 0; iter < 24; iter++) {
+      const mid = (lo + hi) / 2;
+      const cand = recortarSemiplano(poligonoRestante, 'x', mid, true);
+      if (areaPoligonoXY(cand) < areaColunaAlvo) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const corteX = (lo + hi) / 2;
+    const colPoly = recortarSemiplano(poligonoRestante, 'x', corteX, true);
+    poligonoRestante = recortarSemiplano(poligonoRestante, 'x', corteX, false);
+    minX = corteX;
+
+    if (colPoly.length >= 3) {
+      colunas.push({ poly: colPoly, linhas: linhasNestaCol });
     }
   }
 
-  candidatos.sort((a, b) => b.areaM2 - a.areaM2);
-  const selecionadas = candidatos.slice(0, qtdPiquetes);
-
-  const areaTotalRealM2 = Math.max(1, areaPoligonoXY(polyM));
-  const somaSelecionadaM2 = selecionadas.reduce((acc, item) => acc + item.areaM2, 0) || 1;
-
-  return selecionadas.map((item) => {
-    const areaAjustadaHa =
-      selecionadas.length === qtdPiquetes
-        ? (item.areaM2 / somaSelecionadaM2) * (areaTotalRealM2 / 10000)
-        : item.areaM2 / 10000;
-
-    return {
-      areaHa: Number(areaAjustadaHa.toFixed(4)),
-      pontos: item.poly.map((pt) => ({
-        lat: Number((pt.y / metrosPorLat).toFixed(6)),
-        lng: Number((pt.x / metrosPorLng).toFixed(6)),
-      })),
-    };
+  const celulas = [];
+  colunas.forEach(({ poly, linhas }) => {
+    const sub = fatiarPoligonoEmNPartesIguais(poly, linhas, 'y');
+    sub.forEach((cell) => celulas.push(cell));
   });
+
+  return celulas.map((cell) => ({
+    areaHa: Number((areaPoligonoXY(cell) / 10000).toFixed(4)),
+    pontos: cell.map((pt) => ({
+      lat: Number((pt.y / metrosPorLat).toFixed(6)),
+      lng: Number((pt.x / metrosPorLng).toFixed(6)),
+    })),
+  }));
 }
 
 function calcularRecomendacaoPorPorteArea(haLaranja, numPiquetes) {
@@ -338,6 +351,9 @@ function montarPoligonoPorCodigoTitulo(tipoCodigo, numeroTitulo, centroBase) {
   };
 }
 
+/**
+ * Interpreta pares de coordenadas digitadas pelo usuário (ex: "-20.511, -54.636" ou "-20.511 -54.636")
+ */
 function extrairCoordenadasTexto(texto) {
   const limpo = String(texto || '').trim();
   const match = limpo.match(/^(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)$/);
@@ -384,12 +400,14 @@ export default function MapaGpsPasto({
   const [menuAberto, setMenuAberto] = useState(false);
   const [gavetaExpandida, setGavetaExpandida] = useState(true);
 
+  // Modal de busca por título (CAR / SIGEF / CCIR)
   const [modalBuscaAberto, setModalBuscaAberto] = useState(false);
-  const [etapaBusca, setEtapaBusca] = useState('escolher');
-  const [tipoCodigoSelecionado, setTipoCodigoSelecionado] = useState('CAR');
+  const [etapaBusca, setEtapaBusca] = useState('escolher'); // 'escolher' | 'digitar'
+  const [tipoCodigoSelecionado, setTipoCodigoSelecionado] = useState('CAR'); // 'CAR' | 'SIGEF' | 'CCIR'
   const [numeroTituloInput, setNumeroTituloInput] = useState('');
   const [buscandoTitulo, setBuscandoTitulo] = useState(false);
 
+  // Modal de busca por localização (nome do lugar/fazenda/município ou coordenadas lat/lng)
   const [modalLocalizacaoAberto, setModalLocalizacaoAberto] = useState(false);
   const [localizacaoInput, setLocalizacaoInput] = useState('');
   const [buscandoLocalizacao, setBuscandoLocalizacao] = useState(false);
@@ -740,6 +758,7 @@ export default function MapaGpsPasto({
     piquetesGerados,
   ]);
 
+  // Busca propriedade por CAR, SIGEF ou CCIR e já exibe a Área Total em verde com os hectares
   const handleExecutarBuscaTitulo = async (e) => {
     if (e) e.preventDefault();
     const codigoLimpo = String(numeroTituloInput || '').trim();
@@ -819,9 +838,12 @@ export default function MapaGpsPasto({
 
       setPasto((prev) => ({
         ...prev,
-        ccir: tipoCodigoSelecionado === 'CCIR' ? codigoLimpo : prev?.ccir || '',
-        car: tipoCodigoSelecionado === 'CAR' ? codigoLimpo : prev?.car || '',
-        sigef: tipoCodigoSelecionado === 'SIGEF' ? codigoLimpo : prev?.sigef || '',
+        ccir:
+          tipoCodigoSelecionado === 'CCIR' ? codigoLimpo : prev?.ccir || '',
+        car:
+          tipoCodigoSelecionado === 'CAR' ? codigoLimpo : prev?.car || '',
+        sigef:
+          tipoCodigoSelecionado === 'SIGEF' ? codigoLimpo : prev?.sigef || '',
       }));
 
       if (mapInstanceRef.current && resultado.pontos.length >= 3 && window.L) {
@@ -841,6 +863,7 @@ export default function MapaGpsPasto({
     }
   };
 
+  // Busca propriedade rural por localização (endereço, distrito, fazenda, município ou lat/lng)
   const handleExecutarBuscaLocalizacao = async (e) => {
     if (e) e.preventDefault();
     const consulta = String(localizacaoInput || '').trim();
@@ -851,6 +874,7 @@ export default function MapaGpsPasto({
 
     setBuscandoLocalizacao(true);
     try {
+      // 1. Verifica se o usuário digitou latitude e longitude diretamente
       const coordsDiretas = extrairCoordenadasTexto(consulta);
       if (coordsDiretas) {
         miraRef.current = coordsDiretas;
@@ -864,6 +888,7 @@ export default function MapaGpsPasto({
         return;
       }
 
+      // 2. Busca endereço/localidade rural via Nominatim (OpenStreetMap)
       const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(
         consulta
       )}`;
@@ -1152,7 +1177,7 @@ export default function MapaGpsPasto({
     const haBase = calcularAreaHectaresPoligono(basePts);
     const qtdPiquetes = simulacaoManejo.numPiquetesEscolhido;
 
-    const celulasInternas = subdividirPoligonoLaranjaSemDiagonais(basePts, qtdPiquetes);
+    const celulasInternas = subdividirPoligonoLaranjaExato(basePts, qtdPiquetes);
 
     if (celulasInternas.length === 0) {
       notificar('Não foi possível subdividir a área laranja. Verifique os pontos.', true);
@@ -1197,9 +1222,7 @@ export default function MapaGpsPasto({
     setMenuAberto(false);
     setGavetaExpandida(true);
     notificar(
-      `${novosPiquetes.length} piquetes gerados sem diagonais dentro da área laranja (${formatHa(
-        haBase
-      )}).`
+      `${novosPiquetes.length} piquetes gerados 100% dentro da área laranja (${formatHa(haBase)}).`
     );
   };
 
@@ -1493,6 +1516,7 @@ export default function MapaGpsPasto({
                 LOCALIZAR PROPRIEDADE
               </div>
 
+              {/* Opção 1: Buscar por número do título (CAR / SIGEF / CCIR) */}
               <button
                 type="button"
                 onClick={() => {
@@ -1515,6 +1539,7 @@ export default function MapaGpsPasto({
                 Buscar por título (CAR / SIGEF / CCIR)
               </button>
 
+              {/* Opção 2: Buscar por localização (município, fazenda ou coordenadas) */}
               <button
                 type="button"
                 onClick={() => {
@@ -1749,6 +1774,7 @@ export default function MapaGpsPasto({
         </div>
       </div>
 
+      {/* Modal em 2 etapas: 1) Escolher CAR / SIGEF / CCIR -> 2) Digitar número do título e buscar */}
       {modalBuscaAberto && (
         <div
           style={{
@@ -1929,6 +1955,7 @@ export default function MapaGpsPasto({
         </div>
       )}
 
+      {/* Modal de Busca por Localização (município, distrito, fazenda ou coordenadas) */}
       {modalLocalizacaoAberto && (
         <div
           style={{
@@ -2231,7 +2258,7 @@ export default function MapaGpsPasto({
                 <strong>Divisão configurada:</strong>{' '}
                 <strong>{simulacaoManejo.numPiquetesEscolhido} piquetes iguais</strong> de{' '}
                 <strong>{formatHa(simulacaoManejo.haPorPiquete)}</strong> (
-                {formatM2(simulacaoManejo.m2PorPiquete)} cada) sem diagonais dentro da área laranja.
+                {formatM2(simulacaoManejo.m2PorPiquete)} cada) 100% dentro da área laranja.
               </div>
               <div style={{ fontSize: '12px', color: '#7c2d12', fontWeight: 600 }}>
                 Capacidade sugerida para este porte:{' '}
