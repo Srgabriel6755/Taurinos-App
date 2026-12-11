@@ -21,10 +21,6 @@ function formatM(valor) {
   return `${Math.round(Math.max(0, toNum(valor, 0))).toLocaleString('pt-BR')} m`;
 }
 
-/**
- * Ordena vértices em sentido anti-horário ao redor do centroide
- * para impedir linhas cruzadas ao marcar pontos fora de sequência.
- */
 export function ordenarPontosSemCruzamento(pontos = []) {
   if (!Array.isArray(pontos) || pontos.length < 3) return Array.isArray(pontos) ? pontos : [];
 
@@ -116,10 +112,6 @@ function garantirSentidoAntiHorario(poly) {
   return area2 < 0 ? [...poly].reverse() : poly;
 }
 
-/**
- * Recorta um polígono sujeito contra um polígono clipe convexo (Sutherland-Hodgman),
- * produzindo piquetes ortogonais (sem linhas diagonais) contidos dentro da área laranja.
- */
 function recortarPoligonoContraConvexo(sujeito, clipe) {
   if (!Array.isArray(sujeito) || sujeito.length < 3) return [];
   const clipCCW = garantirSentidoAntiHorario(clipe);
@@ -165,7 +157,6 @@ function recortarPoligonoContraConvexo(sujeito, clipe) {
     }
   }
 
-  // Remove pontos duplicados muito próximos
   const limpos = [];
   for (const pt of saida) {
     const ultimo = limpos[limpos.length - 1];
@@ -176,10 +167,6 @@ function recortarPoligonoContraConvexo(sujeito, clipe) {
   return limpos.length >= 3 ? limpos : [];
 }
 
-/**
- * Gera piquetes em grade ortogonal (linhas horizontais e verticais, sem diagonais)
- * dentro da área laranja e distribui a área de forma equilibrada.
- */
 function subdividirPoligonoLaranjaSemDiagonais(pontosLaranja, qtdPiquetes) {
   const ordenados = ordenarPontosSemCruzamento(pontosLaranja);
   if (ordenados.length < 3 || qtdPiquetes < 1) return [];
@@ -239,7 +226,6 @@ function subdividirPoligonoLaranjaSemDiagonais(pontosLaranja, qtdPiquetes) {
     }
   }
 
-  // Ordena por maior área e mantém até qtdPiquetes para respeitar exatamente a quantidade escolhida
   candidatos.sort((a, b) => b.areaM2 - a.areaM2);
   const selecionadas = candidatos.slice(0, qtdPiquetes);
 
