@@ -1,4 +1,4 @@
-Name: Build APK Debug
+name: Build APK Debug
 
 on:
   push:
@@ -77,15 +77,15 @@ jobs:
         run: |
           chmod +x ./gradlew
           tentativa=1
-          max_tentativas=3
+          max_tentativas=4
           until ./gradlew assembleDebug --stacktrace; do
             if [ "$tentativa" -ge "$max_tentativas" ]; then
               echo "Falhou apos $max_tentativas tentativas."
               exit 1
             fi
-            echo "Falha temporaria no Gradle (tentativa $tentativa/$max_tentativas). Aguardando 15s..."
+            echo "Falha temporaria no Gradle (tentativa $tentativa/$max_tentativas). Aguardando 20s..."
             tentativa=$((tentativa + 1))
-            sleep 15
+            sleep 20
           done
 
       - name: Upload Debug APK
