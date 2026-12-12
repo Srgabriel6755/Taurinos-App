@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const FONTE_OFICIAL = 'ANADEM (ANA/UFRGS) via OpenTopography';
 const RESOLUCAO_OFICIAL = '30 m';
@@ -196,9 +196,9 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
   let height = 0;
   let bitsPerSample = 32;
   let samplesPerPixel = 1;
-  let sampleFormat = 3; // 3 = IEEE float, 1 = unsigned int, 2 = signed int
-  let compression = 1; // 1 = sem compressão, 5 = LZW
-  let predictor = 1; // 1 = sem preditor, 2 = horizontal differencing
+  let sampleFormat = 3;
+  let compression = 1;
+  let predictor = 1;
   let stripOffsets = [];
   let stripByteCounts = [];
   let tileWidth = 0;
@@ -396,6 +396,10 @@ function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
   let altMax = -Infinity;
   let somaDeclividadePct = 0;
   let contagemCelulas = 0;
+  let minR = Infinity;
+  let maxR = -Infinity;
+  let minC = Infinity;
+  let maxC = -Infinity;
 
   const vizinhos = [
     [-1, 0, dyMetros],
@@ -418,6 +422,10 @@ function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
 
       if (z < altMin) altMin = z;
       if (z > altMax) altMax = z;
+      if (r < minR) minR = r;
+      if (r > maxR) maxR = r;
+      if (c < minC) minC = c;
+      if (c > maxC) maxC = c;
       contagemCelulas++;
 
       let maiorGradiente = 0;
@@ -456,6 +464,17 @@ function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
     declividadeMediaPct: contagemCelulas > 0 ? somaDeclividadePct / contagemCelulas : null,
     fluxoD8,
     declividadeGrid,
+    boundsGrade:
+      contagemCelulas > 0
+        ? {
+            minR,
+            maxR,
+            minC,
+            maxC,
+            centroR: (minR + maxR) / 2,
+            centroC: (minC + maxC) / 2,
+          }
+        : null,
   };
 }
 
@@ -511,9 +530,22 @@ export default function RelevoDiagnosticoModal({
   apiKeyOpenTopography,
 }) {
   const canvasRef = useRef(null);
+  const gestoRef = useRef({
+    arrastando: false,
+    ultimoX: 0,
+    ultimoY: 0,
+    distanciaPinchInicial: null,
+    zoomInicial: 1,
+  });
+
   const [abaAtiva, setAbaAtiva] = useState('total');
   const [estiloVisual, setEstiloVisual] = useState('curvas_nivel');
   const [exageroVertical, setExageroVertical] = useState(1);
+
+  // Controles interativos da imagem 3D
+  const [yawDeg, setYawDeg] = useState(-35);
+  const [pitchDeg, setPitchDeg] = useState(52);
+  const [zoom3D, setZoom3D] = useState(1.6);
 
   const [gpsAtual, setGpsAtual] = useState(null);
   const [gpsErro, setGpsErro] = useState(null);
@@ -703,7 +735,7 @@ export default function RelevoDiagnosticoModal({
     };
   }, [aberto, poligonoAtivo, abaAtiva, apiKeyOpenTopography]);
 
-  useEffect(() => {
+  const desenharCena3D = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas || !dadosRelevo) return;
     const ctx = canvas.getContext('2d');
@@ -716,29 +748,84 @@ export default function RelevoDiagnosticoModal({
       declividadeGrid,
       altMin,
       altMax,
+      boundsGrade,
     } = dadosRelevo;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const spanZ = Math.max(0.1, (altMax - altMin) || 1);
-    const escalaPlano = Math.min(
-      (canvas.width * 0.65) / Math.max(1, width),
-      (canvas.height * 0.45) / Math.max(1, height)
-    );
-    const offsetX = canvas.width * 0.22;
-    const offsetY = canvas.height * 0.65;
-
-    const projetar = (c, r, z) => {
-      const zEscalado = (z - altMin) * exageroVertical;
-      const x = offsetX + (c - r) * escalaPlano * 0.85;
-      const y = offsetY + (c + r) * escalaPlano * 0.45 - zEscalado * (escalaPlano * 0.35);
-      return { x, y };
+    const b = boundsGrade || {
+      minR: 0,
+      maxR: Math.max(1, height - 1),
+      minC: 0,
+      maxC: Math.max(1, width - 1),
+      centroR: (height - 1) / 2,
+      centroC: (width - 1) / 2,
     };
 
-    for (let r = 0; r < height - 1; r++) {
-      for (let c = 0; c < width - 1; c++) {
+    const spanC = Math.max(2, b.maxC - b.minC + 1);
+    const spanR = Math.max(2, b.maxR - b.minR + 1);
+    const maiorDim = Math.max(spanC, spanR);
+    const spanZ = Math.max(0.5, (altMax - altMin) || 1);
+
+    const yaw = (yawDeg * Math.PI) / 180;
+    const pitch = Math.min(82, Math.max(15, pitchDeg)) * (Math.PI / 180);
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const sinP = Math.sin(pitch);
+
+    // Escala base ajustada ao tamanho da área recortada e ao tamanho do canvas
+    const escalaBase = (Math.min(canvas.width, canvas.height) * 0.56) / maiorDim;
+    const escala = escalaBase * zoom3D;
+    const alturaEscala = Math.min(escala * 2.2, (canvas.height * 0.28) / spanZ) * zoom3D;
+
+    const projetarBruto = (c, r, z) => {
+      const dx = c - b.centroC;
+      const dy = r - b.centroR;
+      const rx = dx * cosY - dy * sinY;
+      const ry = dx * sinY + dy * cosY;
+      const zEscalado = (z - altMin) * exageroVertical;
+      const x = rx * escala;
+      const y = ry * escala * sinP - zEscalado * alturaEscala;
+      return { x, y, depth: ry };
+    };
+
+    // Calcula centro real da projeção para centralizar perfeitamente no canvas
+    let minPx = Infinity;
+    let maxPx = -Infinity;
+    let minPy = Infinity;
+    let maxPy = -Infinity;
+
+    for (let r = b.minR; r <= b.maxR; r++) {
+      for (let c = b.minC; c <= b.maxC; c++) {
+        const z = grade[r]?.[c];
+        if (z === null || !Number.isFinite(z)) continue;
+        const pt = projetarBruto(c, r, z);
+        if (pt.x < minPx) minPx = pt.x;
+        if (pt.x > maxPx) maxPx = pt.x;
+        if (pt.y < minPy) minPy = pt.y;
+        if (pt.y > maxPy) maxPy = pt.y;
+      }
+    }
+
+    const offsetX =
+      Number.isFinite(minPx) && Number.isFinite(maxPx)
+        ? canvas.width / 2 - (minPx + maxPx) / 2
+        : canvas.width / 2;
+    const offsetY =
+      Number.isFinite(minPy) && Number.isFinite(maxPy)
+        ? canvas.height / 2 - (minPy + maxPy) / 2
+        : canvas.height / 2;
+
+    const projetar = (c, r, z) => {
+      const p = projetarBruto(c, r, z);
+      return { x: offsetX + p.x, y: offsetY + p.y, depth: p.depth };
+    };
+
+    const quads = [];
+    for (let r = Math.max(0, b.minR - 1); r < Math.min(height - 1, b.maxR + 1); r++) {
+      for (let c = Math.max(0, b.minC - 1); c < Math.min(width - 1, b.maxC + 1); c++) {
         const z00 = grade[r][c];
         const z10 = grade[r][c + 1];
         const z01 = grade[r + 1][c];
@@ -750,51 +837,62 @@ export default function RelevoDiagnosticoModal({
         const p11 = projetar(c + 1, r + 1, z11);
         const p01 = projetar(c, r + 1, z01);
 
+        let fillStyle;
         if (estiloVisual === 'bloco_declividade') {
           const decl = declividadeGrid[r]?.[c] ?? 0;
-          if (decl >= 20) ctx.fillStyle = '#7c2d12';
-          else if (decl >= 12) ctx.fillStyle = '#ea580c';
-          else if (decl >= 6) ctx.fillStyle = '#f59e0b';
-          else ctx.fillStyle = '#fde047';
+          if (decl >= 20) fillStyle = '#7c2d12';
+          else if (decl >= 12) fillStyle = '#ea580c';
+          else if (decl >= 6) fillStyle = '#f59e0b';
+          else fillStyle = '#fde047';
         } else {
-          const norm = Math.min(1, Math.max(0, (z00 - altMin) / spanZ));
-          const verde = Math.round(75 + norm * 90);
-          ctx.fillStyle = `rgb(35, ${verde}, 55)`;
+          const zMedio = (z00 + z10 + z01 + z11) / 4;
+          const norm = Math.min(1, Math.max(0, (zMedio - altMin) / spanZ));
+          const verde = Math.round(70 + norm * 105);
+          fillStyle = `rgb(34, ${verde}, 56)`;
         }
 
-        ctx.beginPath();
-        ctx.moveTo(p00.x, p00.y);
-        ctx.lineTo(p10.x, p10.y);
-        ctx.lineTo(p11.x, p11.y);
-        ctx.lineTo(p01.x, p01.y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-        ctx.lineWidth = 0.5;
-        ctx.stroke();
+        const depthMedia = (p00.depth + p10.depth + p11.depth + p01.depth) / 4;
+        quads.push({ p00, p10, p11, p01, fillStyle, depthMedia });
       }
+    }
+
+    // Ordena de trás para frente conforme a rotação atual
+    quads.sort((a, bQuad) => a.depthMedia - bQuad.depthMedia);
+
+    for (const q of quads) {
+      ctx.beginPath();
+      ctx.moveTo(q.p00.x, q.p00.y);
+      ctx.lineTo(q.p10.x, q.p10.y);
+      ctx.lineTo(q.p11.x, q.p11.y);
+      ctx.lineTo(q.p01.x, q.p01.y);
+      ctx.closePath();
+      ctx.fillStyle = q.fillStyle;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
     }
 
     if (estiloVisual === 'curvas_nivel') {
       ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.6;
       for (const curva of curvas) {
         for (const [[x1, y1], [x2, y2]] of curva.segmentos) {
           const a = projetar(x1, y1, curva.cota);
-          const b = projetar(x2, y2, curva.cota);
+          const bPt = projetar(x2, y2, curva.cota);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
+          ctx.lineTo(bPt.x, bPt.y);
           ctx.stroke();
         }
       }
     }
 
     ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1.5;
-    for (let r = 0; r < height; r++) {
-      for (let c = 0; c < width; c++) {
-        const z = grade[r][c];
+    ctx.lineWidth = 1.8;
+    for (let r = b.minR; r <= b.maxR; r++) {
+      for (let c = b.minC; c <= b.maxC; c++) {
+        const z = grade[r]?.[c];
         const dest = fluxoD8[r]?.[c];
         if (z === null || !dest) continue;
         const nz = grade[dest.r]?.[dest.c];
@@ -807,13 +905,80 @@ export default function RelevoDiagnosticoModal({
         ctx.stroke();
       }
     }
-  }, [dadosRelevo, estiloVisual, exageroVertical]);
+  }, [dadosRelevo, estiloVisual, exageroVertical, yawDeg, pitchDeg, zoom3D]);
+
+  useEffect(() => {
+    desenharCena3D();
+  }, [desenharCena3D]);
+
+  const handlePointerDown = (e) => {
+    gestoRef.current.arrastando = true;
+    gestoRef.current.ultimoX = e.clientX;
+    gestoRef.current.ultimoY = e.clientY;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!gestoRef.current.arrastando) return;
+    const dx = e.clientX - gestoRef.current.ultimoX;
+    const dy = e.clientY - gestoRef.current.ultimoY;
+    gestoRef.current.ultimoX = e.clientX;
+    gestoRef.current.ultimoY = e.clientY;
+
+    setYawDeg((prev) => (prev + dx * 0.8) % 360);
+    setPitchDeg((prev) => Math.min(82, Math.max(18, prev + dy * 0.5)));
+  };
+
+  const handlePointerUp = (e) => {
+    gestoRef.current.arrastando = false;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+  };
+
+  const handleWheel = (e) => {
+    e.preventDefault();
+    const fator = e.deltaY < 0 ? 1.15 : 0.87;
+    setZoom3D((prev) => Math.min(5, Math.max(0.6, Number((prev * fator).toFixed(2)))));
+  };
+
+  const handleTouchStart = (e) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      gestoRef.current.distanciaPinchInicial = Math.hypot(dx, dy);
+      gestoRef.current.zoomInicial = zoom3D;
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (e.touches.length === 2 && gestoRef.current.distanciaPinchInicial) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const distAtual = Math.hypot(dx, dy);
+      const ratio = distAtual / gestoRef.current.distanciaPinchInicial;
+      setZoom3D(Math.min(5, Math.max(0.6, Number((gestoRef.current.zoomInicial * ratio).toFixed(2)))));
+    }
+  };
+
+  const handleTouchEnd = () => {
+    gestoRef.current.distanciaPinchInicial = null;
+  };
 
   if (!aberto) return null;
 
   const forrageiraNome = pasto?.forrageira || 'marandu';
   const qtdBebedouros = Array.isArray(agua?.bebedouros) ? agua.bebedouros.length : 0;
   const fonteAgua = agua?.fonte || 'Não informada';
+
+  const btnControleStyle = {
+    padding: '6px 10px',
+    borderRadius: '8px',
+    border: '1px solid #334155',
+    background: '#1e293b',
+    color: '#f8fafc',
+    fontSize: '12px',
+    fontWeight: 700,
+    cursor: 'pointer',
+  };
 
   return (
     <div
@@ -1068,18 +1233,93 @@ export default function RelevoDiagnosticoModal({
               </div>
             </div>
 
-            <canvas
-              ref={canvasRef}
-              width={680}
-              height={360}
+            <div
               style={{
-                width: '100%',
+                background: '#0f172a',
                 borderRadius: '12px',
                 border: '1px solid #1e293b',
-                display: 'block',
+                padding: '8px',
                 marginBottom: '10px',
               }}
-            />
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  marginBottom: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => setYawDeg((prev) => (prev - 25) % 360)}
+                    style={btnControleStyle}
+                  >
+                    ↺ Girar E
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setYawDeg((prev) => (prev + 25) % 360)}
+                    style={btnControleStyle}
+                  >
+                    Girar D ↻
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoom3D((prev) => Math.min(5, Number((prev + 0.35).toFixed(2))))}
+                    style={btnControleStyle}
+                  >
+                    Zoom +
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoom3D((prev) => Math.max(0.6, Number((prev - 0.35).toFixed(2))))}
+                    style={btnControleStyle}
+                  >
+                    Zoom -
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setYawDeg(-35);
+                      setPitchDeg(52);
+                      setZoom3D(1.6);
+                    }}
+                    style={btnControleStyle}
+                  >
+                    Centralizar
+                  </button>
+                </div>
+                <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600 }}>
+                  Arraste para girar · Zoom: {Math.round(zoom3D * 100)}%
+                </span>
+              </div>
+
+              <canvas
+                ref={canvasRef}
+                width={680}
+                height={420}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onWheel={handleWheel}
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                style={{
+                  width: '100%',
+                  height: '340px',
+                  borderRadius: '10px',
+                  display: 'block',
+                  touchAction: 'none',
+                  cursor: 'grab',
+                }}
+              />
+            </div>
 
             <div style={{ fontSize: '12px', color: '#475569', marginBottom: '12px' }}>
               Amarelo: curvas de nível reais · Azul: drenagem calculada por D8 · Sem pontos de falha fictícios.
