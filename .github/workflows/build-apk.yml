@@ -1,4 +1,4 @@
-name: Build APK Debug
+Name: Build APK Debug
 
 on:
   push:
@@ -25,7 +25,18 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-          cache: "gradle"
+          cache: 'gradle'
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Detect project paths
         id: paths
         run: |
@@ -65,7 +76,17 @@ jobs:
         working-directory: ${{ steps.paths.outputs.android_dir }}
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --stacktrace
+          tentativa=1
+          max_tentativas=3
+          until ./gradlew assembleDebug --stacktrace; do
+            if [ "$tentativa" -ge "$max_tentativas" ]; then
+              echo "Falhou apos $max_tentativas tentativas."
+              exit 1
+            fi
+            echo "Falha temporaria no Gradle (tentativa $tentativa/$max_tentativas). Aguardando 15s..."
+            tentativa=$((tentativa + 1))
+            sleep 15
+          done
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
@@ -73,4 +94,3 @@ jobs:
           name: taurinos-debug-apk
           path: ${{ steps.paths.outputs.android_dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
