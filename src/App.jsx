@@ -176,6 +176,13 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
           <path d="M5 20a7 7 0 0 1 14 0" />
         </svg>
       );
+    case 'Configuracoes':
+      return (
+        <svg {...base}>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      );
     case 'gps':
       return (
         <svg {...base}>
@@ -276,6 +283,7 @@ export default function App() {
       'Frigorífico',
       'Relatório',
       'Perfil',
+      'Configuracoes',
       'Piquetes',
       'Pluviometro',
       'Irrigacao',
@@ -833,6 +841,7 @@ export default function App() {
       itens: [
         { id: 'Relatório', label: 'Relatório & Fin.' },
         { id: 'Perfil', label: 'Perfil' },
+        { id: 'Configuracoes', label: 'Configurações' },
       ],
     },
   ];
@@ -1505,31 +1514,6 @@ export default function App() {
             {cabecalhoPadrao}
 
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
-                <IconeAgro tipo="gps" size={18} color={verdeAtivo} />
-                <span>Permissões Nativas do Aparelho</span>
-              </div>
-              <p style={{ margin: '6px 0 12px', fontSize: '13.5px', lineHeight: 1.5, color: '#475569' }}>
-                Autorize localização, câmera e notificações para marcação de áreas em campo, clima local, leitura dorsal e alertas de troca de piquete.
-              </p>
-
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
-                <button type="button" onClick={handleAutorizarGps} style={btnVerdeStyle}>
-                  <IconeAgro tipo="gps" size={16} color="#ffffff" />
-                  <span>GPS ({statusPermissoes.gps})</span>
-                </button>
-                <button type="button" onClick={handleAutorizarCamera} style={btnVerdeStyle}>
-                  <IconeAgro tipo="camera" size={16} color="#ffffff" />
-                  <span>Câmera ({statusPermissoes.camera})</span>
-                </button>
-                <button type="button" onClick={handleAutorizarAlertas} style={btnSecundarioStyle}>
-                  <IconeAgro tipo="alerta" size={16} color="#0f172a" />
-                  <span>Alertas ({statusPermissoes.alertas})</span>
-                </button>
-              </div>
-            </div>
-
-            <div style={cardBrancoStyle}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
                 <IconeAgro tipo="relevo" size={18} color={verdeAtivo} />
                 <span>Relevo e Diagnóstico de Manejo</span>
@@ -2071,6 +2055,37 @@ export default function App() {
                     <option value="ovinos">Ovinos</option>
                   </select>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {telaNormalizada === 'Configuracoes' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
+            {cabecalhoPadrao}
+
+            <div style={cardBrancoStyle}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
+                <IconeAgro tipo="Configuracoes" size={18} color={verdeAtivo} />
+                <span>Permissões Nativas do Aparelho</span>
+              </div>
+              <p style={{ margin: '6px 0 12px', fontSize: '13.5px', lineHeight: 1.5, color: '#475569' }}>
+                Autorize localização, câmera e notificações para marcação de áreas em campo, clima local, leitura dorsal e alertas de troca de piquete.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
+                <button type="button" onClick={handleAutorizarGps} style={btnVerdeStyle}>
+                  <IconeAgro tipo="gps" size={16} color="#ffffff" />
+                  <span>GPS ({statusPermissoes.gps})</span>
+                </button>
+                <button type="button" onClick={handleAutorizarCamera} style={btnVerdeStyle}>
+                  <IconeAgro tipo="camera" size={16} color="#ffffff" />
+                  <span>Câmera ({statusPermissoes.camera})</span>
+                </button>
+                <button type="button" onClick={handleAutorizarAlertas} style={btnSecundarioStyle}>
+                  <IconeAgro tipo="alerta" size={16} color="#0f172a" />
+                  <span>Alertas ({statusPermissoes.alertas})</span>
+                </button>
               </div>
             </div>
           </div>
