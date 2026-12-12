@@ -69,7 +69,7 @@ function pontoDentroPoligono(lat, lng, poligono) {
 }
 
 /**
- * Descompressor nativo de TIFF LZW (Compression = 5, modo packbits TIFF).
+ * Descompressor nativo de TIFF LZW (Compression = 5).
  */
 function descomprimirTiffLzw(bytesComprimidos, expectedByteLength) {
   const CLEAR_CODE = 256;
@@ -79,7 +79,6 @@ function descomprimirTiffLzw(bytesComprimidos, expectedByteLength) {
   let nextCode = 258;
   let maxCode = (1 << codeSize) - 1;
 
-  // Dicionário inicial: cada entrada é um array de bytes
   let dict = [];
   const resetDict = () => {
     codeSize = 9;
@@ -93,7 +92,6 @@ function descomprimirTiffLzw(bytesComprimidos, expectedByteLength) {
 
   resetDict();
 
-  // Leitura de bits MSB-first (padrão TIFF LZW)
   let bitPos = 0;
   const totalBits = bytesComprimidos.length * 8;
 
@@ -129,7 +127,7 @@ function descomprimirTiffLzw(bytesComprimidos, expectedByteLength) {
     } else if (code === nextCode && prevEntry) {
       entry = [...prevEntry, prevEntry[0]];
     } else {
-      throw new Error(`Código LZW inválido (${code}) no strip do GeoTIFF.`);
+      throw new Error(`Código LZW inválido (${code}) no bloco/faixa do GeoTIFF.`);
     }
 
     for (let i = 0; i < entry.length; i++) {
@@ -143,7 +141,6 @@ function descomprimirTiffLzw(bytesComprimidos, expectedByteLength) {
       dict[nextCode] = [...prevEntry, entry[0]];
       nextCode++;
 
-      // Em TIFF LZW, o tamanho do código aumenta um código antes de atingir o limite
       if (nextCode === maxCode && codeSize < 12) {
         codeSize++;
         maxCode = (1 << codeSize) - 1;
@@ -156,8 +153,22 @@ function descomprimirTiffLzw(bytesComprimidos, expectedByteLength) {
   return new Uint8Array(saida);
 }
 
+function aplicarPreditorHorizontal(bytes, larguraLinhas, stepBytes, amostrasPorPixel) {
+  const stride = Math.max(1, stepBytes * amostrasPorPixel);
+  const linhaBytes = larguraLinhas * stride;
+  if (linhaBytes <= 0) return;
+
+  for (let rowOff = 0; rowOff + linhaBytes <= bytes.length; rowOff += linhaBytes) {
+    for (let idx = stride; idx < linhaBytes; idx++) {
+      const prevByte = bytes[rowOff + idx - stride];
+      bytes[rowOff + idx] = (bytes[rowOff + idx] + prevByte) & 0xff;
+    }
+  }
+}
+
 /**
- * Leitor de GeoTIFF sem compressão (1) e com compressão LZW (5) via DataView.
+ * Leitor de GeoTIFF com suporte a strips (faixas) e tiles (blocos),
+ * sem compressão (1) ou com LZW (5).
  */
 function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
   const view = new DataView(arrayBuffer);
@@ -190,6 +201,10 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
   let predictor = 1; // 1 = sem preditor, 2 = horizontal differencing
   let stripOffsets = [];
   let stripByteCounts = [];
+  let tileWidth = 0;
+  let tileLength = 0;
+  let tileOffsets = [];
+  let tileByteCounts = [];
   let noDataValue = null;
 
   const typeSizes = { 1: 1, 2: 1, 3: 2, 4: 4, 11: 4, 12: 8 };
@@ -230,6 +245,10 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
     else if (tag === 277) samplesPerPixel = lerValoresTag(type, count, origemLeitura)[0] || 1;
     else if (tag === 279) stripByteCounts = lerValoresTag(type, count, origemLeitura);
     else if (tag === 317) predictor = lerValoresTag(type, count, origemLeitura)[0] || 1;
+    else if (tag === 322) tileWidth = lerValoresTag(type, count, origemLeitura)[0] || 0;
+    else if (tag === 323) tileLength = lerValoresTag(type, count, origemLeitura)[0] || 0;
+    else if (tag === 324) tileOffsets = lerValoresTag(type, count, origemLeitura);
+    else if (tag === 325) tileByteCounts = lerValoresTag(type, count, origemLeitura);
     else if (tag === 339) sampleFormat = lerValoresTag(type, count, origemLeitura)[0] || 3;
     else if (tag === 42113) {
       let str = '';
@@ -246,8 +265,14 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
   if (compression !== 1 && compression !== 5) {
     throw new Error(`Compressão GeoTIFF ${compression} não suportada pelo leitor nativo.`);
   }
-  if (!width || !height || stripOffsets.length === 0) {
-    throw new Error('Dimensões ou faixas de dados ausentes no GeoTIFF.');
+
+  const usaTiles = tileOffsets.length > 0 && tileWidth > 0 && tileLength > 0;
+  const usaStrips = stripOffsets.length > 0;
+
+  if (!width || !height || (!usaTiles && !usaStrips)) {
+    throw new Error(
+      `Dimensões ou faixas de dados ausentes no GeoTIFF (w=${width}, h=${height}, strips=${stripOffsets.length}, tiles=${tileOffsets.length}, comp=${compression}).`
+    );
   }
 
   const valores = new Float64Array(width * height);
@@ -255,54 +280,100 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
 
   const stepBytes = Math.max(1, Math.floor(bitsPerSample / 8));
   const amostrasPorPixel = Math.max(1, samplesPerPixel);
-  let cursorPixel = 0;
 
-  for (let s = 0; s < stripOffsets.length; s++) {
-    const start = stripOffsets[s];
-    const byteLen = stripByteCounts[s] || 0;
-    if (start + byteLen > view.byteLength) break;
-
-    let stripBytes = new Uint8Array(arrayBuffer, start, byteLen);
-
-    if (compression === 5) {
-      const pixelsRestantes = Math.max(0, valores.length - cursorPixel);
-      const expectedBytes = pixelsRestantes * stepBytes * amostrasPorPixel;
-      stripBytes = descomprimirTiffLzw(stripBytes, expectedBytes);
+  const lerAmostra = (stripView, byteIdx) => {
+    if (bitsPerSample === 32 && sampleFormat === 3) {
+      return stripView.getFloat32(byteIdx, littleEndian);
     }
+    if (bitsPerSample === 16 && sampleFormat === 2) {
+      return stripView.getInt16(byteIdx, littleEndian);
+    }
+    if (bitsPerSample === 16 && sampleFormat === 1) {
+      return stripView.getUint16(byteIdx, littleEndian);
+    }
+    if (bitsPerSample === 8 && sampleFormat === 1) {
+      return stripView.getUint8(byteIdx);
+    }
+    return NaN;
+  };
 
-    const stripView = new DataView(
-      stripBytes.buffer,
-      stripBytes.byteOffset,
-      stripBytes.byteLength
-    );
+  if (usaTiles) {
+    const tilesAcross = Math.ceil(width / tileWidth);
+    const tilesDown = Math.ceil(height / tileLength);
+    const bytesPorBloco = tileWidth * tileLength * stepBytes * amostrasPorPixel;
 
-    if (predictor === 2 && compression === 5) {
-      const linhaBytes = width * stepBytes * amostrasPorPixel;
-      if (linhaBytes > 0) {
-        for (let rowOff = 0; rowOff + linhaBytes <= stripBytes.length; rowOff += linhaBytes) {
-          for (let idx = stepBytes * amostrasPorPixel; idx < linhaBytes; idx++) {
-            const prevByte = stripBytes[rowOff + idx - stepBytes * amostrasPorPixel];
-            stripBytes[rowOff + idx] = (stripBytes[rowOff + idx] + prevByte) & 0xff;
-          }
+    for (let tIdx = 0; tIdx < tileOffsets.length; tIdx++) {
+      const start = tileOffsets[tIdx];
+      const byteLen = tileByteCounts[tIdx] || 0;
+      if (start + byteLen > view.byteLength || byteLen === 0) continue;
+
+      let blocoBytes = new Uint8Array(arrayBuffer, start, byteLen);
+      if (compression === 5) {
+        blocoBytes = descomprimirTiffLzw(blocoBytes, bytesPorBloco);
+      }
+      if (predictor === 2 && compression === 5) {
+        aplicarPreditorHorizontal(blocoBytes, tileWidth, stepBytes, amostrasPorPixel);
+      }
+
+      const blocoView = new DataView(
+        blocoBytes.buffer,
+        blocoBytes.byteOffset,
+        blocoBytes.byteLength
+      );
+
+      const tCol = tIdx % tilesAcross;
+      const tRow = Math.floor(tIdx / tilesAcross);
+      if (tRow >= tilesDown) break;
+
+      const origemCol = tCol * tileWidth;
+      const origemRow = tRow * tileLength;
+
+      for (let ty = 0; ty < tileLength; ty++) {
+        const r = origemRow + ty;
+        if (r >= height) break;
+        for (let tx = 0; tx < tileWidth; tx++) {
+          const c = origemCol + tx;
+          if (c >= width) break;
+          const idxLocal = (ty * tileWidth + tx) * stepBytes * amostrasPorPixel;
+          if (idxLocal + stepBytes > blocoBytes.length) continue;
+          let val = lerAmostra(blocoView, idxLocal);
+          if (noDataValue !== null && val === noDataValue) val = NaN;
+          valores[r * width + c] = val;
         }
       }
     }
+  } else {
+    let cursorPixel = 0;
+    for (let s = 0; s < stripOffsets.length; s++) {
+      const start = stripOffsets[s];
+      const byteLen = stripByteCounts[s] || 0;
+      if (start + byteLen > view.byteLength) break;
 
-    const totalAmostras = Math.floor(stripBytes.byteLength / (stepBytes * amostrasPorPixel));
-    for (let k = 0; k < totalAmostras && cursorPixel < valores.length; k++) {
-      const pOffset = k * stepBytes * amostrasPorPixel;
-      let val = NaN;
-      if (bitsPerSample === 32 && sampleFormat === 3) {
-        val = stripView.getFloat32(pOffset, littleEndian);
-      } else if (bitsPerSample === 16 && sampleFormat === 2) {
-        val = stripView.getInt16(pOffset, littleEndian);
-      } else if (bitsPerSample === 16 && sampleFormat === 1) {
-        val = stripView.getUint16(pOffset, littleEndian);
-      } else if (bitsPerSample === 8 && sampleFormat === 1) {
-        val = stripView.getUint8(pOffset);
+      let stripBytes = new Uint8Array(arrayBuffer, start, byteLen);
+
+      if (compression === 5) {
+        const pixelsRestantes = Math.max(0, valores.length - cursorPixel);
+        const expectedBytes = pixelsRestantes * stepBytes * amostrasPorPixel;
+        stripBytes = descomprimirTiffLzw(stripBytes, expectedBytes);
       }
-      if (noDataValue !== null && val === noDataValue) val = NaN;
-      valores[cursorPixel++] = val;
+
+      if (predictor === 2 && compression === 5) {
+        aplicarPreditorHorizontal(stripBytes, width, stepBytes, amostrasPorPixel);
+      }
+
+      const stripView = new DataView(
+        stripBytes.buffer,
+        stripBytes.byteOffset,
+        stripBytes.byteLength
+      );
+
+      const totalAmostras = Math.floor(stripBytes.byteLength / (stepBytes * amostrasPorPixel));
+      for (let k = 0; k < totalAmostras && cursorPixel < valores.length; k++) {
+        const pOffset = k * stepBytes * amostrasPorPixel;
+        let val = lerAmostra(stripView, pOffset);
+        if (noDataValue !== null && val === noDataValue) val = NaN;
+        valores[cursorPixel++] = val;
+      }
     }
   }
 
