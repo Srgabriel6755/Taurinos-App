@@ -1,4 +1,3 @@
-// src/App.jsx
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ClimaSincronizado from './components/ClimaSincronizado';
 import MapaGpsPasto from './components/MapaGpsPasto';
@@ -75,7 +74,7 @@ function formatarDataBr(dataIso) {
     const [a, m, d] = txt.split('-');
     return `${d}/${m}/${a}`;
   }
-  return txt || '10/12/2026';
+  return txt || '12/12/2026';
 }
 
 function calcularDiasEntreDatas(dataInicioIso, dataFimIso) {
@@ -272,6 +271,14 @@ export default function App() {
   const avisoTimerRef = useRef(null);
   const avisosEnviadosRef = useRef(new Set());
 
+  const apiKeyOpenTopography = useMemo(() => {
+    try {
+      return (import.meta && import.meta.env && import.meta.env.VITE_OPENTOPOGRAPHY_API_KEY) || '';
+    } catch {
+      return '';
+    }
+  }, []);
+
   const [telaAtiva, setTelaAtiva] = useState(() => {
     const t = salvo?.telaAtiva;
     const validas = [
@@ -383,6 +390,7 @@ export default function App() {
       ? salvo.mapa
       : {
           pontosContorno: [],
+          pontosConfinamento: [],
           nomesContorno: [],
           pols: [],
           nomes: [],
@@ -393,6 +401,7 @@ export default function App() {
           areaTotalHa: 0,
           areaUtilHa: 0,
           areaRotacaoHa: 0,
+          areaConfinamentoHa: 0,
           camada: 'satelite',
         }
   );
@@ -780,7 +789,11 @@ export default function App() {
     }
     setCoordsAtuais({ lat: res.lat, lng: res.lng, accuracy: res.accuracy });
     setStatusPermissoes((prev) => ({ ...prev, gps: 'Autorizado' }));
-    notificar(`GPS autorizado: ${res.lat.toFixed(4)}, ${res.lng.toFixed(4)}`);
+    notificar(
+      Number.isFinite(res.accuracy)
+        ? `GPS autorizado: ${res.lat.toFixed(4)}, ${res.lng.toFixed(4)} (±${Math.round(res.accuracy)} m)`
+        : `GPS autorizado: ${res.lat.toFixed(4)}, ${res.lng.toFixed(4)}`
+    );
   };
 
   const handleAutorizarCamera = async () => {
@@ -1397,12 +1410,12 @@ export default function App() {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '16px', paddingTop: '14px', borderTop: `1px solid ${bordaSuave}` }}>
                   <button type="button" onClick={() => zDT('MapaGpsPasto')} style={btnVerdeStyle}>
                     <IconeAgro tipo="MapaGpsPasto" size={15} color="#ffffff" />
-                    <span>Mapa & Piquetes</span>
+                    <span>Mapa &amp; Piquetes</span>
                     <IconeAgro tipo="setaDireita" size={15} color="#ffffff" />
                   </button>
                   <button type="button" onClick={() => zDT('ManejoClima')} style={btnSecundarioStyle}>
                     <IconeAgro tipo="ManejoClima" size={15} color="#334155" />
-                    <span>Clima & Irrigação</span>
+                    <span>Clima &amp; Irrigação</span>
                   </button>
                 </div>
               </div>
@@ -1502,11 +1515,10 @@ export default function App() {
               pasto={pasto}
               setPasto={setPasto}
               especie={especie}
-              relevo={relevo}
-              setRelevo={setRelevo}
               coordsAtuais={coordsAtuais}
               setCoordsAtuais={setCoordsAtuais}
               onVoltarModulos={() => zDT('Inicio')}
+              onLimparTudo={() => {}}
             />
           </div>
         )}
@@ -2117,6 +2129,7 @@ export default function App() {
         }}
         relevo={relevo}
         setRelevo={setRelevo}
+        apiKeyOpenTopography={apiKeyOpenTopography}
       />
     </div>
   );

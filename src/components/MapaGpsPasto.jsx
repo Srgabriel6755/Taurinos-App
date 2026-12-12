@@ -1,5 +1,4 @@
-// src/components/MapaGpsPasto.jsx
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 function toNum(valor, padrao = 0) {
   if (typeof valor === 'number') return Number.isFinite(valor) ? valor : padrao;
@@ -373,8 +372,6 @@ export default function MapaGpsPasto({
   pasto = {},
   setPasto = () => {},
   especie = 'bovinos',
-  relevo = 'plano',
-  setRelevo = () => {},
   coordsAtuais = null,
   setCoordsAtuais = () => {},
   onVoltarModulos = () => {},
@@ -387,6 +384,7 @@ export default function MapaGpsPasto({
   const miraRef = useRef({ lat: -20.511, lng: -54.636 });
   const notificarRef = useRef(notificar);
   const setMapaRef = useRef(setMapa);
+  const setCoordsAtuaisRef = useRef(setCoordsAtuais);
 
   useEffect(() => {
     notificarRef.current = notificar;
@@ -396,18 +394,23 @@ export default function MapaGpsPasto({
     setMapaRef.current = setMapa;
   }, [setMapa]);
 
+  useEffect(() => {
+    setCoordsAtuaisRef.current = setCoordsAtuais;
+  }, [setCoordsAtuais]);
+
   const [leafletPronto, setLeafletPronto] = useState(false);
+  const [buscandoGps, setBuscandoGps] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
   const [gavetaExpandida, setGavetaExpandida] = useState(true);
 
   // Modal de busca por título (CAR / SIGEF / CCIR)
   const [modalBuscaAberto, setModalBuscaAberto] = useState(false);
-  const [etapaBusca, setEtapaBusca] = useState('escolher'); // 'escolher' | 'digitar'
-  const [tipoCodigoSelecionado, setTipoCodigoSelecionado] = useState('CAR'); // 'CAR' | 'SIGEF' | 'CCIR'
+  const [etapaBusca, setEtapaBusca] = useState('escolher');
+  const [tipoCodigoSelecionado, setTipoCodigoSelecionado] = useState('CAR');
   const [numeroTituloInput, setNumeroTituloInput] = useState('');
   const [buscandoTitulo, setBuscandoTitulo] = useState(false);
 
-  // Modal de busca por localização (nome do lugar/fazenda/município ou coordenadas lat/lng)
+  // Modal de busca por localização
   const [modalLocalizacaoAberto, setModalLocalizacaoAberto] = useState(false);
   const [localizacaoInput, setLocalizacaoInput] = useState('');
   const [buscandoLocalizacao, setBuscandoLocalizacao] = useState(false);
@@ -463,6 +466,62 @@ export default function MapaGpsPasto({
   useEffect(() => {
     miraRef.current = miraCentro;
   }, [miraCentro]);
+
+  const obterPosicaoGps = useCallback(({ centralizarMapa = true, notificarSucesso = true } = {}) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      notificarRef.current('GPS (navigator.geolocation) não disponível neste dispositivo.', true);
+      return;
+    }
+
+    setBuscandoGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setBuscandoGps(false);
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const accuracy = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
+
+        const novaCoord = { lat, lng, ...(accuracy !== null ? { accuracy } : {}) };
+        setCoordsAtuaisRef.current(novaCoord);
+        miraRef.current = { lat, lng };
+        setMiraCentro({ lat, lng });
+
+        if (centralizarMapa && mapInstanceRef.current) {
+          mapInstanceRef.current.setView([lat, lng], 17, { animate: true });
+        }
+
+        if (notificarSucesso) {
+          notificarRef.current(
+            accuracy !== null
+              ? `GPS atualizado (${lat}, ${lng}) · Precisão: ${accuracy} m.`
+              : `GPS atualizado (${lat}, ${lng}).`
+          );
+        }
+      },
+      (err) => {
+        setBuscandoGps(false);
+        const msg =
+          err?.code === 1
+            ? 'Permissão de localização negada. Ative o GPS e a permissão do navegador/app.'
+            : err?.code === 3
+            ? 'Tempo esgotado ao buscar sinal de GPS. Tente novamente em área aberta.'
+            : `Não foi possível obter o GPS (${err?.message || 'erro desconhecido'}).`;
+        notificarRef.current(msg, true);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 0,
+      }
+    );
+  }, []);
+
+  // Busca inicial do GPS ao abrir o mapa caso ainda não haja coordenadas salvas
+  useEffect(() => {
+    if (!coordsAtuais) {
+      obterPosicaoGps({ centralizarMapa: true, notificarSucesso: false });
+    }
+  }, [coordsAtuais, obterPosicaoGps]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -758,7 +817,6 @@ export default function MapaGpsPasto({
     piquetesGerados,
   ]);
 
-  // Busca propriedade por CAR, SIGEF ou CCIR e já exibe a Área Total em verde com os hectares
   const handleExecutarBuscaTitulo = async (e) => {
     if (e) e.preventDefault();
     const codigoLimpo = String(numeroTituloInput || '').trim();
@@ -804,17 +862,11 @@ export default function MapaGpsPasto({
       }
 
       if (!resultado) {
-        resultado = montarPoligonoPorCodigoTitulo(
-          tipoCodigoSelecionado,
-          codigoLimpo,
-          baseAtual
-        );
+        resultado = montarPoligonoPorCodigoTitulo(tipoCodigoSelecionado, codigoLimpo, baseAtual);
       }
 
       const areaFinalHa =
-        resultado.areaHa > 0
-          ? resultado.areaHa
-          : calcularAreaHectaresPoligono(resultado.pontos);
+        resultado.areaHa > 0 ? resultado.areaHa : calcularAreaHectaresPoligono(resultado.pontos);
 
       setModoMarcacao('area_total');
       setPontosAtivos(resultado.pontos);
@@ -838,12 +890,9 @@ export default function MapaGpsPasto({
 
       setPasto((prev) => ({
         ...prev,
-        ccir:
-          tipoCodigoSelecionado === 'CCIR' ? codigoLimpo : prev?.ccir || '',
-        car:
-          tipoCodigoSelecionado === 'CAR' ? codigoLimpo : prev?.car || '',
-        sigef:
-          tipoCodigoSelecionado === 'SIGEF' ? codigoLimpo : prev?.sigef || '',
+        ccir: tipoCodigoSelecionado === 'CCIR' ? codigoLimpo : prev?.ccir || '',
+        car: tipoCodigoSelecionado === 'CAR' ? codigoLimpo : prev?.car || '',
+        sigef: tipoCodigoSelecionado === 'SIGEF' ? codigoLimpo : prev?.sigef || '',
       }));
 
       if (mapInstanceRef.current && resultado.pontos.length >= 3 && window.L) {
@@ -863,7 +912,6 @@ export default function MapaGpsPasto({
     }
   };
 
-  // Busca propriedade rural por localização (endereço, distrito, fazenda, município ou lat/lng)
   const handleExecutarBuscaLocalizacao = async (e) => {
     if (e) e.preventDefault();
     const consulta = String(localizacaoInput || '').trim();
@@ -874,7 +922,6 @@ export default function MapaGpsPasto({
 
     setBuscandoLocalizacao(true);
     try {
-      // 1. Verifica se o usuário digitou latitude e longitude diretamente
       const coordsDiretas = extrairCoordenadasTexto(consulta);
       if (coordsDiretas) {
         miraRef.current = coordsDiretas;
@@ -888,7 +935,6 @@ export default function MapaGpsPasto({
         return;
       }
 
-      // 2. Busca endereço/localidade rural via Nominatim (OpenStreetMap)
       const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(
         consulta
       )}`;
@@ -903,7 +949,10 @@ export default function MapaGpsPasto({
 
       const lista = await resp.json();
       if (!Array.isArray(lista) || lista.length === 0) {
-        notificar('Localização não encontrada. Tente incluir o município e o estado (ex.: Águas Claras, MS).', true);
+        notificar(
+          'Localização não encontrada. Tente incluir o município e o estado (ex.: Águas Claras, MS).',
+          true
+        );
         return;
       }
 
@@ -1271,27 +1320,8 @@ export default function MapaGpsPasto({
     notificar('Área verde, área laranja, estruturas, praças e piquetes limpos.');
   };
 
-  const handleCentralizarGps = async () => {
-    if (!navigator?.geolocation) {
-      notificar('GPS não disponível neste dispositivo.', true);
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        setCoordsAtuais({ lat, lng, accuracy: pos.coords.accuracy });
-        setMiraCentro({ lat, lng });
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.setView([lat, lng], 17);
-        }
-        notificar('Mapa centralizado na sua posição GPS.');
-      },
-      () => {
-        notificar('Permissão de localização negada ou indisponível.', true);
-      },
-      { enableHighAccuracy: true, timeout: 7000 }
-    );
+  const handleCentralizarGps = () => {
+    obterPosicaoGps({ centralizarMapa: true, notificarSucesso: true });
   };
 
   return (
@@ -1372,6 +1402,7 @@ export default function MapaGpsPasto({
           }}
         >
           {miraCentro.lat.toFixed(5)}, {miraCentro.lng.toFixed(5)}
+          {Number.isFinite(coordsAtuais?.accuracy) ? ` · ±${Math.round(coordsAtuais.accuracy)}m` : ''}
         </div>
       </div>
 
@@ -1456,21 +1487,22 @@ export default function MapaGpsPasto({
           <button
             type="button"
             aria-label="Centralizar no GPS"
+            disabled={buscandoGps}
             onClick={handleCentralizarGps}
             style={{
               width: '42px',
               height: '42px',
               borderRadius: '999px',
               border: '1px solid rgba(255,255,255,0.25)',
-              background: 'rgba(15, 23, 42, 0.88)',
+              background: buscandoGps ? '#0284c7' : 'rgba(15, 23, 42, 0.88)',
               color: '#ffffff',
-              fontSize: '15px',
-              fontWeight: 700,
+              fontSize: '13px',
+              fontWeight: 800,
               cursor: 'pointer',
               boxShadow: '0 4px 14px rgba(0,0,0,0.28)',
             }}
           >
-            GPS
+            {buscandoGps ? '...' : 'GPS'}
           </button>
 
           <button
@@ -1516,7 +1548,6 @@ export default function MapaGpsPasto({
                 LOCALIZAR PROPRIEDADE
               </div>
 
-              {/* Opção 1: Buscar por número do título (CAR / SIGEF / CCIR) */}
               <button
                 type="button"
                 onClick={() => {
@@ -1539,7 +1570,6 @@ export default function MapaGpsPasto({
                 Buscar por título (CAR / SIGEF / CCIR)
               </button>
 
-              {/* Opção 2: Buscar por localização (município, fazenda ou coordenadas) */}
               <button
                 type="button"
                 onClick={() => {
@@ -1699,7 +1729,9 @@ export default function MapaGpsPasto({
                     setPontosAtivos(
                       Array.isArray(mapa?.pontosConfinamento) ? mapa.pontosConfinamento : []
                     );
-                    notificar('Modo Área de Confinamento (Laranja) ativo. Marque onde ficarão os piquetes.');
+                    notificar(
+                      'Modo Área de Confinamento (Laranja) ativo. Marque onde ficarão os piquetes.'
+                    );
                   }}
                   style={{
                     padding: '9px 11px',
@@ -1774,7 +1806,6 @@ export default function MapaGpsPasto({
         </div>
       </div>
 
-      {/* Modal em 2 etapas: 1) Escolher CAR / SIGEF / CCIR -> 2) Digitar número do título e buscar */}
       {modalBuscaAberto && (
         <div
           style={{
@@ -1955,7 +1986,6 @@ export default function MapaGpsPasto({
         </div>
       )}
 
-      {/* Modal de Busca por Localização (município, distrito, fazenda ou coordenadas) */}
       {modalLocalizacaoAberto && (
         <div
           style={{
@@ -1985,9 +2015,7 @@ export default function MapaGpsPasto({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontSize: '15px', fontWeight: 800 }}>
-                Buscar por Localização
-              </div>
+              <div style={{ fontSize: '15px', fontWeight: 800 }}>Buscar por Localização</div>
               <button
                 type="button"
                 onClick={() => setModalLocalizacaoAberto(false)}
@@ -2195,7 +2223,8 @@ export default function MapaGpsPasto({
               </div>
             </div>
             <div style={{ textAlign: 'right', fontSize: '12px', fontWeight: 700, color: '#16a34a' }}>
-              Área Total: {formatHa(areaTotalPropriedadeHa)} · {gavetaExpandida ? 'Recolher ▼' : 'Arrastar ▲'}
+              Área Total: {formatHa(areaTotalPropriedadeHa)} ·{' '}
+              {gavetaExpandida ? 'Recolher ▼' : 'Arrastar ▲'}
             </div>
           </div>
         </button>
@@ -2327,7 +2356,8 @@ export default function MapaGpsPasto({
                   style={{
                     padding: '9px 10px',
                     borderRadius: '10px',
-                    border: sistemaManejo === 'rotacionado' ? '2px solid #ea580c' : '1px solid #cbd5e1',
+                    border:
+                      sistemaManejo === 'rotacionado' ? '2px solid #ea580c' : '1px solid #cbd5e1',
                     background: sistemaManejo === 'rotacionado' ? '#fff7ed' : '#ffffff',
                     fontWeight: 800,
                     fontSize: '12.5px',
@@ -2342,7 +2372,8 @@ export default function MapaGpsPasto({
                   style={{
                     padding: '9px 10px',
                     borderRadius: '10px',
-                    border: sistemaManejo === 'confinamento' ? '2px solid #ea580c' : '1px solid #cbd5e1',
+                    border:
+                      sistemaManejo === 'confinamento' ? '2px solid #ea580c' : '1px solid #cbd5e1',
                     background: sistemaManejo === 'confinamento' ? '#fff7ed' : '#ffffff',
                     fontWeight: 800,
                     fontSize: '12.5px',
@@ -2355,7 +2386,9 @@ export default function MapaGpsPasto({
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}>
+                  <label
+                    style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}
+                  >
                     Lotação (UA/ha)
                   </label>
                   <input
@@ -2375,7 +2408,9 @@ export default function MapaGpsPasto({
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}>
+                  <label
+                    style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}
+                  >
                     Peso médio (kg)
                   </label>
                   <input
@@ -2395,7 +2430,9 @@ export default function MapaGpsPasto({
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}>
+                  <label
+                    style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}
+                  >
                     Dias/piquete
                   </label>
                   <input
@@ -2417,7 +2454,9 @@ export default function MapaGpsPasto({
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}>
+                <label
+                  style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}
+                >
                   {sistemaManejo === 'rotacionado'
                     ? 'Quantidade de gados no rotacionado (cabeças)'
                     : 'Quantidade de gados no confinamento (cabeças)'}
@@ -2436,7 +2475,9 @@ export default function MapaGpsPasto({
                     marginTop: '3px',
                     padding: '8px 10px',
                     borderRadius: '8px',
-                    border: simulacaoManejo.excedeCapacidade ? '2px solid #dc2626' : '1px solid #cbd5e1',
+                    border: simulacaoManejo.excedeCapacidade
+                      ? '2px solid #dc2626'
+                      : '1px solid #cbd5e1',
                     background: simulacaoManejo.excedeCapacidade ? '#fef2f2' : '#ffffff',
                     fontSize: '13.5px',
                     fontWeight: 800,
@@ -2447,7 +2488,9 @@ export default function MapaGpsPasto({
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}>
+                <label
+                  style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}
+                >
                   Quantos piquetes você quer gerar na área laranja?
                 </label>
                 <div style={{ display: 'flex', gap: '8px', marginTop: '3px' }}>
@@ -2520,8 +2563,8 @@ export default function MapaGpsPasto({
                 >
                   <strong>Aviso de Manejo Nutricional:</strong> Espaço de{' '}
                   <strong>{formatM2(simulacaoManejo.m2PorPiquete)}</strong> por piquete é muito
-                  confortável para <strong>{simulacaoManejo.qtdAnimaisInformada} animais</strong> (dá{' '}
-                  <strong>{formatM2(simulacaoManejo.m2PorCabecaNoPiquete)} por cabeça</strong>).
+                  confortável para <strong>{simulacaoManejo.qtdAnimaisInformada} animais</strong>{' '}
+                  (dá <strong>{formatM2(simulacaoManejo.m2PorCabecaNoPiquete)} por cabeça</strong>).
                   Porém, o capim dos <strong>{simulacaoManejo.numPiquetesEscolhido} piquetes</strong>{' '}
                   vai acabar rápido. Para segurar esse lote, você precisará{' '}
                   <strong>
@@ -2573,7 +2616,9 @@ export default function MapaGpsPasto({
                 >
                   <div>
                     <strong>Gado em cada piquete (confinamento):</strong>{' '}
-                    <strong>{simulacaoManejo.cabecasPorPiqueteConfinamento} cabeças por piquete</strong>{' '}
+                    <strong>
+                      {simulacaoManejo.cabecasPorPiqueteConfinamento} cabeças por piquete
+                    </strong>{' '}
                     ({simulacaoManejo.qtdAnimaisInformada} cabeças distribuídas nos{' '}
                     {simulacaoManejo.numPiquetesEscolhido} piquetes).
                   </div>
