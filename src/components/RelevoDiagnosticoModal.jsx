@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 const FONTE_OFICIAL = 'ANADEM (ANA/UFRGS) via OpenTopography';
 const RESOLUCAO_OFICIAL = '30 m';
+const MARGEM_MINIMA_METROS = 270;
 
 function toNum(v, fallback = NaN) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : fallback;
@@ -68,11 +69,102 @@ function pontoDentroPoligono(lat, lng, poligono) {
 }
 
 /**
- * Leitor nativo de GeoTIFF (sem compressão) via DataView.
- * Se o arquivo vier comprimido, lança erro explícito.
+ * Descompressor nativo de TIFF LZW (Compression = 5, modo packbits TIFF).
+ */
+function descomprimirTiffLzw(bytesComprimidos, expectedByteLength) {
+  const CLEAR_CODE = 256;
+  const EOI_CODE = 257;
+
+  let codeSize = 9;
+  let nextCode = 258;
+  let maxCode = (1 << codeSize) - 1;
+
+  // Dicionário inicial: cada entrada é um array de bytes
+  let dict = [];
+  const resetDict = () => {
+    codeSize = 9;
+    nextCode = 258;
+    maxCode = (1 << codeSize) - 1;
+    dict = [];
+    for (let i = 0; i < 256; i++) {
+      dict[i] = [i];
+    }
+  };
+
+  resetDict();
+
+  // Leitura de bits MSB-first (padrão TIFF LZW)
+  let bitPos = 0;
+  const totalBits = bytesComprimidos.length * 8;
+
+  const readCode = () => {
+    if (bitPos + codeSize > totalBits) return EOI_CODE;
+    let code = 0;
+    for (let i = 0; i < codeSize; i++) {
+      const byteIdx = (bitPos + i) >> 3;
+      const bitIdx = 7 - ((bitPos + i) & 7);
+      const bit = (bytesComprimidos[byteIdx] >> bitIdx) & 1;
+      code = (code << 1) | bit;
+    }
+    bitPos += codeSize;
+    return code;
+  };
+
+  const saida = [];
+  let prevEntry = null;
+
+  while (true) {
+    const code = readCode();
+    if (code === EOI_CODE) break;
+
+    if (code === CLEAR_CODE) {
+      resetDict();
+      prevEntry = null;
+      continue;
+    }
+
+    let entry;
+    if (code < nextCode && dict[code]) {
+      entry = dict[code];
+    } else if (code === nextCode && prevEntry) {
+      entry = [...prevEntry, prevEntry[0]];
+    } else {
+      throw new Error(`Código LZW inválido (${code}) no strip do GeoTIFF.`);
+    }
+
+    for (let i = 0; i < entry.length; i++) {
+      saida.push(entry[i]);
+      if (expectedByteLength && saida.length >= expectedByteLength) {
+        return new Uint8Array(saida);
+      }
+    }
+
+    if (prevEntry !== null && nextCode < 4096) {
+      dict[nextCode] = [...prevEntry, entry[0]];
+      nextCode++;
+
+      // Em TIFF LZW, o tamanho do código aumenta um código antes de atingir o limite
+      if (nextCode === maxCode && codeSize < 12) {
+        codeSize++;
+        maxCode = (1 << codeSize) - 1;
+      }
+    }
+
+    prevEntry = entry;
+  }
+
+  return new Uint8Array(saida);
+}
+
+/**
+ * Leitor de GeoTIFF sem compressão (1) e com compressão LZW (5) via DataView.
  */
 function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
   const view = new DataView(arrayBuffer);
+  if (view.byteLength < 8) {
+    throw new Error('Resposta recebida vazia ou truncada.');
+  }
+
   const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1));
   const littleEndian = magic === 'II';
   if (!littleEndian && magic !== 'MM') {
@@ -84,13 +176,18 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
   }
 
   const ifdOffset = view.getUint32(4, littleEndian);
+  if (ifdOffset + 2 > view.byteLength) {
+    throw new Error('Cabeçalho IFD inválido no GeoTIFF.');
+  }
   const numEntries = view.getUint16(ifdOffset, littleEndian);
 
   let width = 0;
   let height = 0;
   let bitsPerSample = 32;
+  let samplesPerPixel = 1;
   let sampleFormat = 3; // 3 = IEEE float, 1 = unsigned int, 2 = signed int
-  let compression = 1; // 1 = sem compressão
+  let compression = 1; // 1 = sem compressão, 5 = LZW
+  let predictor = 1; // 1 = sem preditor, 2 = horizontal differencing
   let stripOffsets = [];
   let stripByteCounts = [];
   let noDataValue = null;
@@ -130,7 +227,9 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
     else if (tag === 258) bitsPerSample = lerValoresTag(type, count, origemLeitura)[0] || 32;
     else if (tag === 259) compression = lerValoresTag(type, count, origemLeitura)[0] || 1;
     else if (tag === 273) stripOffsets = lerValoresTag(type, count, origemLeitura);
+    else if (tag === 277) samplesPerPixel = lerValoresTag(type, count, origemLeitura)[0] || 1;
     else if (tag === 279) stripByteCounts = lerValoresTag(type, count, origemLeitura);
+    else if (tag === 317) predictor = lerValoresTag(type, count, origemLeitura)[0] || 1;
     else if (tag === 339) sampleFormat = lerValoresTag(type, count, origemLeitura)[0] || 3;
     else if (tag === 42113) {
       let str = '';
@@ -144,8 +243,8 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
     }
   }
 
-  if (compression !== 1) {
-    throw new Error(`GeoTIFF comprimido (compressão ${compression}) não suportado pelo leitor nativo.`);
+  if (compression !== 1 && compression !== 5) {
+    throw new Error(`Compressão GeoTIFF ${compression} não suportada pelo leitor nativo.`);
   }
   if (!width || !height || stripOffsets.length === 0) {
     throw new Error('Dimensões ou faixas de dados ausentes no GeoTIFF.');
@@ -154,25 +253,53 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
   const valores = new Float64Array(width * height);
   valores.fill(NaN);
 
+  const stepBytes = Math.max(1, Math.floor(bitsPerSample / 8));
+  const amostrasPorPixel = Math.max(1, samplesPerPixel);
   let cursorPixel = 0;
+
   for (let s = 0; s < stripOffsets.length; s++) {
     const start = stripOffsets[s];
     const byteLen = stripByteCounts[s] || 0;
-    const stepBytes = Math.max(1, Math.floor(bitsPerSample / 8));
-    const numSamples = Math.floor(byteLen / stepBytes);
+    if (start + byteLen > view.byteLength) break;
 
-    for (let k = 0; k < numSamples && cursorPixel < valores.length; k++) {
-      const pOffset = start + k * stepBytes;
-      if (pOffset + stepBytes > view.byteLength) break;
+    let stripBytes = new Uint8Array(arrayBuffer, start, byteLen);
+
+    if (compression === 5) {
+      const pixelsRestantes = Math.max(0, valores.length - cursorPixel);
+      const expectedBytes = pixelsRestantes * stepBytes * amostrasPorPixel;
+      stripBytes = descomprimirTiffLzw(stripBytes, expectedBytes);
+    }
+
+    const stripView = new DataView(
+      stripBytes.buffer,
+      stripBytes.byteOffset,
+      stripBytes.byteLength
+    );
+
+    if (predictor === 2 && compression === 5) {
+      const linhaBytes = width * stepBytes * amostrasPorPixel;
+      if (linhaBytes > 0) {
+        for (let rowOff = 0; rowOff + linhaBytes <= stripBytes.length; rowOff += linhaBytes) {
+          for (let idx = stepBytes * amostrasPorPixel; idx < linhaBytes; idx++) {
+            const prevByte = stripBytes[rowOff + idx - stepBytes * amostrasPorPixel];
+            stripBytes[rowOff + idx] = (stripBytes[rowOff + idx] + prevByte) & 0xff;
+          }
+        }
+      }
+    }
+
+    const totalAmostras = Math.floor(stripBytes.byteLength / (stepBytes * amostrasPorPixel));
+    for (let k = 0; k < totalAmostras && cursorPixel < valores.length; k++) {
+      const pOffset = k * stepBytes * amostrasPorPixel;
       let val = NaN;
       if (bitsPerSample === 32 && sampleFormat === 3) {
-        val = view.getFloat32(pOffset, littleEndian);
+        val = stripView.getFloat32(pOffset, littleEndian);
       } else if (bitsPerSample === 16 && sampleFormat === 2) {
-        val = view.getInt16(pOffset, littleEndian);
+        val = stripView.getInt16(pOffset, littleEndian);
       } else if (bitsPerSample === 16 && sampleFormat === 1) {
-        val = view.getUint16(pOffset, littleEndian);
+        val = stripView.getUint16(pOffset, littleEndian);
       } else if (bitsPerSample === 8 && sampleFormat === 1) {
-        val = view.getUint8(pOffset);
+        val = stripView.getUint8(pOffset);
       }
       if (noDataValue !== null && val === noDataValue) val = NaN;
       valores[cursorPixel++] = val;
@@ -408,8 +535,16 @@ export default function RelevoDiagnosticoModal({
       const lngMinPoly = Math.min(...lngs);
       const lngMaxPoly = Math.max(...lngs);
 
-      const margemLat = Math.max(0.0005, (latMaxPoly - latMinPoly) * 0.1);
-      const margemLng = Math.max(0.0005, (lngMaxPoly - lngMinPoly) * 0.1);
+      const latRef = (latMinPoly + latMaxPoly) / 2 || -20.5;
+      const degLatPorMetro = 1 / 110540;
+      const cosLat = Math.max(0.25, Math.cos((latRef * Math.PI) / 180));
+      const degLngPorMetro = 1 / (111320 * cosLat);
+
+      const margemLatMin = MARGEM_MINIMA_METROS * degLatPorMetro;
+      const margemLngMin = MARGEM_MINIMA_METROS * degLngPorMetro;
+
+      const margemLat = Math.max(margemLatMin, (latMaxPoly - latMinPoly) * 0.15);
+      const margemLng = Math.max(margemLngMin, (lngMaxPoly - lngMinPoly) * 0.15);
 
       const southNum = Number((latMinPoly - margemLat).toFixed(6));
       const northNum = Number((latMaxPoly + margemLat).toFixed(6));
