@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ClimaSincronizado from './components/ClimaSincronizado';
 import MapaGpsPasto from './components/MapaGpsPasto';
 import ModuloFrigorifico from './components/ModuloFrigorifico';
+import RelevoDiagnosticoModal from './components/RelevoDiagnosticoModal';
 import TelaAtualizacaoApp from './components/TelaAtualizacaoApp';
 import {
   FORRAGEIRAS_MANEJO,
@@ -306,6 +307,7 @@ export default function App() {
 
   const [especie, setEspecie] = useState(salvo?.especie || 'bovinos');
   const [relevo, setRelevo] = useState(salvo?.relevo || 'plano');
+  const [modalRelevoAberto, setModalRelevoAberto] = useState(false);
   const [aviso, setAviso] = useState(null);
 
   const [produtorNome, setProdutorNome] = useState(salvo?.produtorNome || 'Gabriel');
@@ -1523,7 +1525,8 @@ export default function App() {
               </label>
               <select value={relevo} onChange={(e) => setRelevo(e.target.value)} style={{ ...inputStyle, marginBottom: '12px' }}>
                 <option value="plano">Plano / Tabuleiro</option>
-                <option value="acidentado">Acidentado / Íngreme</option>
+                <option value="ondulado">Ondulado / Declividade Moderada</option>
+                <option value="ingreme">Muito Íngreme / Forte Declive</option>
               </select>
 
               <div style={{ background: '#f8fafc', borderLeft: `4px solid ${verdeAtivo}`, borderRadius: '10px', padding: '14px' }}>
@@ -1538,6 +1541,17 @@ export default function App() {
                     <li key={i}>{item}</li>
                   ))}
                 </ul>
+              </div>
+
+              <div style={{ marginTop: '12px', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setModalRelevoAberto(true)}
+                  style={btnVerdeStyle}
+                >
+                  <IconeAgro tipo="relevo" size={16} color="#ffffff" />
+                  <span>Abrir Janelas 3D e Diagnóstico (Área Total / Confinamento)</span>
+                </button>
               </div>
             </div>
 
@@ -2091,6 +2105,19 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <RelevoDiagnosticoModal
+        aberto={modalRelevoAberto}
+        onFechar={() => setModalRelevoAberto(false)}
+        mapa={mapa}
+        pasto={pasto}
+        agua={{
+          bebedouros: mapa?.pracas || [],
+          fonte: pasto?.fonteAgua || 'Não informada',
+        }}
+        relevo={relevo}
+        setRelevo={setRelevo}
+      />
     </div>
   );
 }
