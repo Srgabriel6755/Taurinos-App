@@ -103,79 +103,51 @@ export function calcularPerimetroMetrosPoligono(pontos = [], fechado = false) {
   return total;
 }
 
-function areaPoligonoSimplesXY(poly) {
-  if (!Array.isArray(poly) || poly.length < 3) return 0;
-  let soma = 0;
+function pontoDentroPoligonoXY(x, y, poly) {
+  let dentro = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+
+    const cruza = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+    if (cruza) dentro = !dentro;
+  }
+  return dentro;
+}
+
+function intersecoesHorizontaisXY(poly, y) {
+  const xs = [];
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i];
     const b = poly[(i + 1) % poly.length];
-    soma += a.x * b.y - b.x * a.y;
-  }
-  return Math.abs(soma) / 2;
-}
-
-function garantirSentidoAntiHorarioXY(poly) {
-  if (!Array.isArray(poly) || poly.length < 3) return poly;
-  let soma = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    soma += a.x * b.y - b.x * a.y;
-  }
-  return soma < 0 ? [...poly].reverse() : poly;
-}
-
-function intersecaoSegmentoRetaXY(p1, p2, a, b) {
-  const rX = p2.x - p1.x;
-  const rY = p2.y - p1.y;
-  const sX = b.x - a.x;
-  const sY = b.y - a.y;
-  const denom = rX * sY - rY * sX;
-  if (Math.abs(denom) < 1e-12) return p1;
-  const t = ((a.x - p1.x) * sY - (a.y - p1.y) * sX) / denom;
-  return {
-    x: p1.x + t * rX,
-    y: p1.y + t * rY,
-  };
-}
-
-function recortarPoligonoNoClipeXY(sujeito, clipe) {
-  let saida = Array.isArray(sujeito) ? [...sujeito] : [];
-  const clipCCW = garantirSentidoAntiHorarioXY(clipe);
-  if (saida.length < 3 || clipCCW.length < 3) return [];
-
-  for (let i = 0; i < clipCCW.length; i++) {
-    const a = clipCCW[i];
-    const b = clipCCW[(i + 1) % clipCCW.length];
-    const entrada = saida;
-    saida = [];
-    if (entrada.length === 0) break;
-
-    const dentro = (pt) => (b.x - a.x) * (pt.y - a.y) - (b.y - a.y) * (pt.x - a.x) >= -1e-7;
-
-    for (let j = 0; j < entrada.length; j++) {
-      const atual = entrada[j];
-      const prev = entrada[(j + entrada.length - 1) % entrada.length];
-      const atualDentro = dentro(atual);
-      const prevDentro = dentro(prev);
-
-      if (atualDentro) {
-        if (!prevDentro) saida.push(intersecaoSegmentoRetaXY(prev, atual, a, b));
-        saida.push(atual);
-      } else if (prevDentro) {
-        saida.push(intersecaoSegmentoRetaXY(prev, atual, a, b));
-      }
+    if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+      const t = (y - a.y) / (b.y - a.y);
+      xs.push(a.x + t * (b.x - a.x));
     }
   }
+  return xs.sort((a, b) => a - b);
+}
 
-  return saida.length >= 3 ? saida : [];
+function intersecoesVerticaisXY(poly, x) {
+  const ys = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    if ((a.x <= x && b.x > x) || (b.x <= x && a.x > x)) {
+      const t = (x - a.x) / (b.x - a.x);
+      ys.push(a.y + t * (b.y - a.y));
+    }
+  }
+  return ys.sort((a, b) => a - b);
 }
 
 /**
- * Gera piquetes em faixas subdivididas internamente, recortados dentro da área laranja
- * e com fallback seguro para gerar sempre sem erro.
+ * Gera piquetes em faixas subdivididas internamente (como no layout de referência),
+ * mantendo cada piquete estritamente dentro do contorno da Área de Confinamento.
  */
-function subdividirPoligonoLaranjaEstiloImagem(pontosLaranja, qtdPiquetes) {
+function subdividirPoligonoLaranjaDentroDaArea(pontosLaranja, qtdPiquetes) {
   const base = normalizarPontosSemReordenar(pontosLaranja);
   const totalDesejado = Math.max(1, Math.min(200, Math.round(toNum(qtdPiquetes, 1))));
   if (base.length < 3) return [];
@@ -184,65 +156,122 @@ function subdividirPoligonoLaranjaEstiloImagem(pontosLaranja, qtdPiquetes) {
   const metrosPorLat = 111320;
   const metrosPorLng = 111320 * Math.cos((latMedia * Math.PI) / 180);
 
-  const polyLaranjaM = base.map((p) => ({
+  const polyM = base.map((p) => ({
     x: toNum(p.lng) * metrosPorLng,
     y: toNum(p.lat) * metrosPorLat,
   }));
 
-  const xs = polyLaranjaM.map((p) => p.x);
-  const ys = polyLaranjaM.map((p) => p.y);
+  const xs = polyM.map((p) => p.x);
+  const ys = polyM.map((p) => p.y);
   const minX = Math.min(...xs);
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
 
-  const largura = Math.max(1, maxX - minX);
-  const altura = Math.max(1, maxY - minY);
+  const largura = Math.max(0.5, maxX - minX);
+  const altura = Math.max(0.5, maxY - minY);
+  const cortarVertical = largura >= altura;
 
   const faixas = Math.max(
     1,
-    Math.min(totalDesejado, Math.round(Math.sqrt((totalDesejado * largura) / altura)))
+    Math.min(
+      totalDesejado,
+      Math.round(Math.sqrt((totalDesejado * (cortarVertical ? largura : altura)) / (cortarVertical ? altura : largura)))
+    )
   );
   const basePorFaixa = Math.floor(totalDesejado / faixas);
   const restoFaixas = totalDesejado % faixas;
 
   const piquetesFinais = [];
-  let cursorX = minX;
 
   for (let f = 0; f < faixas; f++) {
-    const subdivisoesNaFaixa = basePorFaixa + (f < restoFaixas ? 1 : 0);
-    if (subdivisoesNaFaixa <= 0) continue;
+    const subdivisoes = basePorFaixa + (f < restoFaixas ? 1 : 0);
+    if (subdivisoes <= 0) continue;
 
-    const fracFaixa = subdivisoesNaFaixa / totalDesejado;
-    const proxX = f === faixas - 1 ? maxX : cursorX + largura * fracFaixa;
+    const fracInicio = f / faixas;
+    const fracFim = (f + 1) / faixas;
 
-    for (let s = 0; s < subdivisoesNaFaixa; s++) {
-      const y0 = minY + altura * (s / subdivisoesNaFaixa);
-      const y1 = s === subdivisoesNaFaixa - 1 ? maxY : minY + altura * ((s + 1) / subdivisoesNaFaixa);
+    for (let s = 0; s < subdivisoes; s++) {
+      const sub0 = s / subdivisoes;
+      const sub1 = (s + 1) / subdivisoes;
 
-      const blocoCandidato = [
-        { x: cursorX, y: y0 },
-        { x: proxX, y: y0 },
-        { x: proxX, y: y1 },
-        { x: cursorX, y: y1 },
-      ];
+      const passos = 18;
+      const esquerdaOuBaixo = [];
+      const direitaOuCima = [];
 
-      let recortado = recortarPoligonoNoClipeXY(blocoCandidato, polyLaranjaM);
-      if (recortado.length < 3 || areaPoligonoSimplesXY(recortado) < 0.01) {
-        recortado = blocoCandidato;
+      if (cortarVertical) {
+        const xA = minX + largura * fracInicio;
+        const xB = minX + largura * fracFim;
+        const y0 = minY + altura * sub0;
+        const y1 = minY + altura * sub1;
+        const hSub = Math.max(0.2, y1 - y0);
+
+        for (let k = 0; k <= passos; k++) {
+          const yAtual = y0 + (hSub * k) / passos;
+          const inters = intersecoesHorizontaisXY(polyM, yAtual);
+          const candidatosX = [];
+
+          for (let m = 0; m + 1 < inters.length; m += 2) {
+            const segEsq = Math.max(xA, inters[m]);
+            const segDir = Math.min(xB, inters[m + 1]);
+            if (segDir > segEsq + 0.05) {
+              candidatosX.push([segEsq, segDir]);
+            }
+          }
+
+          if (candidatosX.length > 0) {
+            const escolhido = candidatosX[0];
+            esquerdaOuBaixo.push({ x: escolhido[0], y: yAtual });
+            direitaOuCima.push({ x: escolhido[1], y: yAtual });
+          } else if (pontoDentroPoligonoXY((xA + xB) / 2, yAtual, polyM)) {
+            esquerdaOuBaixo.push({ x: xA, y: yAtual });
+            direitaOuCima.push({ x: xB, y: yAtual });
+          }
+        }
+      } else {
+        const yA = minY + altura * fracInicio;
+        const yB = minY + altura * fracFim;
+        const x0 = minX + largura * sub0;
+        const x1 = minX + largura * sub1;
+        const wSub = Math.max(0.2, x1 - x0);
+
+        for (let k = 0; k <= passos; k++) {
+          const xAtual = x0 + (wSub * k) / passos;
+          const inters = intersecoesVerticaisXY(polyM, xAtual);
+          const candidatosY = [];
+
+          for (let m = 0; m + 1 < inters.length; m += 2) {
+            const segBaixo = Math.max(yA, inters[m]);
+            const segCima = Math.min(yB, inters[m + 1]);
+            if (segCima > segBaixo + 0.05) {
+              candidatosY.push([segBaixo, segCima]);
+            }
+          }
+
+          if (candidatosY.length > 0) {
+            const escolhido = candidatosY[0];
+            esquerdaOuBaixo.push({ x: xAtual, y: escolhido[0] });
+            direitaOuCima.push({ x: xAtual, y: escolhido[1] });
+          } else if (pontoDentroPoligonoXY(xAtual, (yA + yB) / 2, polyM)) {
+            esquerdaOuBaixo.push({ x: xAtual, y: yA });
+            direitaOuCima.push({ x: xAtual, y: yB });
+          }
+        }
       }
 
-      const areaM2 = areaPoligonoSimplesXY(recortado);
-      piquetesFinais.push({
-        areaHa: Number((areaM2 / 10000).toFixed(4)),
-        pontos: recortado.map((pt) => ({
-          lat: Number((pt.y / metrosPorLat).toFixed(6)),
-          lng: Number((pt.x / metrosPorLng).toFixed(6)),
-        })),
-      });
-    }
+      const poligonoPiqueteM = [...esquerdaOuBaixo, ...direitaOuCima.reverse()];
+      const areaM2 = areaSemOrdenarCoordsM(poligonoPiqueteM);
 
-    cursorX = proxX;
+      if (poligonoPiqueteM.length >= 3 && areaM2 > 1) {
+        piquetesFinais.push({
+          areaHa: Number((areaM2 / 10000).toFixed(4)),
+          pontos: poligonoPiqueteM.map((pt) => ({
+            lat: Number((pt.y / metrosPorLat).toFixed(6)),
+            lng: Number((pt.x / metrosPorLng).toFixed(6)),
+          })),
+        });
+      }
+    }
   }
 
   return piquetesFinais;
@@ -1255,7 +1284,12 @@ export default function MapaGpsPasto({
     const haBase = calcularAreaHectaresPoligono(basePts, true);
     const qtdPiquetes = simulacaoManejo.numPiquetesEscolhido;
 
-    const celulasInternas = subdividirPoligonoLaranjaEstiloImagem(basePts, qtdPiquetes);
+    const celulasInternas = subdividirPoligonoLaranjaDentroDaArea(basePts, qtdPiquetes);
+
+    if (celulasInternas.length === 0) {
+      notificar('Ajuste os pontos da área de confinamento para gerar os piquetes.', true);
+      return;
+    }
 
     const cabecasCada =
       sistemaManejo === 'rotacionado'
@@ -1292,7 +1326,7 @@ export default function MapaGpsPasto({
     setMenuAberto(false);
     setGavetaExpandida(true);
     notificar(
-      `${novosPiquetes.length} piquetes gerados na área laranja (${formatHa(haBase)}).`
+      `${novosPiquetes.length} piquetes gerados dentro da área de confinamento (${formatHa(haBase)}).`
     );
   };
 
@@ -1795,7 +1829,7 @@ export default function MapaGpsPasto({
                     cursor: 'pointer',
                   }}
                 >
-                  Gerar {simulacaoManejo.numPiquetesEscolhido} piquetes na área laranja
+                  Gerar {simulacaoManejo.numPiquetesEscolhido} piquetes na área de confinamento
                 </button>
               </div>
 
@@ -2295,14 +2329,15 @@ export default function MapaGpsPasto({
               }}
             >
               <div style={{ fontSize: '13px', fontWeight: 800, color: '#9a3412' }}>
-                Área Laranja ({formatHa(simulacaoManejo.haBase)}) ·{' '}
+                Área de Confinamento ({formatHa(simulacaoManejo.haBase)}) ·{' '}
                 {simulacaoManejo.recomendacaoPorte.rotuloPorte}
               </div>
               <div style={{ fontSize: '12.5px', color: '#0f172a' }}>
                 <strong>Divisão configurada:</strong>{' '}
                 <strong>{simulacaoManejo.numPiquetesEscolhido} piquetes</strong> de{' '}
                 <strong>{formatHa(simulacaoManejo.haPorPiquete)}</strong> (
-                {formatM2(simulacaoManejo.m2PorPiquete)} cada).
+                {formatM2(simulacaoManejo.m2PorPiquete)} cada), gerados estritamente dentro da
+                marcação.
               </div>
               <div style={{ fontSize: '12px', color: '#7c2d12', fontWeight: 600 }}>
                 Capacidade sugerida para este porte:{' '}
@@ -2506,7 +2541,7 @@ export default function MapaGpsPasto({
                 <label
                   style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}
                 >
-                  Quantos piquetes você quer gerar na área laranja?
+                  Quantos piquetes você quer gerar na área de confinamento?
                 </label>
                 <div style={{ display: 'flex', gap: '8px', marginTop: '3px' }}>
                   <input
@@ -2559,8 +2594,8 @@ export default function MapaGpsPasto({
                     fontWeight: 800,
                   }}
                 >
-                  numero de animais muito elevado reduz (máx. recomendado para esta área laranja:{' '}
-                  {simulacaoManejo.limiteSuportadoArea} cabeças)
+                  numero de animais muito elevado reduz (máx. recomendado para esta área de
+                  confinamento: {simulacaoManejo.limiteSuportadoArea} cabeças)
                 </div>
               )}
 
@@ -2611,7 +2646,9 @@ export default function MapaGpsPasto({
                     ).
                   </div>
                   <div>
-                    <strong>Capacidade da área laranja ({formatHa(simulacaoManejo.haBase)}):</strong>{' '}
+                    <strong>
+                      Capacidade da área de confinamento ({formatHa(simulacaoManejo.haBase)}):
+                    </strong>{' '}
                     suporta até <strong>{simulacaoManejo.limiteSuportadoArea} cabeças</strong> (
                     {simulacaoManejo.recomendacaoPorte.faixaDescricao}).
                   </div>
@@ -2658,7 +2695,8 @@ export default function MapaGpsPasto({
                 }}
               >
                 <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0f172a' }}>
-                  Piquetes Gerados na Área Laranja ({simulacaoManejo.piquetesAtivosLista.length})
+                  Piquetes Gerados na Área de Confinamento (
+                  {simulacaoManejo.piquetesAtivosLista.length})
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   {simulacaoManejo.piquetesAtivosLista.map((piq) => (
