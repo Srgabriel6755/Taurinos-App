@@ -108,8 +108,8 @@ async function carregarTexturaSatelite(south, north, west, east) {
   if (!offCtx) return null;
 
   let carregouAlgum = false;
-
   const promessas = [];
+
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const tx = minX + c;
@@ -347,7 +347,7 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
     );
   }
 
-  const valores = new Float64Array(width * height);
+  const valores = new Float32Array(width * height);
   valores.fill(NaN);
 
   const stepBytes = Math.max(1, Math.floor(bitsPerSample / 8));
@@ -463,6 +463,99 @@ function parsearGeoTiffBasico(arrayBuffer, south, north, west, east) {
   };
 }
 
+function reamostrarBilinear(grade, width, height, fator = 4) {
+  const newW = Math.max(2, (width - 1) * fator + 1);
+  const newH = Math.max(2, (height - 1) * fator + 1);
+  const out = Array.from({ length: newH }, () => Array(newW).fill(null));
+
+  for (let r = 0; r < newH; r++) {
+    const gy = r / fator;
+    const r0 = Math.floor(gy);
+    const r1 = Math.min(height - 1, r0 + 1);
+    const ty = gy - r0;
+
+    for (let c = 0; c < newW; c++) {
+      const gx = c / fator;
+      const c0 = Math.floor(gx);
+      const c1 = Math.min(width - 1, c0 + 1);
+      const tx = gx - c0;
+
+      const z00 = grade[r0]?.[c0];
+      const z10 = grade[r0]?.[c1];
+      const z01 = grade[r1]?.[c0];
+      const z11 = grade[r1]?.[c1];
+
+      const viz = [z00, z10, z01, z11].filter((v) => v !== null && Number.isFinite(v));
+      if (viz.length === 0) continue;
+      if (viz.length < 4) {
+        out[r][c] = viz.reduce((a, b) => a + b, 0) / viz.length;
+        continue;
+      }
+
+      const top = z00 * (1 - tx) + z10 * tx;
+      const bot = z01 * (1 - tx) + z11 * tx;
+      out[r][c] = top * (1 - ty) + bot * ty;
+    }
+  }
+
+  return { grade: out, width: newW, height: newH };
+}
+
+function suavizarGaussiana(grade, width, height) {
+  const kernel = [
+    [1, 2, 1],
+    [2, 4, 2],
+    [1, 2, 1],
+  ];
+  const out = Array.from({ length: height }, () => Array(width).fill(null));
+
+  for (let r = 0; r < height; r++) {
+    for (let c = 0; c < width; c++) {
+      const centro = grade[r][c];
+      if (centro === null || !Number.isFinite(centro)) continue;
+      let soma = 0;
+      let pesoTotal = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const v = grade[r + dr]?.[c + dc];
+          if (v !== null && Number.isFinite(v)) {
+            const w = kernel[dr + 1][dc + 1];
+            soma += v * w;
+            pesoTotal += w;
+          }
+        }
+      }
+      out[r][c] = pesoTotal > 0 ? soma / pesoTotal : centro;
+    }
+  }
+  return out;
+}
+
+function corPorAltitude(z, zmin, zmax) {
+  const span = Math.max(0.001, zmax - zmin);
+  const t = Math.min(1, Math.max(0, (z - zmin) / span));
+  // Gradiente viridis simplificado: verde-escuro -> teal -> verde-claro -> amarelo
+  const stops = [
+    [0.0, [26, 77, 58]],
+    [0.35, [31, 144, 140]],
+    [0.7, [122, 209, 81]],
+    [1.0, [253, 231, 37]],
+  ];
+
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [t0, c0] = stops[i];
+    const [t1, c1] = stops[i + 1];
+    if (t >= t0 && t <= t1) {
+      const f = (t - t0) / Math.max(1e-6, t1 - t0);
+      const r = Math.round(c0[0] + (c1[0] - c0[0]) * f);
+      const g = Math.round(c0[1] + (c1[1] - c0[1]) * f);
+      const b = Math.round(c0[2] + (c1[2] - c0[2]) * f);
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+  }
+  return 'rgb(253, 231, 37)';
+}
+
 function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
   let altMin = Infinity;
   let altMax = -Infinity;
@@ -486,14 +579,6 @@ function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
 
   const fluxoD8 = Array.from({ length: height }, () => Array(width).fill(null));
   const declividadeGrid = Array.from({ length: height }, () => Array(width).fill(null));
-  const hillshadeGrid = Array.from({ length: height }, () => Array(width).fill(0.75));
-
-  // Luz solar noroeste para sombreamento estilo SIG
-  const azimute = (315 * Math.PI) / 180;
-  const zenite = (42 * Math.PI) / 180;
-  const lx = Math.sin(zenite) * Math.cos(azimute);
-  const ly = Math.sin(zenite) * Math.sin(azimute);
-  const lz = Math.cos(zenite);
 
   for (let r = 0; r < height; r++) {
     for (let c = 0; c < width; c++) {
@@ -508,37 +593,6 @@ function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
       if (c > maxC) maxC = c;
       contagemCelulas++;
 
-      const zEsq = grade[r]?.[c - 1];
-      const zDir = grade[r]?.[c + 1];
-      const zCima = grade[r - 1]?.[c];
-      const zBaixo = grade[r + 1]?.[c];
-
-      const dzDx =
-        Number.isFinite(zEsq) && Number.isFinite(zDir)
-          ? (zDir - zEsq) / (2 * dxMetros)
-          : Number.isFinite(zDir)
-          ? (zDir - z) / dxMetros
-          : Number.isFinite(zEsq)
-          ? (z - zEsq) / dxMetros
-          : 0;
-
-      const dzDy =
-        Number.isFinite(zCima) && Number.isFinite(zBaixo)
-          ? (zBaixo - zCima) / (2 * dyMetros)
-          : Number.isFinite(zBaixo)
-          ? (zBaixo - z) / dyMetros
-          : Number.isFinite(zCima)
-          ? (z - zCima) / dyMetros
-          : 0;
-
-      const exageroSombra = 2.2;
-      const nx = -dzDx * exageroSombra;
-      const ny = -dzDy * exageroSombra;
-      const nz = 1;
-      const norm = Math.hypot(nx, ny, nz) || 1;
-      const iluminacao = Math.max(0.28, Math.min(1.15, (nx * lx + ny * ly + nz * lz) / norm));
-      hillshadeGrid[r][c] = iluminacao;
-
       let maiorGradiente = 0;
       let destino = null;
 
@@ -546,9 +600,9 @@ function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
         const nr = r + dr;
         const nc = c + dc;
         if (nr < 0 || nr >= height || nc < 0 || nc >= width) continue;
-        const nzViz = grade[nr][nc];
-        if (nzViz === null || !Number.isFinite(nzViz)) continue;
-        const queda = z - nzViz;
+        const nz = grade[nr][nc];
+        if (nz === null || !Number.isFinite(nz)) continue;
+        const queda = z - nz;
         if (queda > 0 && dist > 0) {
           const gradiente = queda / dist;
           if (gradiente > maiorGradiente) {
@@ -575,7 +629,6 @@ function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
     declividadeMediaPct: contagemCelulas > 0 ? somaDeclividadePct / contagemCelulas : null,
     fluxoD8,
     declividadeGrid,
-    hillshadeGrid,
     boundsGrade:
       contagemCelulas > 0
         ? {
@@ -590,12 +643,17 @@ function calcularD8eDeclividade(grade, width, height, dxMetros, dyMetros) {
   };
 }
 
-function extrairCurvasDeNivel(grade, width, height, altMin, altMax, numNiveis = 14) {
-  if (altMin === null || altMax === null || altMax <= altMin) return [];
+function extrairIsolinhasComPasso(grade, width, height, altMin, altMax) {
+  if (altMin === null || altMax === null || altMax <= altMin) {
+    return { passo: 1, curvas: [] };
+  }
+
+  const passo = altMax - altMin > 30 ? 5 : 1;
+  const inicio = Math.floor(altMin / passo) * passo;
   const curvas = [];
 
-  for (let k = 1; k < numNiveis; k++) {
-    const cota = altMin + ((altMax - altMin) * k) / numNiveis;
+  for (let cota = inicio; cota <= altMax + passo; cota += passo) {
+    if (cota < altMin || cota > altMax) continue;
     const segmentos = [];
 
     for (let r = 0; r < height - 1; r++) {
@@ -625,10 +683,16 @@ function extrairCurvasDeNivel(grade, width, height, altMin, altMax, numNiveis = 
       }
     }
 
-    curvas.push({ cota: Number(cota.toFixed(1)), segmentos });
+    const mestra = Math.abs(cota % (passo * 5)) < 1e-6;
+    curvas.push({
+      cota: Number(cota.toFixed(2)),
+      mestra,
+      cor: corPorAltitude(cota, altMin, altMax),
+      segmentos,
+    });
   }
 
-  return curvas;
+  return { passo, curvas };
 }
 
 export default function RelevoDiagnosticoModal({
@@ -647,16 +711,17 @@ export default function RelevoDiagnosticoModal({
     ultimoX: 0,
     ultimoY: 0,
     distanciaPinchInicial: null,
-    zoomInicial: 1.6,
+    zoomInicial: 1.5,
   });
 
   const [abaAtiva, setAbaAtiva] = useState('total');
-  const [estiloVisual, setEstiloVisual] = useState('curvas_nivel');
+  // Vista 2D de cima como padrão; alterna para 3D quando desejado
+  const [modo3D, setModo3D] = useState(false);
   const [exageroVertical, setExageroVertical] = useState(2);
 
-  const [yawDeg, setYawDeg] = useState(-28);
-  const [pitchDeg, setPitchDeg] = useState(46);
-  const [zoom3D, setZoom3D] = useState(1.65);
+  const [yawDeg, setYawDeg] = useState(0);
+  const [pitchDeg, setPitchDeg] = useState(90);
+  const [zoom3D, setZoom3D] = useState(1.5);
 
   const [gpsAtual, setGpsAtual] = useState(null);
   const [gpsErro, setGpsErro] = useState(null);
@@ -665,6 +730,17 @@ export default function RelevoDiagnosticoModal({
   const [erroRelevo, setErroRelevo] = useState(null);
   const [dadosRelevo, setDadosRelevo] = useState(null);
   const [dataConsulta, setDataConsulta] = useState(null);
+
+  const alternarModoVista = (ativar3D) => {
+    setModo3D(ativar3D);
+    if (ativar3D) {
+      setYawDeg(-28);
+      setPitchDeg(48);
+    } else {
+      setYawDeg(0);
+      setPitchDeg(90);
+    }
+  };
 
   const poligonoAtivo = useMemo(
     () => extrairPoligonoExato(mapa, abaAtiva),
@@ -791,7 +867,7 @@ export default function RelevoDiagnosticoModal({
         const dxMetros = Math.abs(resX) * 111320 * Math.cos((latMedia * Math.PI) / 180) || 30;
         const dyMetros = Math.abs(resY) * 110540 || 30;
 
-        const gradeRecortada = Array.from({ length: height }, (_, r) =>
+        const gradeBruta = Array.from({ length: height }, (_, r) =>
           Array.from({ length: width }, (_, c) => {
             const val = valores[r * width + c];
             if (!Number.isFinite(val)) return null;
@@ -801,25 +877,49 @@ export default function RelevoDiagnosticoModal({
           })
         );
 
-        const metricas = calcularD8eDeclividade(
-          gradeRecortada,
+        const metricasBase = calcularD8eDeclividade(
+          gradeBruta,
           width,
           height,
           dxMetros,
           dyMetros
         );
 
-        if (metricas.celulasValidas === 0) {
+        if (metricasBase.celulasValidas === 0) {
           throw new Error('Nenhuma célula válida do ANADEM caiu dentro do polígono.');
         }
 
-        const curvas = extrairCurvasDeNivel(
-          gradeRecortada,
-          width,
-          height,
-          metricas.altMin,
-          metricas.altMax,
-          14
+        // Reamostragem bilinear 4x + suavização gaussiana para isolinhas suaves sem inventar precisão
+        const fator = 4;
+        const reamostrada = reamostrarBilinear(gradeBruta, width, height, fator);
+        const gradeSuave = suavizarGaussiana(
+          reamostrada.grade,
+          reamostrada.width,
+          reamostrada.height
+        );
+
+        let minRS = Infinity;
+        let maxRS = -Infinity;
+        let minCS = Infinity;
+        let maxCS = -Infinity;
+        for (let r = 0; r < reamostrada.height; r++) {
+          for (let c = 0; c < reamostrada.width; c++) {
+            const v = gradeSuave[r][c];
+            if (v !== null && Number.isFinite(v)) {
+              if (r < minRS) minRS = r;
+              if (r > maxRS) maxRS = r;
+              if (c < minCS) minCS = c;
+              if (c > maxCS) maxCS = c;
+            }
+          }
+        }
+
+        const { passo, curvas } = extrairIsolinhasComPasso(
+          gradeSuave,
+          reamostrada.width,
+          reamostrada.height,
+          metricasBase.altMin,
+          metricasBase.altMax
         );
 
         const texturaSatelite = await carregarTexturaSatelite(
@@ -832,17 +932,32 @@ export default function RelevoDiagnosticoModal({
         if (cancelado) return;
         setDataConsulta(new Date().toLocaleString('pt-BR'));
         setDadosRelevo({
-          width,
-          height,
+          width: reamostrada.width,
+          height: reamostrada.height,
+          fatorReamostragem: fator,
+          dxMetros: dxMetros / fator,
+          dyMetros: dyMetros / fator,
           originX,
           originY,
-          resX,
-          resY,
-          grade: gradeRecortada,
+          resX: resX / fator,
+          resY: resY / fator,
+          grade: gradeSuave,
+          passoCurvas: passo,
           curvas,
           texturaSatelite,
           poligono: poligonoAtivo,
-          ...metricas,
+          altMin: metricasBase.altMin,
+          altMax: metricasBase.altMax,
+          declividadeMediaPct: metricasBase.declividadeMediaPct,
+          fluxoD8: metricasBase.fluxoD8,
+          boundsGrade: {
+            minR: minRS,
+            maxR: maxRS,
+            minC: minCS,
+            maxC: maxCS,
+            centroR: (minRS + maxRS) / 2,
+            centroC: (minCS + maxCS) / 2,
+          },
         });
       } catch (err) {
         if (!cancelado) {
@@ -859,13 +974,15 @@ export default function RelevoDiagnosticoModal({
     };
   }, [aberto, poligonoAtivo, abaAtiva, apiKeyOpenTopography]);
 
-  const desenharCena3D = useCallback(() => {
+  const desenharMapa = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas || !dadosRelevo) return;
     const ctx = canvas.getContext('2d');
     const {
       width,
       height,
+      fatorReamostragem = 4,
+      dxMetros = 7.5,
       originX,
       originY,
       resX,
@@ -873,8 +990,6 @@ export default function RelevoDiagnosticoModal({
       grade,
       curvas,
       fluxoD8,
-      declividadeGrid,
-      hillshadeGrid,
       texturaSatelite,
       poligono,
       altMin,
@@ -883,7 +998,12 @@ export default function RelevoDiagnosticoModal({
     } = dadosRelevo;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#0b1320';
+
+    const areaMapaX = 56;
+    const areaMapaW = canvas.width - areaMapaX - 12;
+    const areaMapaH = canvas.height - 34;
+
+    ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const b = boundsGrade || {
@@ -898,65 +1018,26 @@ export default function RelevoDiagnosticoModal({
     const spanC = Math.max(2, b.maxC - b.minC + 1);
     const spanR = Math.max(2, b.maxR - b.minR + 1);
     const maiorDim = Math.max(spanC, spanR);
-    const spanZ = Math.max(0.5, (altMax - altMin) || 1);
+    const spanZ = Math.max(0.5, altMax - altMin || 1);
 
     const yaw = (yawDeg * Math.PI) / 180;
-    const pitch = Math.min(82, Math.max(15, pitchDeg)) * (Math.PI / 180);
+    const pitch = (modo3D ? Math.min(82, Math.max(20, pitchDeg)) : 90) * (Math.PI / 180);
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
     const sinP = Math.sin(pitch);
 
-    const escalaBase = (Math.min(canvas.width, canvas.height) * 0.58) / maiorDim;
+    const escalaBase = (Math.min(areaMapaW, areaMapaH) * 0.62) / maiorDim;
     const escala = escalaBase * zoom3D;
-    const alturaEscala = Math.min(escala * 2.4, (canvas.height * 0.3) / spanZ) * zoom3D;
-
-    let texturaPixels = null;
-    if (texturaSatelite?.canvas) {
-      try {
-        const tCtx = texturaSatelite.canvas.getContext('2d');
-        texturaPixels = tCtx.getImageData(
-          0,
-          0,
-          texturaSatelite.canvas.width,
-          texturaSatelite.canvas.height
-        );
-      } catch {
-        texturaPixels = null;
-      }
-    }
-
-    const amostrarCorSatelite = (c, r, shade) => {
-      if (!texturaPixels || !texturaSatelite) return null;
-      const lng = originX + (c + 0.5) * resX;
-      const lat = originY + (r + 0.5) * resY;
-
-      const u = (lng - texturaSatelite.west) / (texturaSatelite.east - texturaSatelite.west || 1);
-      const v = (texturaSatelite.north - lat) / (texturaSatelite.north - texturaSatelite.south || 1);
-
-      if (u < 0 || u > 1 || v < 0 || v > 1) return null;
-
-      const px = Math.min(
-        texturaPixels.width - 1,
-        Math.max(0, Math.floor(u * texturaPixels.width))
-      );
-      const py = Math.min(
-        texturaPixels.height - 1,
-        Math.max(0, Math.floor(v * texturaPixels.height))
-      );
-
-      const idx = (py * texturaPixels.width + px) * 4;
-      const red = Math.min(255, Math.round(texturaPixels.data[idx] * shade));
-      const green = Math.min(255, Math.round(texturaPixels.data[idx + 1] * shade));
-      const blue = Math.min(255, Math.round(texturaPixels.data[idx + 2] * shade));
-      return `rgb(${red}, ${green}, ${blue})`;
-    };
+    const alturaEscala = modo3D
+      ? Math.min(escala * 2.2, (areaMapaH * 0.25) / spanZ) * zoom3D * exageroVertical
+      : 0;
 
     const projetarBruto = (c, r, z) => {
       const dx = c - b.centroC;
       const dy = r - b.centroR;
       const rx = dx * cosY - dy * sinY;
       const ry = dx * sinY + dy * cosY;
-      const zEscalado = (z - altMin) * exageroVertical;
+      const zEscalado = modo3D && Number.isFinite(z) ? z - altMin : 0;
       const x = rx * escala;
       const y = ry * escala * sinP - zEscalado * alturaEscala;
       return { x, y, depth: ry };
@@ -979,137 +1060,201 @@ export default function RelevoDiagnosticoModal({
       }
     }
 
+    const centroX = areaMapaX + areaMapaW / 2;
+    const centroY = areaMapaH / 2;
     const offsetX =
       Number.isFinite(minPx) && Number.isFinite(maxPx)
-        ? canvas.width / 2 - (minPx + maxPx) / 2
-        : canvas.width / 2;
+        ? centroX - (minPx + maxPx) / 2
+        : centroX;
     const offsetY =
       Number.isFinite(minPy) && Number.isFinite(maxPy)
-        ? canvas.height / 2 - (minPy + maxPy) / 2
-        : canvas.height / 2;
+        ? centroY - (minPy + maxPy) / 2
+        : centroY;
 
     const projetar = (c, r, z) => {
       const p = projetarBruto(c, r, z);
       return { x: offsetX + p.x, y: offsetY + p.y, depth: p.depth };
     };
 
-    const quads = [];
-    for (let r = Math.max(0, b.minR - 1); r < Math.min(height - 1, b.maxR + 1); r++) {
-      for (let c = Math.max(0, b.minC - 1); c < Math.min(width - 1, b.maxC + 1); c++) {
-        const z00 = grade[r][c];
-        const z10 = grade[r][c + 1];
-        const z01 = grade[r + 1][c];
-        const z11 = grade[r + 1][c + 1];
-        if (z00 === null || z10 === null || z01 === null || z11 === null) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(areaMapaX, 6, areaMapaW, areaMapaH);
+    ctx.clip();
 
-        const p00 = projetar(c, r, z00);
-        const p10 = projetar(c + 1, r, z10);
-        const p11 = projetar(c + 1, r + 1, z11);
-        const p01 = projetar(c, r + 1, z01);
+    // Camada base de satélite (Esri World Imagery) projetada sobre o terreno
+    if (texturaSatelite?.canvas && resX && resY) {
+      const passoGrade = Math.max(1, Math.floor(fatorReamostragem));
+      const tilesSat = [];
 
-        const shade = hillshadeGrid?.[r]?.[c] ?? 0.85;
-        let fillStyle;
+      for (let r = b.minR; r < b.maxR; r += passoGrade) {
+        for (let c = b.minC; c < b.maxC; c += passoGrade) {
+          const rNext = Math.min(height - 1, r + passoGrade);
+          const cNext = Math.min(width - 1, c + passoGrade);
+          const z00 = grade[r]?.[c];
+          if (z00 === null || !Number.isFinite(z00)) continue;
 
-        if (estiloVisual === 'bloco_declividade') {
-          const decl = declividadeGrid[r]?.[c] ?? 0;
-          if (decl >= 20) fillStyle = '#7c2d12';
-          else if (decl >= 12) fillStyle = '#ea580c';
-          else if (decl >= 6) fillStyle = '#f59e0b';
-          else fillStyle = '#fde047';
-        } else {
-          const corSat = amostrarCorSatelite(c + 0.5, r + 0.5, shade);
-          if (corSat) {
-            fillStyle = corSat;
-          } else {
-            const zMedio = (z00 + z10 + z01 + z11) / 4;
-            const norm = Math.min(1, Math.max(0, (zMedio - altMin) / spanZ));
-            const verde = Math.min(255, Math.round((68 + norm * 105) * shade));
-            const red = Math.min(255, Math.round((42 + norm * 38) * shade));
-            const blue = Math.min(255, Math.round(48 * shade));
-            fillStyle = `rgb(${red}, ${verde}, ${blue})`;
-          }
+          const z10 = grade[r]?.[cNext] ?? z00;
+          const z11 = grade[rNext]?.[cNext] ?? z00;
+          const z01 = grade[rNext]?.[c] ?? z00;
+
+          const p00 = projetar(c, r, z00);
+          const p10 = projetar(cNext, r, z10);
+          const p11 = projetar(cNext, rNext, z11);
+          const p01 = projetar(c, rNext, z01);
+
+          const lng0 = originX + c * resX;
+          const lat0 = originY + r * resY;
+          const lng1 = originX + cNext * resX;
+          const lat1 = originY + rNext * resY;
+
+          const sx =
+            ((Math.min(lng0, lng1) - texturaSatelite.west) /
+              (texturaSatelite.east - texturaSatelite.west || 1)) *
+            texturaSatelite.canvas.width;
+          const sy =
+            ((texturaSatelite.north - Math.max(lat0, lat1)) /
+              (texturaSatelite.north - texturaSatelite.south || 1)) *
+            texturaSatelite.canvas.height;
+          const sw = Math.max(
+            1,
+            ((Math.abs(lng1 - lng0)) /
+              (texturaSatelite.east - texturaSatelite.west || 1)) *
+              texturaSatelite.canvas.width
+          );
+          const sh = Math.max(
+            1,
+            ((Math.abs(lat1 - lat0)) /
+              (texturaSatelite.north - texturaSatelite.south || 1)) *
+              texturaSatelite.canvas.height
+          );
+
+          tilesSat.push({
+            p00,
+            p10,
+            p11,
+            p01,
+            sx,
+            sy,
+            sw,
+            sh,
+            depth: (p00.depth + p10.depth + p11.depth + p01.depth) / 4,
+          });
         }
-
-        const depthMedia = (p00.depth + p10.depth + p11.depth + p01.depth) / 4;
-        quads.push({ p00, p10, p11, p01, fillStyle, depthMedia });
       }
-    }
 
-    quads.sort((a, bQuad) => a.depthMedia - bQuad.depthMedia);
+      tilesSat.sort((a, bTile) => a.depth - bTile.depth);
 
-    for (const q of quads) {
-      ctx.beginPath();
-      ctx.moveTo(q.p00.x, q.p00.y);
-      ctx.lineTo(q.p10.x, q.p10.y);
-      ctx.lineTo(q.p11.x, q.p11.y);
-      ctx.lineTo(q.p01.x, q.p01.y);
-      ctx.closePath();
-      ctx.fillStyle = q.fillStyle;
-      ctx.fill();
-      ctx.strokeStyle = q.fillStyle;
-      ctx.lineWidth = 0.4;
-      ctx.stroke();
-    }
-
-    // Drenagem D8 em azul/ciano
-    ctx.strokeStyle = '#22d3ee';
-    ctx.lineWidth = 1.6;
-    for (let r = b.minR; r <= b.maxR; r++) {
-      for (let c = b.minC; c <= b.maxC; c++) {
-        const z = grade[r]?.[c];
-        const dest = fluxoD8[r]?.[c];
-        if (z === null || !dest) continue;
-        const nz = grade[dest.r]?.[dest.c];
-        if (nz === null || nz === undefined) continue;
-        const origem = projetar(c + 0.5, r + 0.5, z);
-        const destino = projetar(dest.c + 0.5, dest.r + 0.5, nz);
+      for (const tile of tilesSat) {
+        ctx.save();
         ctx.beginPath();
-        ctx.moveTo(origem.x, origem.y);
-        ctx.lineTo(destino.x, destino.y);
-        ctx.stroke();
+        ctx.moveTo(tile.p00.x, tile.p00.y);
+        ctx.lineTo(tile.p10.x, tile.p10.y);
+        ctx.lineTo(tile.p11.x, tile.p11.y);
+        ctx.lineTo(tile.p01.x, tile.p01.y);
+        ctx.closePath();
+        ctx.clip();
+
+        // Aproxima a textura do quad na tela a partir do tile de satélite
+        const minX = Math.min(tile.p00.x, tile.p10.x, tile.p11.x, tile.p01.x);
+        const maxX = Math.max(tile.p00.x, tile.p10.x, tile.p11.x, tile.p01.x);
+        const minY = Math.min(tile.p00.y, tile.p10.y, tile.p11.y, tile.p01.y);
+        const maxY = Math.max(tile.p00.y, tile.p10.y, tile.p11.y, tile.p01.y);
+
+        ctx.drawImage(
+          texturaSatelite.canvas,
+          tile.sx,
+          tile.sy,
+          tile.sw,
+          tile.sh,
+          minX - 0.5,
+          minY - 0.5,
+          Math.max(1, maxX - minX + 1),
+          Math.max(1, maxY - minY + 1)
+        );
+        ctx.restore();
       }
+    } else {
+      // Fallback caso os tiles de satélite não carreguem
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(areaMapaX, 6, areaMapaW, areaMapaH);
     }
 
-    // Curvas de nível amarelas com cotas
-    if (estiloVisual === 'curvas_nivel') {
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 1.45;
-      ctx.font = 'bold 10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
-      curvas.forEach((curva, idxCurva) => {
-        for (const [[x1, y1], [x2, y2]] of curva.segmentos) {
-          const a = projetar(x1, y1, curva.cota);
-          const bPt = projetar(x2, y2, curva.cota);
+    // Drenagem D8 em ciano
+    if (Array.isArray(fluxoD8)) {
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.lineWidth = 1.4;
+      for (let r = 0; r < fluxoD8.length; r++) {
+        for (let c = 0; c < fluxoD8[r].length; c++) {
+          const dest = fluxoD8[r][c];
+          if (!dest) continue;
+          const cOrig = c * fatorReamostragem + fatorReamostragem / 2;
+          const rOrig = r * fatorReamostragem + fatorReamostragem / 2;
+          const cDest = dest.c * fatorReamostragem + fatorReamostragem / 2;
+          const rDest = dest.r * fatorReamostragem + fatorReamostragem / 2;
+          const zOrig = grade[Math.min(height - 1, Math.round(rOrig))]?.[Math.min(width - 1, Math.round(cOrig))] ?? altMin;
+          const zDest = grade[Math.min(height - 1, Math.round(rDest))]?.[Math.min(width - 1, Math.round(cDest))] ?? altMin;
+          const a = projetar(cOrig, rOrig, zOrig);
+          const bPt = projetar(cDest, rDest, zDest);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(bPt.x, bPt.y);
           ctx.stroke();
         }
-
-        if (idxCurva % 2 === 1 && curva.segmentos.length > 0) {
-          const meio = curva.segmentos[Math.floor(curva.segmentos.length / 2)];
-          const rotuloPos = projetar(
-            (meio[0][0] + meio[1][0]) / 2,
-            (meio[0][1] + meio[1][1]) / 2,
-            curva.cota
-          );
-          const texto = `${curva.cota.toFixed(0)} m`;
-          const tw = ctx.measureText(texto).width + 6;
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-          ctx.fillRect(rotuloPos.x - tw / 2, rotuloPos.y - 7, tw, 14);
-          ctx.fillStyle = '#fde047';
-          ctx.fillText(texto, rotuloPos.x, rotuloPos.y);
-        }
-      });
+      }
     }
 
-    // Contorno do polígono em vermelho sobre a superfície 3D
+    // Isolinhas de passo 1 m (ou 5 m) com gradiente viridis e cotas ao longo das curvas mestras
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const curva of curvas) {
+      ctx.strokeStyle = curva.cor;
+      ctx.lineWidth = curva.mestra ? 2.2 : 1.05;
+
+      for (const [[x1, y1], [x2, y2]] of curva.segmentos) {
+        const a = projetar(x1, y1, curva.cota);
+        const bPt = projetar(x2, y2, curva.cota);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(bPt.x, bPt.y);
+        ctx.stroke();
+      }
+
+      if (curva.mestra && curva.segmentos.length > 0) {
+        const seg = curva.segmentos[Math.floor(curva.segmentos.length / 2)];
+        const mx = (seg[0][0] + seg[1][0]) / 2;
+        const my = (seg[0][1] + seg[1][1]) / 2;
+        const pos = projetar(mx, my, curva.cota);
+        const angulo = Math.atan2(
+          projetar(seg[1][0], seg[1][1], curva.cota).y -
+            projetar(seg[0][0], seg[0][1], curva.cota).y,
+          projetar(seg[1][0], seg[1][1], curva.cota).x -
+            projetar(seg[0][0], seg[0][1], curva.cota).x
+        );
+
+        const rotulo = `${curva.cota.toFixed(1).replace('.', ',')} m`;
+        const larguraTexto = ctx.measureText(rotulo).width + 6;
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        let rot = angulo;
+        if (rot > Math.PI / 2 || rot < -Math.PI / 2) {
+          rot += Math.PI;
+        }
+        ctx.rotate(rot);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.fillRect(-larguraTexto / 2, -7, larguraTexto, 14);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText(rotulo, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // Contorno do polígono em vermelho por cima
     if (Array.isArray(poligono) && poligono.length >= 3 && resX && resY) {
-      ctx.save();
       ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
 
       poligono.forEach((pt, idx) => {
@@ -1125,13 +1270,71 @@ export default function RelevoDiagnosticoModal({
 
       ctx.closePath();
       ctx.stroke();
-      ctx.restore();
     }
-  }, [dadosRelevo, estiloVisual, exageroVertical, yawDeg, pitchDeg, zoom3D]);
+
+    ctx.restore();
+
+    // Barra de cores à esquerda com mínimo e máximo do DEM recortado
+    const barraX = 14;
+    const barraY = 18;
+    const barraW = 12;
+    const barraH = areaMapaH - 24;
+
+    const gradBarra = ctx.createLinearGradient(0, barraY + barraH, 0, barraY);
+    gradBarra.addColorStop(0, corPorAltitude(altMin, altMin, altMax));
+    gradBarra.addColorStop(0.35, corPorAltitude(altMin + (altMax - altMin) * 0.35, altMin, altMax));
+    gradBarra.addColorStop(0.7, corPorAltitude(altMin + (altMax - altMin) * 0.7, altMin, altMax));
+    gradBarra.addColorStop(1, corPorAltitude(altMax, altMin, altMax));
+
+    ctx.fillStyle = gradBarra;
+    ctx.fillRect(barraX, barraY, barraW, barraH);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(barraX, barraY, barraW, barraH);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 9.5px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${altMax.toFixed(1)} m`, barraX, barraY - 5);
+    ctx.fillText(`${altMin.toFixed(1)} m`, barraX, barraY + barraH + 11);
+
+    // Escala em metros na parte inferior
+    const metrosPorPixel = Math.max(0.1, dxMetros / Math.max(0.2, escala));
+    const escalaAlvoPx = 90;
+    const metrosBrutos = escalaAlvoPx * metrosPorPixel;
+    const potencia = Math.pow(10, Math.floor(Math.log10(Math.max(1, metrosBrutos))));
+    const candidatos = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+    const metrosEscala =
+      candidatos.map((k) => k * potencia).find((m) => m / metrosPorPixel >= 45) ||
+      Math.max(5, Math.round(metrosBrutos / 5) * 5);
+    const larguraBarraEscala = Math.min(
+      areaMapaW - 40,
+      Math.max(24, metrosEscala / metrosPorPixel)
+    );
+
+    const escX = areaMapaX + 10;
+    const escY = canvas.height - 12;
+
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(escX, escY - 5);
+    ctx.lineTo(escX, escY);
+    ctx.lineTo(escX + larguraBarraEscala, escY);
+    ctx.lineTo(escX + larguraBarraEscala, escY - 5);
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`0 m`, escX, escY - 8);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${metrosEscala} m`, escX + larguraBarraEscala, escY - 8);
+  }, [dadosRelevo, modo3D, exageroVertical, yawDeg, pitchDeg, zoom3D]);
 
   useEffect(() => {
-    desenharCena3D();
-  }, [desenharCena3D]);
+    desenharMapa();
+  }, [desenharMapa]);
 
   const handlePointerDown = (e) => {
     gestoRef.current.arrastando = true;
@@ -1148,7 +1351,9 @@ export default function RelevoDiagnosticoModal({
     gestoRef.current.ultimoY = e.clientY;
 
     setYawDeg((prev) => (prev + dx * 0.8) % 360);
-    setPitchDeg((prev) => Math.min(82, Math.max(18, prev + dy * 0.5)));
+    if (modo3D) {
+      setPitchDeg((prev) => Math.min(82, Math.max(22, prev + dy * 0.5)));
+    }
   };
 
   const handlePointerUp = (e) => {
@@ -1177,7 +1382,9 @@ export default function RelevoDiagnosticoModal({
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const distAtual = Math.hypot(dx, dy);
       const ratio = distAtual / gestoRef.current.distanciaPinchInicial;
-      setZoom3D(Math.min(5, Math.max(0.6, Number((gestoRef.current.zoomInicial * ratio).toFixed(2)))));
+      setZoom3D(
+        Math.min(5, Math.max(0.6, Number((gestoRef.current.zoomInicial * ratio).toFixed(2))))
+      );
     }
   };
 
@@ -1290,9 +1497,9 @@ export default function RelevoDiagnosticoModal({
           <div><strong>Data da consulta:</strong> {dataConsulta || 'Não realizada'}</div>
           <div>
             <strong>Escala vertical 3D:</strong>{' '}
-            {exageroVertical === 1
-              ? '1x (sem exagero vertical)'
-              : `${exageroVertical}x de exagero vertical informado`}
+            {modo3D
+              ? `${exageroVertical}x de exagero vertical informado`
+              : 'Vista 2D de cima (padrão)'}
           </div>
           <div>
             <strong>GPS do aparelho:</strong>{' '}
@@ -1345,50 +1552,52 @@ export default function RelevoDiagnosticoModal({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '12px' }}>
           <button
             type="button"
-            onClick={() => setEstiloVisual('curvas_nivel')}
+            onClick={() => alternarModoVista(false)}
             style={{
               padding: '7px 10px',
               borderRadius: '8px',
-              border: estiloVisual === 'curvas_nivel' ? '1.5px solid #0f172a' : '1px solid #cbd5e1',
-              background: estiloVisual === 'curvas_nivel' ? '#0f172a' : '#f8fafc',
-              color: estiloVisual === 'curvas_nivel' ? '#ffffff' : '#334155',
+              border: !modo3D ? '1.5px solid #0f172a' : '1px solid #cbd5e1',
+              background: !modo3D ? '#0f172a' : '#f8fafc',
+              color: !modo3D ? '#ffffff' : '#334155',
               fontSize: '12px',
               fontWeight: 700,
               cursor: 'pointer',
             }}
           >
-            Curvas de Nível
+            Vista 2D (Padrão)
           </button>
 
           <button
             type="button"
-            onClick={() => setEstiloVisual('bloco_declividade')}
+            onClick={() => alternarModoVista(true)}
             style={{
               padding: '7px 10px',
               borderRadius: '8px',
-              border: estiloVisual === 'bloco_declividade' ? '1.5px solid #0f172a' : '1px solid #cbd5e1',
-              background: estiloVisual === 'bloco_declividade' ? '#0f172a' : '#f8fafc',
-              color: estiloVisual === 'bloco_declividade' ? '#ffffff' : '#334155',
+              border: modo3D ? '1.5px solid #0f172a' : '1px solid #cbd5e1',
+              background: modo3D ? '#0f172a' : '#f8fafc',
+              color: modo3D ? '#ffffff' : '#334155',
               fontSize: '12px',
               fontWeight: 700,
               cursor: 'pointer',
             }}
           >
-            Declividade 3D
+            Vista 3D
           </button>
 
-          <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>
-            Escala vertical:{' '}
-            <select
-              value={exageroVertical}
-              onChange={(e) => setExageroVertical(Number(e.target.value))}
-              style={{ padding: '5px 8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-            >
-              <option value={1}>1x (sem exagero)</option>
-              <option value={2}>2x (escala 2x)</option>
-              <option value={3}>3x (escala 3x)</option>
-            </select>
-          </label>
+          {modo3D && (
+            <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>
+              Exagero 3D:{' '}
+              <select
+                value={exageroVertical}
+                onChange={(e) => setExageroVertical(Number(e.target.value))}
+                style={{ padding: '5px 8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+              >
+                <option value={1}>1x</option>
+                <option value={2}>2x</option>
+                <option value={3}>3x</option>
+              </select>
+            </label>
+          )}
 
           <button
             type="button"
@@ -1410,7 +1619,7 @@ export default function RelevoDiagnosticoModal({
 
         {carregando && (
           <div style={{ padding: '12px', background: '#f8fafc', borderRadius: '10px', marginBottom: '12px', fontSize: '13px' }}>
-            Consultando ANADEM (30 m), imagem aérea e recortando o polígono...
+            Consultando ANADEM (30 m), satélite e gerando curvas de nível...
           </div>
         )}
 
@@ -1506,9 +1715,8 @@ export default function RelevoDiagnosticoModal({
                   <button
                     type="button"
                     onClick={() => {
-                      setYawDeg(-28);
-                      setPitchDeg(46);
-                      setZoom3D(1.65);
+                      alternarModoVista(modo3D);
+                      setZoom3D(1.5);
                     }}
                     style={btnControleStyle}
                   >
@@ -1516,14 +1724,14 @@ export default function RelevoDiagnosticoModal({
                   </button>
                 </div>
                 <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600 }}>
-                  Arraste para girar · Zoom: {Math.round(zoom3D * 100)}%
+                  Passo: {dadosRelevo.passoCurvas} m · Zoom: {Math.round(zoom3D * 100)}%
                 </span>
               </div>
 
               <canvas
                 ref={canvasRef}
                 width={680}
-                height={420}
+                height={430}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
@@ -1534,7 +1742,7 @@ export default function RelevoDiagnosticoModal({
                 onTouchEnd={handleTouchEnd}
                 style={{
                   width: '100%',
-                  height: '360px',
+                  height: '370px',
                   borderRadius: '10px',
                   display: 'block',
                   touchAction: 'none',
@@ -1544,7 +1752,7 @@ export default function RelevoDiagnosticoModal({
             </div>
 
             <div style={{ fontSize: '12px', color: '#475569', marginBottom: '12px' }}>
-              Vermelho: contorno da área · Amarelo: curvas de nível com cota · Ciano: drenagem D8 · Fundo: imagem aérea + relevo real.
+              Satélite como base · Vermelho: contorno da área · Isolinhas com passo de {dadosRelevo.passoCurvas} m (curvas mestras rotuladas) · Ciano: D8.
             </div>
           </>
         )}
