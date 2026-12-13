@@ -21,16 +21,29 @@ function formatM(valor) {
 }
 
 /**
+ * Normaliza coordenadas sem alterar a ordem escolhida pelo usuário.
+ */
+export function normalizarPontosSemReordenar(pontos = []) {
+  if (!Array.isArray(pontos)) return [];
+  return pontos
+    .filter((p) => p && Number.isFinite(toNum(p.lat, NaN)) && Number.isFinite(toNum(p.lng, NaN)))
+    .map((p, idx) => ({
+      ...p,
+      lat: Number(toNum(p.lat).toFixed(6)),
+      lng: Number(toNum(p.lng).toFixed(6)),
+      ordem: idx + 1,
+    }));
+}
+
+/**
  * Ordena vértices em sentido anti-horário ao redor do centroide
- * para impedir linhas cruzadas ao fechar/confirmar polígonos.
+ * apenas quando o usuário solicitar explicitamente para desembaraçar cruzamentos.
  */
 export function ordenarPontosSemCruzamento(pontos = []) {
-  if (!Array.isArray(pontos) || pontos.length < 3) return Array.isArray(pontos) ? pontos : [];
+  if (!Array.isArray(pontos) || pontos.length < 3) return normalizarPontosSemReordenar(pontos);
 
-  const validos = pontos.filter(
-    (p) => p && Number.isFinite(toNum(p.lat, NaN)) && Number.isFinite(toNum(p.lng, NaN))
-  );
-  if (validos.length < 3) return pontos;
+  const validos = normalizarPontosSemReordenar(pontos);
+  if (validos.length < 3) return validos;
 
   const centroLat = validos.reduce((acc, p) => acc + toNum(p.lat), 0) / validos.length;
   const centroLng = validos.reduce((acc, p) => acc + toNum(p.lng), 0) / validos.length;
@@ -43,8 +56,6 @@ export function ordenarPontosSemCruzamento(pontos = []) {
     })
     .map((p, idx) => ({
       ...p,
-      lat: Number(toNum(p.lat).toFixed(6)),
-      lng: Number(toNum(p.lng).toFixed(6)),
       ordem: idx + 1,
     }));
 }
@@ -60,9 +71,8 @@ function areaSemOrdenarCoordsM(coordsM = []) {
   return Math.abs(soma) / 2;
 }
 
-export function calcularAreaHectaresPoligono(pontos = [], autoOrdenar = true) {
-  if (!Array.isArray(pontos) || pontos.length < 3) return 0;
-  const lista = autoOrdenar ? ordenarPontosSemCruzamento(pontos) : pontos;
+export function calcularAreaHectaresPoligono(pontos = [], preservarOrdem = true) {
+  const lista = preservarOrdem ? normalizarPontosSemReordenar(pontos) : ordenarPontosSemCruzamento(pontos);
   if (lista.length < 3) return 0;
 
   const latMedia = lista.reduce((acc, p) => acc + toNum(p.lat), 0) / lista.length;
@@ -79,8 +89,9 @@ export function calcularAreaHectaresPoligono(pontos = [], autoOrdenar = true) {
 }
 
 export function calcularPerimetroMetrosPoligono(pontos = [], fechado = false) {
-  if (!Array.isArray(pontos) || pontos.length < 2) return 0;
-  const lista = fechado && pontos.length >= 3 ? pontos : pontos;
+  const lista = normalizarPontosSemReordenar(pontos);
+  if (lista.length < 2) return 0;
+
   const latMedia = lista.reduce((acc, p) => acc + toNum(p.lat), 0) / lista.length;
   const metrosPorLat = 111320;
   const metrosPorLng = 111320 * Math.cos((latMedia * Math.PI) / 180);
@@ -158,7 +169,7 @@ function fatiarPoligonoEmNPartesIguais(poly, nPartes, eixo) {
     let lo = minVal;
     let hi = maxVal;
 
-    for (let iter = 0; iter < 24; iter++) {
+    for (let iter = 0; iter < 28; iter++) {
       const mid = (lo + hi) / 2;
       const pedaco = recortarSemiplano(restante, eixo, mid, true);
       if (areaPoligonoXY(pedaco) < alvoArea) {
@@ -183,15 +194,19 @@ function fatiarPoligonoEmNPartesIguais(poly, nPartes, eixo) {
   return fatias;
 }
 
+/**
+ * Subdivide o polígono exato marcado pelo usuário ao longo do eixo mais longo
+ * para evitar recortes irregulares ou deformações excessivas.
+ */
 function subdividirPoligonoLaranjaExato(pontosLaranja, qtdPiquetes) {
-  const ordenados = ordenarPontosSemCruzamento(pontosLaranja);
-  if (ordenados.length < 3 || qtdPiquetes < 1) return [];
+  const base = normalizarPontosSemReordenar(pontosLaranja);
+  if (base.length < 3 || qtdPiquetes < 1) return [];
 
-  const latMedia = ordenados.reduce((acc, p) => acc + toNum(p.lat), 0) / ordenados.length;
+  const latMedia = base.reduce((acc, p) => acc + toNum(p.lat), 0) / base.length;
   const metrosPorLat = 111320;
   const metrosPorLng = 111320 * Math.cos((latMedia * Math.PI) / 180);
 
-  const polyM = ordenados.map((p) => ({
+  const polyM = base.map((p) => ({
     x: toNum(p.lng) * metrosPorLng,
     y: toNum(p.lat) * metrosPorLat,
   }));
@@ -201,59 +216,8 @@ function subdividirPoligonoLaranjaExato(pontosLaranja, qtdPiquetes) {
   const largura = Math.max(...xs) - Math.min(...xs);
   const altura = Math.max(...ys) - Math.min(...ys);
 
-  const cols = Math.max(
-    1,
-    Math.round(Math.sqrt((qtdPiquetes * Math.max(largura, 1)) / Math.max(altura, 1)))
-  );
-  const basePorCol = Math.floor(qtdPiquetes / cols);
-  const restoCols = qtdPiquetes % cols;
-
-  const areaTotalM2 = areaPoligonoXY(polyM);
-  const areaAlvoPiquete = areaTotalM2 / qtdPiquetes;
-
-  const colunas = [];
-  let poligonoRestante = polyM;
-  let minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-
-  for (let c = 0; c < cols; c++) {
-    const linhasNestaCol = basePorCol + (c < restoCols ? 1 : 0);
-    if (linhasNestaCol <= 0) continue;
-
-    if (c === cols - 1) {
-      if (poligonoRestante.length >= 3) {
-        colunas.push({ poly: poligonoRestante, linhas: linhasNestaCol });
-      }
-      break;
-    }
-
-    const areaColunaAlvo = areaAlvoPiquete * linhasNestaCol;
-    let lo = minX;
-    let hi = maxX;
-    for (let iter = 0; iter < 24; iter++) {
-      const mid = (lo + hi) / 2;
-      const cand = recortarSemiplano(poligonoRestante, 'x', mid, true);
-      if (areaPoligonoXY(cand) < areaColunaAlvo) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    const corteX = (lo + hi) / 2;
-    const colPoly = recortarSemiplano(poligonoRestante, 'x', corteX, true);
-    poligonoRestante = recortarSemiplano(poligonoRestante, 'x', corteX, false);
-    minX = corteX;
-
-    if (colPoly.length >= 3) {
-      colunas.push({ poly: colPoly, linhas: linhasNestaCol });
-    }
-  }
-
-  const celulas = [];
-  colunas.forEach(({ poly, linhas }) => {
-    const sub = fatiarPoligonoEmNPartesIguais(poly, linhas, 'y');
-    sub.forEach((cell) => celulas.push(cell));
-  });
+  const eixoPrincipal = largura >= altura ? 'x' : 'y';
+  const celulas = fatiarPoligonoEmNPartesIguais(polyM, qtdPiquetes, eixoPrincipal);
 
   return celulas.map((cell) => ({
     areaHa: Number((areaPoligonoXY(cell) / 10000).toFixed(4)),
@@ -417,7 +381,7 @@ export default function MapaGpsPasto({
   const [modoMarcacao, setModoMarcacao] = useState('area_total');
   const [tipoEstrutura, setTipoEstrutura] = useState('curral');
   const [pontosAtivos, setPontosAtivos] = useState(() =>
-    Array.isArray(mapa?.pontosContorno) ? mapa.pontosContorno : []
+    normalizarPontosSemReordenar(mapa?.pontosContorno || [])
   );
 
   const [sistemaManejo, setSistemaManejo] = useState('rotacionado');
@@ -613,21 +577,19 @@ export default function MapaGpsPasto({
 
       setPontosAtivos((prev) => {
         if (!Array.isArray(prev) || !prev[idx]) return prev;
-        const atualizado = prev.map((pt, i) =>
-          i === idx ? { ...pt, lat: latFmt, lng: lngFmt } : pt
+        const atualizado = normalizarPontosSemReordenar(
+          prev.map((pt, i) => (i === idx ? { ...pt, lat: latFmt, lng: lngFmt } : pt))
         );
 
         if (modoMarcacao === 'area_total') {
-          const ha =
-            atualizado.length >= 3 ? calcularAreaHectaresPoligono(atualizado, true) : 0;
+          const ha = atualizado.length >= 3 ? calcularAreaHectaresPoligono(atualizado, true) : 0;
           setMapaRef.current((mPrev) => ({
             ...mPrev,
             pontosContorno: atualizado,
             areaTotalHa: ha > 0 ? ha : mPrev.areaTotalHa,
           }));
         } else if (modoMarcacao === 'confinamento') {
-          const haConf =
-            atualizado.length >= 3 ? calcularAreaHectaresPoligono(atualizado, true) : 0;
+          const haConf = atualizado.length >= 3 ? calcularAreaHectaresPoligono(atualizado, true) : 0;
           setMapaRef.current((mPrev) => ({
             ...mPrev,
             pontosConfinamento: atualizado,
@@ -695,9 +657,7 @@ export default function MapaGpsPasto({
     const contornoExibir =
       modoMarcacao === 'area_total'
         ? pontosAtivos
-        : Array.isArray(mapa?.pontosContorno)
-        ? mapa.pontosContorno
-        : [];
+        : normalizarPontosSemReordenar(mapa?.pontosContorno || []);
 
     if (contornoExibir.length >= 2) {
       const latlngs = contornoExibir.map((p) => [toNum(p.lat), toNum(p.lng)]);
@@ -717,9 +677,7 @@ export default function MapaGpsPasto({
     const confinamentoExibir =
       modoMarcacao === 'confinamento'
         ? pontosAtivos
-        : Array.isArray(mapa?.pontosConfinamento)
-        ? mapa.pontosConfinamento
-        : [];
+        : normalizarPontosSemReordenar(mapa?.pontosConfinamento || []);
 
     if (confinamentoExibir.length >= 2) {
       const latlngsConf = confinamentoExibir.map((p) => [toNum(p.lat), toNum(p.lng)]);
@@ -736,7 +694,6 @@ export default function MapaGpsPasto({
       }
     }
 
-    // Marcadores numerados arrastáveis para posicionar com precisão em qualquer zoom
     pontosAtivos.forEach((p, idx) => {
       const corPonto =
         modoMarcacao === 'confinamento'
@@ -766,13 +723,15 @@ export default function MapaGpsPasto({
         if (map.dragging) map.dragging.enable();
         const pos = ev.target.getLatLng();
         atualizarPontoArrastado(idx, pos.lat, pos.lng);
-        notificarRef.current(`Ponto ${idx + 1} movido para (${pos.lat.toFixed(6)}, ${pos.lng.toFixed(6)}).`);
+        notificarRef.current(
+          `Ponto ${idx + 1} movido para (${pos.lat.toFixed(6)}, ${pos.lng.toFixed(6)}).`
+        );
       });
     });
 
     const estruturas = Array.isArray(mapa?.areasPrioridade) ? mapa.areasPrioridade : [];
     estruturas.forEach((est) => {
-      const pts = Array.isArray(est.pontos) ? est.pontos : [];
+      const pts = normalizarPontosSemReordenar(est.pontos || []);
       if (pts.length >= 3) {
         const poly = L.polygon(
           pts.map((p) => [toNum(p.lat), toNum(p.lng)]),
@@ -805,7 +764,8 @@ export default function MapaGpsPasto({
             color: '#c2410c',
             weight: 2,
             fillColor: '#fb923c',
-            fillOpacity: 0.28,
+            fillOpacity: 0.24,
+            interactive: true,
           }
         ).addTo(group);
         poly.bindPopup(
@@ -894,13 +854,13 @@ export default function MapaGpsPasto({
         if (resp.ok) {
           const data = await resp.json();
           if (Array.isArray(data?.pontos) && data.pontos.length >= 3) {
-            const ordenados = ordenarPontosSemCruzamento(data.pontos);
+            const norm = normalizarPontosSemReordenar(data.pontos);
             resultado = {
-              pontos: ordenados,
+              pontos: norm,
               areaHa:
                 toNum(data?.areaHa, 0) > 0
                   ? toNum(data.areaHa, 0)
-                  : calcularAreaHectaresPoligono(ordenados, true),
+                  : calcularAreaHectaresPoligono(norm, true),
             };
           }
         }
@@ -1032,7 +992,7 @@ export default function MapaGpsPasto({
       ordem: pontosAtivos.length + 1,
     };
 
-    const proximos = [...pontosAtivos, novo];
+    const proximos = normalizarPontosSemReordenar([...pontosAtivos, novo]);
     setPontosAtivos(proximos);
 
     if (modoMarcacao === 'area_total') {
@@ -1055,7 +1015,7 @@ export default function MapaGpsPasto({
 
   const handleDesfazerPonto = () => {
     if (!Array.isArray(pontosAtivos) || pontosAtivos.length === 0) return;
-    const restantes = pontosAtivos.slice(0, -1);
+    const restantes = normalizarPontosSemReordenar(pontosAtivos.slice(0, -1));
     setPontosAtivos(restantes);
 
     if (modoMarcacao === 'area_total') {
@@ -1082,26 +1042,26 @@ export default function MapaGpsPasto({
       notificar('Marque pelo menos 3 pontos para fechar a área total.', true);
       return;
     }
-    const ordenados = ordenarPontosSemCruzamento(pontosAtivos);
-    const ha = calcularAreaHectaresPoligono(ordenados, true);
-    setPontosAtivos(ordenados);
+    const confirmados = normalizarPontosSemReordenar(pontosAtivos);
+    const ha = calcularAreaHectaresPoligono(confirmados, true);
+    setPontosAtivos(confirmados);
     setMapa((prev) => ({
       ...prev,
-      pontosContorno: ordenados,
+      pontosContorno: confirmados,
       areaFechada: true,
       areaTotalHa: ha,
     }));
     setMenuAberto(false);
-    notificar(`Área total verde registrada: ${formatHa(ha)}.`);
+    notificar(`Área total verde fechada com precisão: ${formatHa(ha)}.`);
   };
 
   const handleConfirmarAreaConfinamento = () => {
     if (pontosAtivos.length < 3) {
-      notificar('Marque pelo menos 3 pontos para definir a área de confinamento laranja.', true);
+      notificar('Marque pelo menos 3 pontos para fechar a área de confinamento laranja.', true);
       return;
     }
-    const ordenados = ordenarPontosSemCruzamento(pontosAtivos);
-    const haConf = calcularAreaHectaresPoligono(ordenados, true);
+    const confirmados = normalizarPontosSemReordenar(pontosAtivos);
+    const haConf = calcularAreaHectaresPoligono(confirmados, true);
     const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 4)));
     const rec = calcularRecomendacaoPorPorteArea(haConf, nPiq);
 
@@ -1109,10 +1069,10 @@ export default function MapaGpsPasto({
       setAnimaisAlvo(String(rec.totalRotacionadoSugerido));
     }
 
-    setPontosAtivos(ordenados);
+    setPontosAtivos(confirmados);
     setMapa((prev) => ({
       ...prev,
-      pontosConfinamento: ordenados,
+      pontosConfinamento: confirmados,
       areaConfinamentoHa: haConf,
       areaRotacaoHa: haConf,
       areaUtilHa: haConf,
@@ -1126,7 +1086,7 @@ export default function MapaGpsPasto({
     } catch {}
     setMenuAberto(false);
     setGavetaExpandida(true);
-    notificar(`Área laranja de confinamento marcada: ${formatHa(haConf)}.`);
+    notificar(`Área de confinamento laranja fechada: ${formatHa(haConf)}.`);
   };
 
   const handleConcluirEstrutura = () => {
@@ -1134,8 +1094,8 @@ export default function MapaGpsPasto({
       notificar('Marque pelo menos 3 pontos para concluir a estrutura.', true);
       return;
     }
-    const ordenados = ordenarPontosSemCruzamento(pontosAtivos);
-    const ha = calcularAreaHectaresPoligono(ordenados, true);
+    const confirmados = normalizarPontosSemReordenar(pontosAtivos);
+    const ha = calcularAreaHectaresPoligono(confirmados, true);
     const rotulos = {
       casa: { nome: 'Casa', cor: '#2563eb' },
       curral: { nome: 'Curral', cor: '#7c3aed' },
@@ -1150,7 +1110,7 @@ export default function MapaGpsPasto({
       tipo: tipoEstrutura,
       nome: `${cfg.nome} ${indiceTipo}`,
       cor: cfg.cor,
-      pontos: ordenados,
+      pontos: confirmados,
       areaHa: ha,
     };
 
@@ -1264,11 +1224,11 @@ export default function MapaGpsPasto({
   const handleGerarPiquetes = () => {
     const basePts =
       modoMarcacao === 'confinamento' && pontosAtivos.length >= 3
-        ? ordenarPontosSemCruzamento(pontosAtivos)
-        : ordenarPontosSemCruzamento(mapa?.pontosConfinamento || []);
+        ? normalizarPontosSemReordenar(pontosAtivos)
+        : normalizarPontosSemReordenar(mapa?.pontosConfinamento || []);
 
     if (basePts.length < 3) {
-      notificar('Marque e confirme primeiro a área laranja de confinamento.', true);
+      notificar('Marque e feche primeiro a área de confinamento laranja.', true);
       return;
     }
 
@@ -1314,13 +1274,10 @@ export default function MapaGpsPasto({
       ...prev,
       ha: haBase.toFixed(2),
     }));
-    if (modoMarcacao === 'confinamento') {
-      setPontosAtivos([]);
-    }
     setMenuAberto(false);
     setGavetaExpandida(true);
     notificar(
-      `${novosPiquetes.length} piquetes gerados 100% dentro da área laranja (${formatHa(haBase)}).`
+      `${novosPiquetes.length} piquetes gerados dentro da área laranja (${formatHa(haBase)}).`
     );
   };
 
@@ -1653,7 +1610,7 @@ export default function MapaGpsPasto({
                 type="button"
                 onClick={() => {
                   setModoMarcacao('area_total');
-                  setPontosAtivos(Array.isArray(mapa?.pontosContorno) ? mapa.pontosContorno : []);
+                  setPontosAtivos(normalizarPontosSemReordenar(mapa?.pontosContorno || []));
                   setMenuAberto(false);
                   notificar('Modo Área Total (Verde) ativo. Marque ou arraste os pontos.');
                 }}
@@ -1771,9 +1728,7 @@ export default function MapaGpsPasto({
                   type="button"
                   onClick={() => {
                     setModoMarcacao('confinamento');
-                    setPontosAtivos(
-                      Array.isArray(mapa?.pontosConfinamento) ? mapa.pontosConfinamento : []
-                    );
+                    setPontosAtivos(normalizarPontosSemReordenar(mapa?.pontosConfinamento || []));
                     notificar(
                       'Modo Área de Confinamento (Laranja) ativo. Marque ou arraste os pontos.'
                     );
@@ -1807,7 +1762,7 @@ export default function MapaGpsPasto({
                       cursor: 'pointer',
                     }}
                   >
-                    ✓ Confirmar área laranja ({formatHa(calcularAreaHectaresPoligono(pontosAtivos, true))})
+                    ✓ Fechar área de confinamento ({formatHa(calcularAreaHectaresPoligono(pontosAtivos, true))})
                   </button>
                 )}
 
@@ -2332,7 +2287,7 @@ export default function MapaGpsPasto({
                 <strong>Divisão configurada:</strong>{' '}
                 <strong>{simulacaoManejo.numPiquetesEscolhido} piquetes iguais</strong> de{' '}
                 <strong>{formatHa(simulacaoManejo.haPorPiquete)}</strong> (
-                {formatM2(simulacaoManejo.m2PorPiquete)} cada) 100% dentro da área laranja.
+                {formatM2(simulacaoManejo.m2PorPiquete)} cada) dentro da área laranja.
               </div>
               <div style={{ fontSize: '12px', color: '#7c2d12', fontWeight: 600 }}>
                 Capacidade sugerida para este porte:{' '}
