@@ -20,9 +20,6 @@ function formatM(valor) {
   return `${Math.round(Math.max(0, toNum(valor, 0))).toLocaleString('pt-BR')} m`;
 }
 
-/**
- * Normaliza coordenadas sem alterar a ordem escolhida pelo usuário.
- */
 export function normalizarPontosSemReordenar(pontos = []) {
   if (!Array.isArray(pontos)) return [];
   return pontos
@@ -35,10 +32,6 @@ export function normalizarPontosSemReordenar(pontos = []) {
     }));
 }
 
-/**
- * Ordena vértices em sentido anti-horário ao redor do centroide
- * apenas quando o usuário solicitar explicitamente para desembaraçar cruzamentos.
- */
 export function ordenarPontosSemCruzamento(pontos = []) {
   if (!Array.isArray(pontos) || pontos.length < 3) return normalizarPontosSemReordenar(pontos);
 
@@ -72,7 +65,9 @@ function areaSemOrdenarCoordsM(coordsM = []) {
 }
 
 export function calcularAreaHectaresPoligono(pontos = [], preservarOrdem = true) {
-  const lista = preservarOrdem ? normalizarPontosSemReordenar(pontos) : ordenarPontosSemCruzamento(pontos);
+  const lista = preservarOrdem
+    ? normalizarPontosSemReordenar(pontos)
+    : ordenarPontosSemCruzamento(pontos);
   if (lista.length < 3) return 0;
 
   const latMedia = lista.reduce((acc, p) => acc + toNum(p.lat), 0) / lista.length;
@@ -169,7 +164,7 @@ function fatiarPoligonoEmNPartesIguais(poly, nPartes, eixo) {
     let lo = minVal;
     let hi = maxVal;
 
-    for (let iter = 0; iter < 28; iter++) {
+    for (let iter = 0; iter < 24; iter++) {
       const mid = (lo + hi) / 2;
       const pedaco = recortarSemiplano(restante, eixo, mid, true);
       if (areaPoligonoXY(pedaco) < alvoArea) {
@@ -195,8 +190,8 @@ function fatiarPoligonoEmNPartesIguais(poly, nPartes, eixo) {
 }
 
 /**
- * Subdivide o polígono exato marcado pelo usuário ao longo do eixo mais longo
- * para evitar recortes irregulares ou deformações excessivas.
+ * Grade proporcional em colunas e linhas igual à geração anterior:
+ * calcula cols x linhas de acordo com qtdPiquetes e proporção largura/altura.
  */
 function subdividirPoligonoLaranjaExato(pontosLaranja, qtdPiquetes) {
   const base = normalizarPontosSemReordenar(pontosLaranja);
@@ -216,8 +211,62 @@ function subdividirPoligonoLaranjaExato(pontosLaranja, qtdPiquetes) {
   const largura = Math.max(...xs) - Math.min(...xs);
   const altura = Math.max(...ys) - Math.min(...ys);
 
-  const eixoPrincipal = largura >= altura ? 'x' : 'y';
-  const celulas = fatiarPoligonoEmNPartesIguais(polyM, qtdPiquetes, eixoPrincipal);
+  const cols = Math.max(
+    1,
+    Math.min(
+      qtdPiquetes,
+      Math.round(Math.sqrt((qtdPiquetes * Math.max(largura, 1)) / Math.max(altura, 1)))
+    )
+  );
+  const basePorCol = Math.floor(qtdPiquetes / cols);
+  const restoCols = qtdPiquetes % cols;
+
+  const areaTotalM2 = areaPoligonoXY(polyM);
+  const areaAlvoPiquete = areaTotalM2 / qtdPiquetes;
+
+  const colunas = [];
+  let poligonoRestante = polyM;
+  let minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+
+  for (let c = 0; c < cols; c++) {
+    const linhasNestaCol = basePorCol + (c < restoCols ? 1 : 0);
+    if (linhasNestaCol <= 0) continue;
+
+    if (c === cols - 1) {
+      if (poligonoRestante.length >= 3) {
+        colunas.push({ poly: poligonoRestante, linhas: linhasNestaCol });
+      }
+      break;
+    }
+
+    const areaColunaAlvo = areaAlvoPiquete * linhasNestaCol;
+    let lo = minX;
+    let hi = maxX;
+    for (let iter = 0; iter < 24; iter++) {
+      const mid = (lo + hi) / 2;
+      const cand = recortarSemiplano(poligonoRestante, 'x', mid, true);
+      if (areaPoligonoXY(cand) < areaColunaAlvo) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const corteX = (lo + hi) / 2;
+    const colPoly = recortarSemiplano(poligonoRestante, 'x', corteX, true);
+    poligonoRestante = recortarSemiplano(poligonoRestante, 'x', corteX, false);
+    minX = corteX;
+
+    if (colPoly.length >= 3) {
+      colunas.push({ poly: colPoly, linhas: linhasNestaCol });
+    }
+  }
+
+  const celulas = [];
+  colunas.forEach(({ poly, linhas }) => {
+    const sub = fatiarPoligonoEmNPartesIguais(poly, linhas, 'y');
+    sub.forEach((cell) => celulas.push(cell));
+  });
 
   return celulas.map((cell) => ({
     areaHa: Number((areaPoligonoXY(cell) / 10000).toFixed(4)),
@@ -1277,7 +1326,7 @@ export default function MapaGpsPasto({
     setMenuAberto(false);
     setGavetaExpandida(true);
     notificar(
-      `${novosPiquetes.length} piquetes gerados dentro da área laranja (${formatHa(haBase)}).`
+      `${novosPiquetes.length} piquetes gerados na área laranja (${formatHa(haBase)}).`
     );
   };
 
