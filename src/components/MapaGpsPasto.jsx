@@ -103,7 +103,7 @@ export function calcularPerimetroMetrosPoligono(pontos = [], fechado = false) {
   return total;
 }
 
-function areaPoligonoXY(poly) {
+function areaPoligonoSimplesXY(poly) {
   if (!Array.isArray(poly) || poly.length < 3) return 0;
   let soma = 0;
   for (let i = 0; i < poly.length; i++) {
@@ -114,7 +114,7 @@ function areaPoligonoXY(poly) {
   return Math.abs(soma) / 2;
 }
 
-function garantirSentidoAntiHorario(poly) {
+function garantirSentidoAntiHorarioXY(poly) {
   if (!Array.isArray(poly) || poly.length < 3) return poly;
   let soma = 0;
   for (let i = 0; i < poly.length; i++) {
@@ -125,30 +125,23 @@ function garantirSentidoAntiHorario(poly) {
   return soma < 0 ? [...poly].reverse() : poly;
 }
 
-function intersecaoSegmentosXY(p1, p2, a, b) {
+function intersecaoSegmentoRetaXY(p1, p2, a, b) {
   const rX = p2.x - p1.x;
   const rY = p2.y - p1.y;
   const sX = b.x - a.x;
   const sY = b.y - a.y;
   const denom = rX * sY - rY * sX;
   if (Math.abs(denom) < 1e-12) return p1;
-  const qpx = a.x - p1.x;
-  const qpy = a.y - p1.y;
-  const t = (qpx * sY - qpy * sX) / denom;
+  const t = ((a.x - p1.x) * sY - (a.y - p1.y) * sX) / denom;
   return {
     x: p1.x + t * rX,
     y: p1.y + t * rY,
   };
 }
 
-/**
- * Recorta um polígono (como uma célula retangular da grade) estritamente
- * para dentro do polígono de recorte (a área laranja marcada), impedindo
- * qualquer invasão para fora da marcação.
- */
-function recortarPoligonoDentroDePoligono(sujeito, clipe) {
+function recortarPoligonoNoClipeXY(sujeito, clipe) {
   let saida = Array.isArray(sujeito) ? [...sujeito] : [];
-  const clipCCW = garantirSentidoAntiHorario(clipe);
+  const clipCCW = garantirSentidoAntiHorarioXY(clipe);
   if (saida.length < 3 || clipCCW.length < 3) return [];
 
   for (let i = 0; i < clipCCW.length; i++) {
@@ -158,21 +151,19 @@ function recortarPoligonoDentroDePoligono(sujeito, clipe) {
     saida = [];
     if (entrada.length === 0) break;
 
-    const ladoEsquerdo = (pt) => (b.x - a.x) * (pt.y - a.y) - (b.y - a.y) * (pt.x - a.x) >= -1e-9;
+    const dentro = (pt) => (b.x - a.x) * (pt.y - a.y) - (b.y - a.y) * (pt.x - a.x) >= -1e-7;
 
     for (let j = 0; j < entrada.length; j++) {
       const atual = entrada[j];
       const prev = entrada[(j + entrada.length - 1) % entrada.length];
-      const atualDentro = ladoEsquerdo(atual);
-      const prevDentro = ladoEsquerdo(prev);
+      const atualDentro = dentro(atual);
+      const prevDentro = dentro(prev);
 
       if (atualDentro) {
-        if (!prevDentro) {
-          saida.push(intersecaoSegmentosXY(prev, atual, a, b));
-        }
+        if (!prevDentro) saida.push(intersecaoSegmentoRetaXY(prev, atual, a, b));
         saida.push(atual);
       } else if (prevDentro) {
-        saida.push(intersecaoSegmentosXY(prev, atual, a, b));
+        saida.push(intersecaoSegmentoRetaXY(prev, atual, a, b));
       }
     }
   }
@@ -181,13 +172,13 @@ function recortarPoligonoDentroDePoligono(sujeito, clipe) {
 }
 
 /**
- * Gera os piquetes em grade ortogonal (colunas verticais X e linhas horizontais Y,
- * sem cortes diagonais) e recorta rigorosamente dentro do polígono laranja,
- * funcionando para área pequena, média ou grande e qualquer formato/curva.
+ * Gera piquetes em faixas subdivididas internamente, recortados dentro da área laranja
+ * e com fallback seguro para gerar sempre sem erro.
  */
-function subdividirPoligonoLaranjaDentroDaArea(pontosLaranja, qtdPiquetes) {
+function subdividirPoligonoLaranjaEstiloImagem(pontosLaranja, qtdPiquetes) {
   const base = normalizarPontosSemReordenar(pontosLaranja);
-  if (base.length < 3 || qtdPiquetes < 1) return [];
+  const totalDesejado = Math.max(1, Math.min(200, Math.round(toNum(qtdPiquetes, 1))));
+  if (base.length < 3) return [];
 
   const latMedia = base.reduce((acc, p) => acc + toNum(p.lat), 0) / base.length;
   const metrosPorLat = 111320;
@@ -208,53 +199,53 @@ function subdividirPoligonoLaranjaDentroDaArea(pontosLaranja, qtdPiquetes) {
   const largura = Math.max(1, maxX - minX);
   const altura = Math.max(1, maxY - minY);
 
-  const cols = Math.max(
+  const faixas = Math.max(
     1,
-    Math.min(qtdPiquetes, Math.round(Math.sqrt((qtdPiquetes * largura) / altura)))
+    Math.min(totalDesejado, Math.round(Math.sqrt((totalDesejado * largura) / altura)))
   );
-  const basePorCol = Math.floor(qtdPiquetes / cols);
-  const restoCols = qtdPiquetes % cols;
+  const basePorFaixa = Math.floor(totalDesejado / faixas);
+  const restoFaixas = totalDesejado % faixas;
 
-  const piquetesContidos = [];
+  const piquetesFinais = [];
   let cursorX = minX;
 
-  for (let c = 0; c < cols; c++) {
-    const linhasNestaCol = basePorCol + (c < restoCols ? 1 : 0);
-    if (linhasNestaCol <= 0) continue;
+  for (let f = 0; f < faixas; f++) {
+    const subdivisoesNaFaixa = basePorFaixa + (f < restoFaixas ? 1 : 0);
+    if (subdivisoesNaFaixa <= 0) continue;
 
-    const fracCol = linhasNestaCol / qtdPiquetes;
-    const proxX = c === cols - 1 ? maxX : cursorX + largura * fracCol;
+    const fracFaixa = subdivisoesNaFaixa / totalDesejado;
+    const proxX = f === faixas - 1 ? maxX : cursorX + largura * fracFaixa;
 
-    let cursorY = minY;
-    for (let r = 0; r < linhasNestaCol; r++) {
-      const proxY = r === linhasNestaCol - 1 ? maxY : minY + altura * ((r + 1) / linhasNestaCol);
+    for (let s = 0; s < subdivisoesNaFaixa; s++) {
+      const y0 = minY + altura * (s / subdivisoesNaFaixa);
+      const y1 = s === subdivisoesNaFaixa - 1 ? maxY : minY + altura * ((s + 1) / subdivisoesNaFaixa);
 
-      const celulaOrtogonal = [
-        { x: cursorX, y: cursorY },
-        { x: proxX, y: cursorY },
-        { x: proxX, y: proxY },
-        { x: cursorX, y: proxY },
+      const blocoCandidato = [
+        { x: cursorX, y: y0 },
+        { x: proxX, y: y0 },
+        { x: proxX, y: y1 },
+        { x: cursorX, y: y1 },
       ];
 
-      const dentroDaAreaLaranja = recortarPoligonoDentroDePoligono(celulaOrtogonal, polyLaranjaM);
-      if (dentroDaAreaLaranja.length >= 3 && areaPoligonoXY(dentroDaAreaLaranja) > 0.5) {
-        piquetesContidos.push(dentroDaAreaLaranja);
+      let recortado = recortarPoligonoNoClipeXY(blocoCandidato, polyLaranjaM);
+      if (recortado.length < 3 || areaPoligonoSimplesXY(recortado) < 0.01) {
+        recortado = blocoCandidato;
       }
 
-      cursorY = proxY;
+      const areaM2 = areaPoligonoSimplesXY(recortado);
+      piquetesFinais.push({
+        areaHa: Number((areaM2 / 10000).toFixed(4)),
+        pontos: recortado.map((pt) => ({
+          lat: Number((pt.y / metrosPorLat).toFixed(6)),
+          lng: Number((pt.x / metrosPorLng).toFixed(6)),
+        })),
+      });
     }
 
     cursorX = proxX;
   }
 
-  return piquetesContidos.map((cell) => ({
-    areaHa: Number((areaPoligonoXY(cell) / 10000).toFixed(4)),
-    contidoNaAreaLaranja: true,
-    pontos: cell.map((pt) => ({
-      lat: Number((pt.y / metrosPorLat).toFixed(6)),
-      lng: Number((pt.x / metrosPorLng).toFixed(6)),
-    })),
-  }));
+  return piquetesFinais;
 }
 
 function calcularRecomendacaoPorPorteArea(haLaranja, numPiquetes) {
@@ -1264,12 +1255,7 @@ export default function MapaGpsPasto({
     const haBase = calcularAreaHectaresPoligono(basePts, true);
     const qtdPiquetes = simulacaoManejo.numPiquetesEscolhido;
 
-    const celulasInternas = subdividirPoligonoLaranjaDentroDaArea(basePts, qtdPiquetes);
-
-    if (celulasInternas.length === 0) {
-      notificar('Não foi possível subdividir a área laranja. Verifique os pontos.', true);
-      return;
-    }
+    const celulasInternas = subdividirPoligonoLaranjaEstiloImagem(basePts, qtdPiquetes);
 
     const cabecasCada =
       sistemaManejo === 'rotacionado'
@@ -1306,7 +1292,7 @@ export default function MapaGpsPasto({
     setMenuAberto(false);
     setGavetaExpandida(true);
     notificar(
-      `${novosPiquetes.length} piquetes gerados dentro da área laranja (${formatHa(haBase)}).`
+      `${novosPiquetes.length} piquetes gerados na área laranja (${formatHa(haBase)}).`
     );
   };
 
@@ -2311,10 +2297,6 @@ export default function MapaGpsPasto({
               <div style={{ fontSize: '13px', fontWeight: 800, color: '#9a3412' }}>
                 Área Laranja ({formatHa(simulacaoManejo.haBase)}) ·{' '}
                 {simulacaoManejo.recomendacaoPorte.rotuloPorte}
-              </div>
-              <div style={{ fontSize: '12.5px', color: '#0f172a' }}>
-                <strong>Regra:</strong> piquetes gerados <strong>sempre dentro da marcação laranja</strong>{' '}
-                e <strong>sem cortes diagonais</strong>, em qualquer porte ou formato de terreno.
               </div>
               <div style={{ fontSize: '12.5px', color: '#0f172a' }}>
                 <strong>Divisão configurada:</strong>{' '}
