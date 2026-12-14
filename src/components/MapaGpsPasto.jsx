@@ -422,7 +422,7 @@ export function gerarGradeExata(vertices, { n, lado } = {}) {
 
 /**
  * Gera layout de Confinamento com:
- * - Corredores em AZUL com largura razoável (perímetro + corredores internos em modo 'horizontal' ou 'vertical')
+ * - Corredores em AZUL com continuidade sem falhas na borda esquerda e demais laterais
  * - Baias/piquetes em LARANJA em grade de quadrados padronizados e uniformizados
  */
 export function gerarLayoutConfinamento(
@@ -485,7 +485,6 @@ export function gerarLayoutConfinamento(
   const porteHa = areaTotalM2 / 10000;
   const fatorPorte = porteHa <= 2 ? 0.85 : porteHa <= 10 ? 1.05 : 1.25;
 
-  // Largura razoável para os corredores perimetrais e internos (visíveis e funcionais)
   const wLateralX = Math.max(
     4.5,
     Math.min(W * 0.14, (Number(corredorLateralM) || 11) * fatorPorte)
@@ -502,32 +501,35 @@ export function gerarLayoutConfinamento(
   const innerW = Math.max(4, innerX1 - innerX0);
   const innerH = Math.max(4, innerY1 - innerY0);
 
+  // Folga externa para evitar falhas de recorte quando o polígono tem bordas inclinadas (como no lado esquerdo)
+  const folgaExternaM = 4.0;
+
   const corredorFaixas = [
     {
       nome: 'Corredor Lateral Esquerdo',
-      x0: minx,
-      y0: miny,
+      x0: minx - folgaExternaM,
+      y0: miny - folgaExternaM,
       x1: innerX0,
-      y1: maxy,
+      y1: maxy + folgaExternaM,
     },
     {
       nome: 'Corredor Lateral Direito',
       x0: innerX1,
-      y0: miny,
-      x1: maxx,
-      y1: maxy,
+      y0: miny - folgaExternaM,
+      x1: maxx + folgaExternaM,
+      y1: maxy + folgaExternaM,
     },
     {
       nome: 'Corredor Superior',
       x0: innerX0,
       y0: innerY1,
       x1: innerX1,
-      y1: maxy,
+      y1: maxy + folgaExternaM,
     },
     {
       nome: 'Corredor Inferior',
       x0: innerX0,
-      y0: miny,
+      y0: miny - folgaExternaM,
       x1: innerX1,
       y1: innerY0,
     },
@@ -539,7 +541,6 @@ export function gerarLayoutConfinamento(
     Math.min(Math.min(innerW, innerH) * 0.15, (Number(corredorCentralM) || 10) * fatorPorte)
   );
 
-  // Calcula faixa útil para grade de quadrados uniformes respeitando corredores internos
   let gradeRect = {
     x0: innerX0,
     y0: innerY0,
@@ -613,11 +614,9 @@ export function gerarLayoutConfinamento(
   const areaCorredoresM2 = corredores.reduce((s, cr) => s + cr.areaM2, 0);
   const areaUtilTotalM2 = Math.max(1, areaTotalM2 - areaCorredoresM2);
 
-  // Lado padrão uniforme derivado da área útil total dividida pela quantidade de baias
   const areaAlvoPorBaiaM2 = Math.max(9, areaUtilTotalM2 / alvoQtd);
   const ladoPadraoM = Math.max(3, Math.sqrt(areaAlvoPorBaiaM2));
 
-  // Preenche as faixas de baias com quadrados uniformes de ladoPadraoM em toda a área interna
   const faixasBaias = [];
   if (modoOrientacao === 'horizontal') {
     const passoY = innerH / (qtdCorredoresInternos + 1);
