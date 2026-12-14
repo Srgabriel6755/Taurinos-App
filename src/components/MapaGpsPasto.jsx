@@ -191,10 +191,6 @@ function construirCelulasGrade(P, minx, miny, W, H, nx, ny, idStart = 0) {
   return { cells, sx, sy, nextId: idc };
 }
 
-/**
- * gerarGradeExata(vertices, { n, lado })
- * Garante exatamente `n` piquetes (ex.: 15, 28, 40, 50) no polígono selecionado.
- */
 export function gerarGradeExata(vertices, { n, lado } = {}) {
   if (!Array.isArray(vertices) || vertices.length < 3) {
     return { piquetes: [], grade: '0 x 0', areaTotalHa: 0, somaPiquetesHa: 0, fechamentoPct: 0 };
@@ -238,7 +234,6 @@ export function gerarGradeExata(vertices, { n, lado } = {}) {
     nx = Math.max(1, Math.round(W / lado));
     ny = Math.max(1, Math.round(H / lado));
   } else {
-    // Escolhe pares (nx, ny) proporcionais ao formato do polígono e com células suficientes
     const proporcao = W / H;
     nx = Math.max(1, Math.round(Math.sqrt(alvoQtd * proporcao)));
     ny = Math.max(1, Math.ceil(alvoQtd / nx));
@@ -250,7 +245,6 @@ export function gerarGradeExata(vertices, { n, lado } = {}) {
 
   let { cells, sx, sy, nextId } = construirCelulasGrade(P, minx, miny, W, H, nx, ny, 0);
 
-  // Se o recorte gerou menos células que alvoQtd, aumenta a malha até ter pelo menos alvoQtd
   let tentativas = 0;
   while (cells.length < alvoQtd && tentativas < 12) {
     if (W / nx >= H / ny) nx++;
@@ -263,7 +257,6 @@ export function gerarGradeExata(vertices, { n, lado } = {}) {
     tentativas++;
   }
 
-  // Se há mais células que alvoQtd, funde as menores no vizinho de maior borda comum até sobrarem EXATAMENTE alvoQtd
   let fundidos = 0;
   while (cells.length > alvoQtd) {
     cells.sort((a, b) => a.area - b.area);
@@ -283,7 +276,6 @@ export function gerarGradeExata(vertices, { n, lado } = {}) {
       }
 
       if (!alvo) {
-        // Fallback geométrico caso não haja borda colinear exata
         const cxA = (cel.x0 + cel.x1) / 2;
         const cyA = (cel.y0 + cel.y1) / 2;
         let menorDist = Infinity;
@@ -328,7 +320,6 @@ export function gerarGradeExata(vertices, { n, lado } = {}) {
     if (!fundiuNestePasso) break;
   }
 
-  // Se ainda faltar piquete para atingir alvoQtd, divide a célula de maior área
   let segurancaDivisao = 0;
   while (cells.length < alvoQtd && cells.length > 0 && segurancaDivisao < alvoQtd * 3) {
     cells.sort((a, b) => b.area - a.area);
@@ -646,9 +637,11 @@ export default function MapaGpsPasto({
   onVoltarModulos = () => {},
   onLimparTudo = () => {},
 }) {
+  const rootRef = useRef(null);
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const layerGroupRef = useRef(null);
+  const tileLayerRef = useRef(null);
   const pracasMarkersRef = useRef([]);
   const miraRef = useRef({ lat: -20.511, lng: -54.636 });
   const notificarRef = useRef(notificar);
@@ -670,7 +663,7 @@ export default function MapaGpsPasto({
   const [leafletPronto, setLeafletPronto] = useState(false);
   const [buscandoGps, setBuscandoGps] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
-  const [gavetaExpandida, setGavetaExpandida] = useState(true);
+  const [gavetaExpandida, setGavetaExpandida] = useState(false);
 
   const [modalBuscaAberto, setModalBuscaAberto] = useState(false);
   const [etapaBusca, setEtapaBusca] = useState('escolher');
@@ -682,7 +675,6 @@ export default function MapaGpsPasto({
   const [localizacaoInput, setLocalizacaoInput] = useState('');
   const [buscandoLocalizacao, setBuscandoLocalizacao] = useState(false);
 
-  // Verde = Área Total da Propriedade | Laranja = Área de Confinamento
   const [modoMarcacao, setModoMarcacao] = useState('area_total');
   const [tipoEstrutura, setTipoEstrutura] = useState('curral');
   const [pontosAtivos, setPontosAtivos] = useState(() =>
@@ -691,7 +683,7 @@ export default function MapaGpsPasto({
 
   const [sistemaManejo, setSistemaManejo] = useState('rotacionado');
   const [animaisAlvo, setAnimaisAlvo] = useState('10');
-  const [qtdPiquetesInput, setQtdPiquetesInput] = useState('4');
+  const [qtdPiquetesInput, setQtdPiquetesInput] = useState('28');
   const [ladoQuadradoMInput, setLadoQuadradoMInput] = useState('');
   const [usuarioEditouAnimais, setUsuarioEditouAnimais] = useState(false);
 
@@ -736,6 +728,24 @@ export default function MapaGpsPasto({
     miraRef.current = miraCentro;
   }, [miraCentro]);
 
+  const forcarTamanhoMapa = useCallback(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    try {
+      map.invalidateSize({ animate: false, pan: false });
+      setTimeout(() => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.invalidateSize({ animate: false, pan: false });
+        }
+      }, 120);
+      setTimeout(() => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.invalidateSize({ animate: false, pan: false });
+        }
+      }, 450);
+    } catch {}
+  }, []);
+
   const obterPosicaoGps = useCallback(({ centralizarMapa = true, notificarSucesso = true } = {}) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       notificarRef.current('GPS (navigator.geolocation) não disponível neste dispositivo.', true);
@@ -757,6 +767,7 @@ export default function MapaGpsPasto({
 
         if (centralizarMapa && mapInstanceRef.current) {
           mapInstanceRef.current.setView([lat, lng], 17, { animate: true });
+          forcarTamanhoMapa();
         }
 
         if (notificarSucesso) {
@@ -783,7 +794,7 @@ export default function MapaGpsPasto({
         maximumAge: 0,
       }
     );
-  }, []);
+  }, [forcarTamanhoMapa]);
 
   useEffect(() => {
     if (!coordsAtuais) {
@@ -810,7 +821,11 @@ export default function MapaGpsPasto({
     const scriptId = 'leaflet-js-taurinos';
     const existente = document.getElementById(scriptId);
     if (existente) {
-      existente.addEventListener('load', () => setLeafletPronto(true));
+      if (window.L) {
+        setLeafletPronto(true);
+      } else {
+        existente.addEventListener('load', () => setLeafletPronto(true), { once: true });
+      }
       return;
     }
 
@@ -837,17 +852,66 @@ export default function MapaGpsPasto({
       inertiaDeceleration: 2800,
     }).setView([centroPadrao.lat, centroPadrao.lng], 16);
 
-    L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    const fontesMosaico = [
       {
-        maxZoom: 19,
-        maxNativeZoom: 18,
-        updateWhenZooming: false,
-        updateWhenIdle: true,
-        keepBuffer: 5,
-        attribution: 'Satélite',
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        opts: {
+          maxZoom: 19,
+          maxNativeZoom: 18,
+          updateWhenZooming: false,
+          updateWhenIdle: false,
+          keepBuffer: 5,
+          attribution: 'Satélite',
+        },
+      },
+      {
+        url: 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+        opts: {
+          maxZoom: 19,
+          maxNativeZoom: 19,
+          updateWhenZooming: false,
+          updateWhenIdle: false,
+          keepBuffer: 4,
+          attribution: 'Satélite',
+        },
+      },
+      {
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        opts: {
+          maxZoom: 19,
+          maxNativeZoom: 19,
+          updateWhenZooming: false,
+          updateWhenIdle: false,
+          keepBuffer: 4,
+          attribution: 'OSM',
+        },
+      },
+    ];
+
+    let indiceFonte = 0;
+    let errosFonteAtual = 0;
+
+    const aplicarFonte = (idx) => {
+      if (!mapInstanceRef.current) return;
+      if (tileLayerRef.current) {
+        try {
+          mapInstanceRef.current.removeLayer(tileLayerRef.current);
+        } catch {}
       }
-    ).addTo(instance);
+      const fonte = fontesMosaico[idx] || fontesMosaico[0];
+      errosFonteAtual = 0;
+      const layer = L.tileLayer(fonte.url, fonte.opts).addTo(mapInstanceRef.current);
+      layer.on('tileerror', () => {
+        errosFonteAtual += 1;
+        if (errosFonteAtual >= 6 && indiceFonte + 1 < fontesMosaico.length) {
+          indiceFonte += 1;
+          aplicarFonte(indiceFonte);
+        }
+      });
+      tileLayerRef.current = layer;
+    };
+
+    aplicarFonte(0);
 
     const group = L.layerGroup().addTo(instance);
     layerGroupRef.current = group;
@@ -866,15 +930,34 @@ export default function MapaGpsPasto({
     instance.on('zoomend', sincronizarCentro);
 
     mapInstanceRef.current = instance;
+    forcarTamanhoMapa();
+
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined' && rootRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        forcarTamanhoMapa();
+      });
+      resizeObserver.observe(rootRef.current);
+    }
+
+    const onWindowResize = () => forcarTamanhoMapa();
+    window.addEventListener('resize', onWindowResize);
 
     return () => {
+      window.removeEventListener('resize', onWindowResize);
+      if (resizeObserver) resizeObserver.disconnect();
       instance.off('moveend', sincronizarCentro);
       instance.off('zoomend', sincronizarCentro);
       instance.remove();
       mapInstanceRef.current = null;
       layerGroupRef.current = null;
+      tileLayerRef.current = null;
     };
-  }, [leafletPronto, centroPadrao.lat, centroPadrao.lng]);
+  }, [leafletPronto, centroPadrao.lat, centroPadrao.lng, forcarTamanhoMapa]);
+
+  useEffect(() => {
+    forcarTamanhoMapa();
+  }, [gavetaExpandida, menuAberto, modalBuscaAberto, modalLocalizacaoAberto, forcarTamanhoMapa]);
 
   const atualizarPontoArrastado = useCallback(
     (idx, novaLat, novaLng) => {
@@ -934,7 +1017,7 @@ export default function MapaGpsPasto({
 
   useEffect(() => {
     if (usuarioEditouAnimais || areaConfinamentoMarcadaHa <= 0) return;
-    const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 4)));
+    const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 28)));
     const rec = calcularRecomendacaoPorPorteArea(areaConfinamentoMarcadaHa, nPiq);
     setAnimaisAlvo(String(rec.totalRotacionadoSugerido));
   }, [areaConfinamentoMarcadaHa, qtdPiquetesInput, usuarioEditouAnimais]);
@@ -960,7 +1043,6 @@ export default function MapaGpsPasto({
     group.clearLayers();
     pracasMarkersRef.current = [];
 
-    // 1. Área Verde = Área Total da Propriedade
     const contornoExibir =
       modoMarcacao === 'area_total'
         ? pontosAtivos
@@ -981,7 +1063,6 @@ export default function MapaGpsPasto({
       }
     }
 
-    // 2. Área Laranja = Área de Confinamento
     const confinamentoExibir =
       modoMarcacao === 'confinamento'
         ? pontosAtivos
@@ -1056,7 +1137,6 @@ export default function MapaGpsPasto({
       }
     });
 
-    // 3. Piquetes gerados como polígonos/quadrados fechados na Área de Confinamento (Laranja)
     const piquetesLista =
       Array.isArray(piquetesGerados) && piquetesGerados.length > 0
         ? piquetesGerados
@@ -1218,6 +1298,7 @@ export default function MapaGpsPasto({
           resultado.pontos.map((p) => [toNum(p.lat), toNum(p.lng)])
         );
         mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], animate: true });
+        forcarTamanhoMapa();
       }
 
       setModalBuscaAberto(false);
@@ -1249,6 +1330,7 @@ export default function MapaGpsPasto({
         setCoordsAtuais({ ...coordsDiretas });
         if (mapInstanceRef.current) {
           mapInstanceRef.current.setView([coordsDiretas.lat, coordsDiretas.lng], 16);
+          forcarTamanhoMapa();
         }
         setModalLocalizacaoAberto(false);
         notificar(`Localização encontrada: ${coordsDiretas.lat}, ${coordsDiretas.lng}.`);
@@ -1286,6 +1368,7 @@ export default function MapaGpsPasto({
 
       if (mapInstanceRef.current) {
         mapInstanceRef.current.setView([lat, lng], 15);
+        forcarTamanhoMapa();
       }
 
       setModalLocalizacaoAberto(false);
@@ -1375,7 +1458,7 @@ export default function MapaGpsPasto({
     }
     const confirmados = normalizarPontosSemReordenar(pontosAtivos);
     const haConf = calcularAreaHectaresPoligono(confirmados, true);
-    const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 4)));
+    const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 28)));
     const rec = calcularRecomendacaoPorPorteArea(haConf, nPiq);
 
     if (!usuarioEditouAnimais) {
@@ -1464,7 +1547,7 @@ export default function MapaGpsPasto({
     const ocupacaoDias = Math.max(1, toNum(diasOcupacaoPiquete, 3));
     const descansoDias = Math.max(1, toNum(diasDescansoPiquete, 28));
 
-    const numPiquetesEscolhido = Math.max(1, Math.min(250, Math.round(toNum(qtdPiquetesInput, 4))));
+    const numPiquetesEscolhido = Math.max(1, Math.min(250, Math.round(toNum(qtdPiquetesInput, 28))));
     const ladoInformadoM = Math.max(0, toNum(ladoQuadradoMInput, 0));
     const haPorPiquete = haBase > 0 ? haBase / numPiquetesEscolhido : 0;
     const m2PorPiquete = haPorPiquete * 10000;
@@ -1655,12 +1738,14 @@ export default function MapaGpsPasto({
 
   return (
     <div
+      ref={rootRef}
       style={{
         position: 'relative',
         width: '100vw',
         height: '100dvh',
+        minHeight: '100vh',
         overflow: 'hidden',
-        background: '#0f172a',
+        background: '#dbeafe',
         fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
       }}
     >
@@ -1674,6 +1759,11 @@ export default function MapaGpsPasto({
           background: transparent !important;
           border: none !important;
         }
+        .leaflet-container {
+          background: #dbeafe !important;
+          width: 100% !important;
+          height: 100% !important;
+        }
       `}</style>
 
       <div
@@ -1683,6 +1773,7 @@ export default function MapaGpsPasto({
           inset: 0,
           width: '100%',
           height: '100%',
+          background: '#dbeafe',
           zIndex: 1,
         }}
       />
@@ -1709,8 +1800,8 @@ export default function MapaGpsPasto({
             border: '3px solid #ffffff',
             background:
               modoMarcacao === 'confinamento'
-                ? 'rgba(234, 88, 12, 0.9)'
-                : 'rgba(22, 163, 74, 0.9)',
+                ? 'rgba(234, 88, 12, 0.92)'
+                : 'rgba(22, 163, 74, 0.92)',
             boxShadow: '0 2px 10px rgba(0, 0, 0, 0.45)',
           }}
         />
