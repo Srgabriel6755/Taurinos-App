@@ -103,49 +103,54 @@ export function calcularPerimetroMetrosPoligono(pontos = [], fechado = false) {
   return total;
 }
 
-function pontoDentroPoligonoXY(x, y, poly) {
-  let dentro = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x;
-    const yi = poly[i].y;
-    const xj = poly[j].x;
-    const yj = poly[j].y;
+/**
+ * Recorta um polígono contra uma faixa retangular [x0..x1, y0..y1] usando
+ * recorte sequencial por 4 bordas ortogonais (nunca gera zigue-zague nem vaza fora).
+ */
+function recortarPoligonoNaCaixaXY(poly, x0, x1, y0, y1) {
+  const clipEdges = [
+    { inside: (p) => p.x >= x0 - 1e-7, intersect: (a, b) => ({ x: x0, y: a.y + ((x0 - a.x) / (b.x - a.x || 1e-12)) * (b.y - a.y) }) },
+    { inside: (p) => p.x <= x1 + 1e-7, intersect: (a, b) => ({ x: x1, y: a.y + ((x1 - a.x) / (b.x - a.x || 1e-12)) * (b.y - a.y) }) },
+    { inside: (p) => p.y >= y0 - 1e-7, intersect: (a, b) => ({ x: a.x + ((y0 - a.y) / (b.y - a.y || 1e-12)) * (b.x - a.x), y: y0 }) },
+    { inside: (p) => p.y <= y1 + 1e-7, intersect: (a, b) => ({ x: a.x + ((y1 - a.y) / (b.y - a.y || 1e-12)) * (b.x - a.x), y: y1 }) },
+  ];
 
-    const cruza = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
-    if (cruza) dentro = !dentro;
-  }
-  return dentro;
-}
-
-function intersecoesHorizontaisXY(poly, y) {
-  const xs = [];
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
-      const t = (y - a.y) / (b.y - a.y);
-      xs.push(a.x + t * (b.x - a.x));
+  let out = Array.isArray(poly) ? [...poly] : [];
+  for (const edge of clipEdges) {
+    if (out.length < 2) return [];
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const curr = input[i];
+      const prev = input[(i + input.length - 1) % input.length];
+      const currIn = edge.inside(curr);
+      const prevIn = edge.inside(prev);
+      if (currIn) {
+        if (!prevIn) out.push(edge.intersect(prev, curr));
+        out.push(curr);
+      } else if (prevIn) {
+        out.push(edge.intersect(prev, curr));
+      }
     }
   }
-  return xs.sort((a, b) => a - b);
-}
 
-function intersecoesVerticaisXY(poly, x) {
-  const ys = [];
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    if ((a.x <= x && b.x > x) || (b.x <= x && a.x > x)) {
-      const t = (x - a.x) / (b.x - a.x);
-      ys.push(a.y + t * (b.y - a.y));
+  // Remove pontos duplicados consecutivos muito próximos para evitar piquetes quebrados
+  const limpos = [];
+  for (const pt of out) {
+    const ultimo = limpos[limpos.length - 1];
+    if (!ultimo || Math.hypot(pt.x - ultimo.x, pt.y - ultimo.y) > 0.05) {
+      limpos.push({
+        x: Number(pt.x.toFixed(3)),
+        y: Number(pt.y.toFixed(3)),
+      });
     }
   }
-  return ys.sort((a, b) => a - b);
+  return limpos.length >= 3 ? limpos : [];
 }
 
 /**
- * Gera piquetes em faixas subdivididas internamente (como no layout de referência),
- * mantendo cada piquete estritamente dentro do contorno da Área de Confinamento.
+ * Divide a área laranja em faixas ortogonais aproveitando cada canto interno
+ * sem piquetes quebrados e sem vazar para fora da marcação.
  */
 function subdividirPoligonoLaranjaDentroDaArea(pontosLaranja, qtdPiquetes) {
   const base = normalizarPontosSemReordenar(pontosLaranja);
@@ -168,110 +173,45 @@ function subdividirPoligonoLaranjaDentroDaArea(pontosLaranja, qtdPiquetes) {
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
 
-  const largura = Math.max(0.5, maxX - minX);
-  const altura = Math.max(0.5, maxY - minY);
-  const cortarVertical = largura >= altura;
+  const largura = Math.max(1, maxX - minX);
+  const altura = Math.max(1, maxY - minY);
 
-  const faixas = Math.max(
+  const cols = Math.max(
     1,
-    Math.min(
-      totalDesejado,
-      Math.round(Math.sqrt((totalDesejado * (cortarVertical ? largura : altura)) / (cortarVertical ? altura : largura)))
-    )
+    Math.min(totalDesejado, Math.round(Math.sqrt((totalDesejado * largura) / altura)))
   );
-  const basePorFaixa = Math.floor(totalDesejado / faixas);
-  const restoFaixas = totalDesejado % faixas;
+  const basePorCol = Math.floor(totalDesejado / cols);
+  const restoCols = totalDesejado % cols;
 
   const piquetesFinais = [];
+  let cursorX = minX;
 
-  for (let f = 0; f < faixas; f++) {
-    const subdivisoes = basePorFaixa + (f < restoFaixas ? 1 : 0);
-    if (subdivisoes <= 0) continue;
+  for (let c = 0; c < cols; c++) {
+    const linhasNestaCol = basePorCol + (c < restoCols ? 1 : 0);
+    if (linhasNestaCol <= 0) continue;
 
-    const fracInicio = f / faixas;
-    const fracFim = (f + 1) / faixas;
+    const fracCol = linhasNestaCol / totalDesejado;
+    const proxX = c === cols - 1 ? maxX : cursorX + largura * fracCol;
 
-    for (let s = 0; s < subdivisoes; s++) {
-      const sub0 = s / subdivisoes;
-      const sub1 = (s + 1) / subdivisoes;
+    for (let r = 0; r < linhasNestaCol; r++) {
+      const y0 = minY + altura * (r / linhasNestaCol);
+      const y1 = r === linhasNestaCol - 1 ? maxY : minY + altura * ((r + 1) / linhasNestaCol);
 
-      const passos = 18;
-      const esquerdaOuBaixo = [];
-      const direitaOuCima = [];
+      const celula = recortarPoligonoNaCaixaXY(polyM, cursorX, proxX, y0, y1);
+      const areaM2 = areaSemOrdenarCoordsM(celula);
 
-      if (cortarVertical) {
-        const xA = minX + largura * fracInicio;
-        const xB = minX + largura * fracFim;
-        const y0 = minY + altura * sub0;
-        const y1 = minY + altura * sub1;
-        const hSub = Math.max(0.2, y1 - y0);
-
-        for (let k = 0; k <= passos; k++) {
-          const yAtual = y0 + (hSub * k) / passos;
-          const inters = intersecoesHorizontaisXY(polyM, yAtual);
-          const candidatosX = [];
-
-          for (let m = 0; m + 1 < inters.length; m += 2) {
-            const segEsq = Math.max(xA, inters[m]);
-            const segDir = Math.min(xB, inters[m + 1]);
-            if (segDir > segEsq + 0.05) {
-              candidatosX.push([segEsq, segDir]);
-            }
-          }
-
-          if (candidatosX.length > 0) {
-            const escolhido = candidatosX[0];
-            esquerdaOuBaixo.push({ x: escolhido[0], y: yAtual });
-            direitaOuCima.push({ x: escolhido[1], y: yAtual });
-          } else if (pontoDentroPoligonoXY((xA + xB) / 2, yAtual, polyM)) {
-            esquerdaOuBaixo.push({ x: xA, y: yAtual });
-            direitaOuCima.push({ x: xB, y: yAtual });
-          }
-        }
-      } else {
-        const yA = minY + altura * fracInicio;
-        const yB = minY + altura * fracFim;
-        const x0 = minX + largura * sub0;
-        const x1 = minX + largura * sub1;
-        const wSub = Math.max(0.2, x1 - x0);
-
-        for (let k = 0; k <= passos; k++) {
-          const xAtual = x0 + (wSub * k) / passos;
-          const inters = intersecoesVerticaisXY(polyM, xAtual);
-          const candidatosY = [];
-
-          for (let m = 0; m + 1 < inters.length; m += 2) {
-            const segBaixo = Math.max(yA, inters[m]);
-            const segCima = Math.min(yB, inters[m + 1]);
-            if (segCima > segBaixo + 0.05) {
-              candidatosY.push([segBaixo, segCima]);
-            }
-          }
-
-          if (candidatosY.length > 0) {
-            const escolhido = candidatosY[0];
-            esquerdaOuBaixo.push({ x: xAtual, y: escolhido[0] });
-            direitaOuCima.push({ x: xAtual, y: escolhido[1] });
-          } else if (pontoDentroPoligonoXY(xAtual, (yA + yB) / 2, polyM)) {
-            esquerdaOuBaixo.push({ x: xAtual, y: yA });
-            direitaOuCima.push({ x: xAtual, y: yB });
-          }
-        }
-      }
-
-      const poligonoPiqueteM = [...esquerdaOuBaixo, ...direitaOuCima.reverse()];
-      const areaM2 = areaSemOrdenarCoordsM(poligonoPiqueteM);
-
-      if (poligonoPiqueteM.length >= 3 && areaM2 > 1) {
+      if (celula.length >= 3 && areaM2 > 1) {
         piquetesFinais.push({
           areaHa: Number((areaM2 / 10000).toFixed(4)),
-          pontos: poligonoPiqueteM.map((pt) => ({
+          pontos: celula.map((pt) => ({
             lat: Number((pt.y / metrosPorLat).toFixed(6)),
             lng: Number((pt.x / metrosPorLng).toFixed(6)),
           })),
         });
       }
     }
+
+    cursorX = proxX;
   }
 
   return piquetesFinais;
@@ -2336,7 +2276,7 @@ export default function MapaGpsPasto({
                 <strong>Divisão configurada:</strong>{' '}
                 <strong>{simulacaoManejo.numPiquetesEscolhido} piquetes</strong> de{' '}
                 <strong>{formatHa(simulacaoManejo.haPorPiquete)}</strong> (
-                {formatM2(simulacaoManejo.m2PorPiquete)} cada), gerados estritamente dentro da
+                {formatM2(simulacaoManejo.m2PorPiquete)} cada), aproveitando os cantos dentro da
                 marcação.
               </div>
               <div style={{ fontSize: '12px', color: '#7c2d12', fontWeight: 600 }}>
