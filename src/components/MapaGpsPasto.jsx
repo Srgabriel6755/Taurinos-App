@@ -160,9 +160,9 @@ function bordaComum(a, b) {
   return m;
 }
 
-function construirCelulasGrade(P, minx, miny, W, H, nx, ny, idStart = 0, ladoFixo = 0) {
-  const sx = ladoFixo > 0 ? Math.min(W / nx, ladoFixo) : W / nx;
-  const sy = ladoFixo > 0 ? Math.min(H / ny, ladoFixo) : H / ny;
+function construirCelulasGrade(P, minx, miny, W, H, nx, ny, idStart = 0) {
+  const sx = W / nx;
+  const sy = H / ny;
   const cells = [];
   let idc = idStart;
 
@@ -422,16 +422,17 @@ export function gerarGradeExata(vertices, { n, lado } = {}) {
 
 /**
  * Gera layout de Confinamento com:
- * - Corredores em AZUL contornando o perímetro (laterais, topo e base) + divisor central
+ * - Corredores em AZUL com largura razoável (perímetro + corredores internos em modo 'horizontal' ou 'vertical')
  * - Baias/piquetes em LARANJA em grade de quadrados padronizados e uniformizados
  */
 export function gerarLayoutConfinamento(
   vertices,
   {
     n = 36,
-    corredorCentralM = 6,
-    corredorLateralM = 5,
+    corredorCentralM = 10,
+    corredorLateralM = 11,
     numCorredoresInternos = 1,
+    orientacaoCorredores = 'horizontal',
   } = {}
 ) {
   if (!Array.isArray(vertices) || vertices.length < 3) {
@@ -444,10 +445,12 @@ export function gerarLayoutConfinamento(
       areaMediaPiqueteM2: 0,
       ladoPadraoM: 0,
       gradeLabel: '0 x 0',
+      orientacaoCorredores: 'horizontal',
     };
   }
 
   const alvoQtd = Math.max(1, Math.min(250, Math.round(n || 36)));
+  const modoOrientacao = orientacaoCorredores === 'vertical' ? 'vertical' : 'horizontal';
   const latRef = vertices.reduce((s, v) => s + v[1], 0) / vertices.length;
   let poli = paraMetros(vertices, latRef);
 
@@ -478,13 +481,19 @@ export function gerarLayoutConfinamento(
   const W = Math.max(4, maxx - minx);
   const H = Math.max(4, maxy - miny);
 
-  // Adaptação ao porte da área (pequena, média ou grande)
   const areaTotalM2 = Math.max(1, areaAnel(P));
   const porteHa = areaTotalM2 / 10000;
-  const fatorPorte = porteHa <= 2 ? 0.72 : porteHa <= 10 ? 1.0 : 1.18;
+  const fatorPorte = porteHa <= 2 ? 0.85 : porteHa <= 10 ? 1.05 : 1.25;
 
-  const wLateralX = Math.max(2, Math.min(W * 0.09, (Number(corredorLateralM) || 5) * fatorPorte));
-  const wPerimetroY = Math.max(2, Math.min(H * 0.09, (Number(corredorLateralM) || 5) * fatorPorte));
+  // Largura razoável para os corredores perimetrais e internos (visíveis e funcionais)
+  const wLateralX = Math.max(
+    4.5,
+    Math.min(W * 0.14, (Number(corredorLateralM) || 11) * fatorPorte)
+  );
+  const wPerimetroY = Math.max(
+    4.5,
+    Math.min(H * 0.14, (Number(corredorLateralM) || 11) * fatorPorte)
+  );
 
   const innerX0 = minx + wLateralX;
   const innerX1 = maxx - wLateralX;
@@ -493,7 +502,6 @@ export function gerarLayoutConfinamento(
   const innerW = Math.max(4, innerX1 - innerX0);
   const innerH = Math.max(4, innerY1 - innerY0);
 
-  // Faixas azuis contornando o perímetro (esquerda, direita, topo e base)
   const corredorFaixas = [
     {
       nome: 'Corredor Lateral Esquerdo',
@@ -510,14 +518,14 @@ export function gerarLayoutConfinamento(
       y1: maxy,
     },
     {
-      nome: 'Corredor Superior (Contorno)',
+      nome: 'Corredor Superior',
       x0: innerX0,
       y0: innerY1,
       x1: innerX1,
       y1: maxy,
     },
     {
-      nome: 'Corredor Inferior (Contorno)',
+      nome: 'Corredor Inferior',
       x0: innerX0,
       y0: miny,
       x1: innerX1,
@@ -525,25 +533,62 @@ export function gerarLayoutConfinamento(
     },
   ];
 
-  // Divisor central opcional (sem quebrar a grade em blocos gigantes)
-  const divisoesExtras = Math.max(0, Math.min(3, Math.round(numCorredoresInternos) - 1));
-  const wDivisor =
-    divisoesExtras > 0
-      ? Math.max(2.5, Math.min(Math.min(innerW, innerH) * 0.08, (Number(corredorCentralM) || 6) * fatorPorte))
-      : 0;
+  const qtdCorredoresInternos = Math.max(1, Math.min(3, Math.round(numCorredoresInternos) || 1));
+  const wInternoBase = Math.max(
+    5.0,
+    Math.min(Math.min(innerW, innerH) * 0.15, (Number(corredorCentralM) || 10) * fatorPorte)
+  );
 
-  if (divisoesExtras > 0 && wDivisor > 0) {
-    const passoDiv = innerH / (divisoesExtras + 1);
-    for (let d = 1; d <= divisoesExtras; d++) {
-      const cy = innerY0 + d * passoDiv;
+  // Calcula faixa útil para grade de quadrados uniformes respeitando corredores internos
+  let gradeRect = {
+    x0: innerX0,
+    y0: innerY0,
+    x1: innerX1,
+    y1: innerY1,
+  };
+
+  if (modoOrientacao === 'horizontal') {
+    const passoY = innerH / (qtdCorredoresInternos + 1);
+    for (let d = 1; d <= qtdCorredoresInternos; d++) {
+      const cy = innerY0 + d * passoY;
       corredorFaixas.push({
-        nome: divisoesExtras === 1 ? 'Corredor Central' : `Corredor Central ${d}`,
+        nome:
+          qtdCorredoresInternos === 1
+            ? 'Corredor Horizontal Central'
+            : `Corredor Horizontal ${d}`,
         x0: innerX0,
-        y0: cy - wDivisor / 2,
+        y0: cy - wInternoBase / 2,
         x1: innerX1,
-        y1: cy + wDivisor / 2,
+        y1: cy + wInternoBase / 2,
       });
     }
+    gradeRect = {
+      x0: innerX0,
+      y0: innerY0,
+      x1: innerX1,
+      y1: innerY0 + passoY - wInternoBase / 2,
+    };
+  } else {
+    const passoX = innerW / (qtdCorredoresInternos + 1);
+    for (let d = 1; d <= qtdCorredoresInternos; d++) {
+      const cx = innerX0 + d * passoX;
+      corredorFaixas.push({
+        nome:
+          qtdCorredoresInternos === 1
+            ? 'Corredor Vertical Central'
+            : `Corredor Vertical ${d}`,
+        x0: cx - wInternoBase / 2,
+        y0: innerY0,
+        x1: cx + wInternoBase / 2,
+        y1: innerY1,
+      });
+    }
+    gradeRect = {
+      x0: innerX0,
+      y0: innerY0,
+      x1: innerX0 + passoX - wInternoBase / 2,
+      y1: innerY1,
+    };
   }
 
   const corredores = corredorFaixas
@@ -565,70 +610,87 @@ export function gerarLayoutConfinamento(
     })
     .filter((item) => item.areaM2 > 1 && item.pontos.length >= 3);
 
-  // Grade uniforme em quadrados padronizados dentro da área interna
-  const proporcaoInterna = innerW / innerH;
-  let nx = Math.max(1, Math.round(Math.sqrt(alvoQtd * proporcaoInterna)));
-  let ny = Math.max(1, Math.round(alvoQtd / nx));
+  const areaCorredoresM2 = corredores.reduce((s, cr) => s + cr.areaM2, 0);
+  const areaUtilTotalM2 = Math.max(1, areaTotalM2 - areaCorredoresM2);
 
-  // Ajusta nx e ny para ficar o mais próximo possível de alvoQtd e de quadrados perfeitos
-  while (nx * ny < alvoQtd) {
-    if (innerW / nx >= innerH / ny) nx++;
-    else ny++;
-  }
-  while ((nx - 1) * ny >= alvoQtd && nx > 1) {
-    nx--;
-  }
-  while (nx * (ny - 1) >= alvoQtd && ny > 1) {
-    ny--;
-  }
+  // Lado padrão uniforme derivado da área útil total dividida pela quantidade de baias
+  const areaAlvoPorBaiaM2 = Math.max(9, areaUtilTotalM2 / alvoQtd);
+  const ladoPadraoM = Math.max(3, Math.sqrt(areaAlvoPorBaiaM2));
 
-  // Lado padrão uniforme compartilhado por todas as células da grade
-  const ladoPadraoM = Math.max(2, Math.min(innerW / nx, innerH / ny));
-  const totalGridW = ladoPadraoM * nx;
-  const totalGridH = ladoPadraoM * ny;
-  const gridStartX = innerX0 + Math.max(0, (innerW - totalGridW) / 2);
-  const gridStartY = innerY0 + Math.max(0, (innerH - totalGridH) / 2);
-
-  let celulas = [];
-  let seq = 1;
-
-  for (let i = 0; i < nx; i++) {
-    for (let j = 0; j < ny; j++) {
-      const x0 = gridStartX + i * ladoPadraoM;
-      const y0 = gridStartY + j * ladoPadraoM;
-      const x1 = x0 + ladoPadraoM;
-      const y1 = y0 + ladoPadraoM;
-      const rings = recortaRect(P, x0, y0, x1, y1);
-      const areaM2 = rings.reduce((s, g) => s + areaAnel(g), 0);
-      if (areaM2 > 1 && rings.length > 0) {
-        celulas.push({
-          id: seq++,
-          x0,
-          y0,
-          x1,
-          y1,
-          largura_m: ladoPadraoM,
-          comprimento_m: ladoPadraoM,
-          rings,
-          areaM2,
-        });
+  // Preenche as faixas de baias com quadrados uniformes de ladoPadraoM em toda a área interna
+  const faixasBaias = [];
+  if (modoOrientacao === 'horizontal') {
+    const passoY = innerH / (qtdCorredoresInternos + 1);
+    for (let f = 0; f <= qtdCorredoresInternos; f++) {
+      const yStart = f === 0 ? innerY0 : innerY0 + f * passoY + wInternoBase / 2;
+      const yEnd = f === qtdCorredoresInternos ? innerY1 : innerY0 + (f + 1) * passoY - wInternoBase / 2;
+      if (yEnd - yStart > 2) {
+        faixasBaias.push({ x0: innerX0, y0: yStart, x1: innerX1, y1: yEnd });
+      }
+    }
+  } else {
+    const passoX = innerW / (qtdCorredoresInternos + 1);
+    for (let f = 0; f <= qtdCorredoresInternos; f++) {
+      const xStart = f === 0 ? innerX0 : innerX0 + f * passoX + wInternoBase / 2;
+      const xEnd = f === qtdCorredoresInternos ? innerX1 : innerX0 + (f + 1) * passoX - wInternoBase / 2;
+      if (xEnd - xStart > 2) {
+        faixasBaias.push({ x0: xStart, y0: innerY0, x1: xEnd, y1: innerY1 });
       }
     }
   }
 
-  // Se houver mais células recortadas que alvoQtd, mantém as de maior área útil para preservar uniformidade
+  let celulas = [];
+  let seq = 1;
+  let colsGrade = 1;
+  let rowsGrade = 1;
+
+  for (const faixa of faixasBaias) {
+    const fW = Math.max(1, faixa.x1 - faixa.x0);
+    const fH = Math.max(1, faixa.y1 - faixa.y0);
+    const cols = Math.max(1, Math.floor(fW / ladoPadraoM));
+    const rows = Math.max(1, Math.floor(fH / ladoPadraoM));
+    colsGrade = Math.max(colsGrade, cols);
+    rowsGrade = Math.max(rowsGrade, rows);
+
+    const offX = faixa.x0 + Math.max(0, (fW - cols * ladoPadraoM) / 2);
+    const offY = faixa.y0 + Math.max(0, (fH - rows * ladoPadraoM) / 2);
+
+    for (let r = 0; r < rows; r++) {
+      for (let col = 0; col < cols; col++) {
+        const x0 = offX + col * ladoPadraoM;
+        const y0 = offY + r * ladoPadraoM;
+        const x1 = x0 + ladoPadraoM;
+        const y1 = y0 + ladoPadraoM;
+        const rings = recortaRect(P, x0, y0, x1, y1);
+        const areaM2 = rings.reduce((s, g) => s + areaAnel(g), 0);
+        if (areaM2 > 2 && rings.length > 0) {
+          celulas.push({
+            id: seq++,
+            x0,
+            y0,
+            x1,
+            y1,
+            largura_m: ladoPadraoM,
+            comprimento_m: ladoPadraoM,
+            rings,
+            areaM2,
+          });
+        }
+      }
+    }
+  }
+
   if (celulas.length > alvoQtd) {
     celulas.sort((a, b) => b.areaM2 - a.areaM2);
     celulas = celulas.slice(0, alvoQtd);
   }
 
-  // Ordena de cima para baixo e da esquerda para a direita (igual à grade das imagens)
   celulas.sort((a, b) => b.y1 - a.y1 || a.x0 - b.x0);
 
   const piquetes = celulas.map((cel, idx) => {
     const anel = cel.rings.slice().sort((a, b) => areaAnel(b) - areaAnel(a))[0] || [];
     const coordsGeo = paraGraus(desgira(anel, c, ang), latRef);
-    const linhaCochoM = Math.max(2, ladoPadraoM);
+    const linhaCochoM = Math.max(3, ladoPadraoM);
     return {
       numero: idx + 1,
       nome: `Baia ${idx + 1}`,
@@ -645,7 +707,6 @@ export function gerarLayoutConfinamento(
     };
   });
 
-  const areaCorredoresM2 = corredores.reduce((s, cr) => s + cr.areaM2, 0);
   const areaUtilPiquetesM2 = piquetes.reduce((s, pq) => s + pq.areaM2, 0);
   const areaMediaPiqueteM2 = piquetes.length > 0 ? areaUtilPiquetesM2 / piquetes.length : 0;
 
@@ -657,7 +718,9 @@ export function gerarLayoutConfinamento(
     areaUtilPiquetesM2: +areaUtilPiquetesM2.toFixed(0),
     areaMediaPiqueteM2: +areaMediaPiqueteM2.toFixed(0),
     ladoPadraoM: +ladoPadraoM.toFixed(1),
-    gradeLabel: `${nx} x ${ny}`,
+    gradeLabel: `${colsGrade} x ${rowsGrade * faixasBaias.length}`,
+    orientacaoCorredores: modoOrientacao,
+    blocoBase: gradeRect,
   };
 }
 
@@ -931,9 +994,10 @@ export default function MapaGpsPasto({
   const [condicaoClimaConfinamento, setCondicaoClimaConfinamento] = useState('seco');
   const [m2PorCabecaConfinamento, setM2PorCabecaConfinamento] = useState('15');
   const [cochoPorCabecaM, setCochoPorCabecaM] = useState('0.45');
-  const [corredorCentralM, setCorredorCentralM] = useState('6');
-  const [corredorLateralM, setCorredorLateralM] = useState('5');
+  const [corredorCentralM, setCorredorCentralM] = useState('10');
+  const [corredorLateralM, setCorredorLateralM] = useState('11');
   const [numCorredoresTrato, setNumCorredoresTrato] = useState('1');
+  const [orientacaoCorredores, setOrientacaoCorredores] = useState('horizontal');
   const [corredoresGerados, setCorredoresGerados] = useState(() =>
     Array.isArray(mapa?.corredoresConfinamento) ? mapa.corredoresConfinamento : []
   );
@@ -1396,9 +1460,9 @@ export default function MapaGpsPasto({
           pts.map((p) => [toNum(p.lat), toNum(p.lng)]),
           {
             color: '#0369a1',
-            weight: 2.2,
+            weight: 2.5,
             fillColor: '#0284c7',
-            fillOpacity: 0.45,
+            fillOpacity: 0.52,
             fill: true,
             stroke: true,
             interactive: true,
@@ -1834,8 +1898,8 @@ export default function MapaGpsPasto({
 
     const m2PorCabecaConf = Math.max(2, toNum(m2PorCabecaConfinamento, 15));
     const espacoCochoCabecaM = Math.max(0.2, toNum(cochoPorCabecaM, 0.45));
-    const corredorCentralNum = Math.max(2, toNum(corredorCentralM, 6));
-    const corredorLateralNum = Math.max(1.5, toNum(corredorLateralM, 5));
+    const corredorCentralNum = Math.max(4, toNum(corredorCentralM, 10));
+    const corredorLateralNum = Math.max(4, toNum(corredorLateralM, 11));
     const corredoresTratoNum = Math.max(1, Math.min(6, Math.round(toNum(numCorredoresTrato, 1))));
 
     const areaTotalConfM2 = haBase * 10000;
@@ -1850,7 +1914,7 @@ export default function MapaGpsPasto({
       corredoresListaAtiva.length > 0
         ? corredoresListaAtiva.reduce((s, c) => s + toNum(c.areaM2, 0), 0)
         : areaTotalConfM2 > 0
-        ? Math.min(areaTotalConfM2 * 0.35, areaTotalConfM2 * 0.14)
+        ? Math.min(areaTotalConfM2 * 0.4, areaTotalConfM2 * 0.22)
         : 0;
 
     const areaUtilBaiasTotalM2 = Math.max(0, areaTotalConfM2 - areaCorredoresConfM2);
@@ -1946,6 +2010,7 @@ export default function MapaGpsPasto({
       corredorCentralNum,
       corredorLateralNum,
       corredoresTratoNum,
+      orientacaoCorredores,
       areaCorredoresConfM2,
       areaUtilBaiasTotalM2,
       areaUtilPorBaiaM2,
@@ -1982,6 +2047,7 @@ export default function MapaGpsPasto({
     corredorCentralM,
     corredorLateralM,
     numCorredoresTrato,
+    orientacaoCorredores,
     sistemaManejo,
   ]);
 
@@ -2004,6 +2070,7 @@ export default function MapaGpsPasto({
         corredorCentralM: simulacaoManejo.corredorCentralNum,
         corredorLateralM: simulacaoManejo.corredorLateralNum,
         numCorredoresInternos: simulacaoManejo.corredoresTratoNum,
+        orientacaoCorredores: simulacaoManejo.orientacaoCorredores,
       });
 
       if (!Array.isArray(layoutConf.piquetes) || layoutConf.piquetes.length === 0) {
@@ -2045,6 +2112,7 @@ export default function MapaGpsPasto({
         areaRotacaoHa: layoutConf.areaTotalHa,
         areaUtilHa: layoutConf.areaTotalHa,
         gradeConfinamento: layoutConf.gradeLabel,
+        orientacaoCorredores: layoutConf.orientacaoCorredores,
       }));
       setPasto((prev) => ({
         ...prev,
@@ -2053,7 +2121,7 @@ export default function MapaGpsPasto({
       setMenuAberto(false);
       setGavetaExpandida(true);
       notificar(
-        `${novosPiquetes.length} baias em quadrados padronizados (${layoutConf.gradeLabel}) + ${layoutConf.corredores.length} corredores (azul) gerados.`
+        `${novosPiquetes.length} baias uniformes + ${layoutConf.corredores.length} corredores (${layoutConf.orientacaoCorredores}) gerados.`
       );
       return;
     }
@@ -2641,7 +2709,7 @@ export default function MapaGpsPasto({
                   }}
                 >
                   {sistemaManejo === 'confinamento'
-                    ? `Gerar ${simulacaoManejo.numPiquetesEscolhido} baias (laranja) + corredores (azul)`
+                    ? `Gerar ${simulacaoManejo.numPiquetesEscolhido} baias + corredores (${simulacaoManejo.orientacaoCorredores})`
                     : `Gerar ${simulacaoManejo.numPiquetesEscolhido} piquetes na área de confinamento`}
                 </button>
               </div>
@@ -3148,11 +3216,12 @@ export default function MapaGpsPasto({
               <div style={{ fontSize: '12.5px', color: '#0f172a' }}>
                 {sistemaManejo === 'confinamento' ? (
                   <>
-                    <strong>Quadrados padronizados (laranja):</strong>{' '}
+                    <strong>Baias uniformes (laranja):</strong>{' '}
                     <strong>{simulacaoManejo.numPiquetesEscolhido} baias</strong> de{' '}
                     <strong>{formatM2(simulacaoManejo.areaUtilPorBaiaM2)}</strong> ·{' '}
                     <span style={{ color: '#0284c7', fontWeight: 700 }}>
-                      Corredores (azul): {formatM2(simulacaoManejo.areaCorredoresConfM2)}
+                      Corredores ({simulacaoManejo.orientacaoCorredores}):{' '}
+                      {formatM2(simulacaoManejo.areaCorredoresConfM2)}
                     </span>
                   </>
                 ) : (
@@ -3276,6 +3345,60 @@ export default function MapaGpsPasto({
 
               {sistemaManejo === 'confinamento' ? (
                 <>
+                  <div>
+                    <div
+                      style={{
+                        display: 'block',
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        color: '#0369a1',
+                        marginBottom: '4px',
+                      }}
+                    >
+                      Modo dos corredores (azul)
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setOrientacaoCorredores('horizontal')}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          border:
+                            orientacaoCorredores === 'horizontal'
+                              ? '2px solid #0284c7'
+                              : '1px solid #cbd5e1',
+                          background: orientacaoCorredores === 'horizontal' ? '#e0f2fe' : '#ffffff',
+                          color: '#0369a1',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Corredores Horizontais
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOrientacaoCorredores('vertical')}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          border:
+                            orientacaoCorredores === 'vertical'
+                              ? '2px solid #0284c7'
+                              : '1px solid #cbd5e1',
+                          background: orientacaoCorredores === 'vertical' ? '#e0f2fe' : '#ffffff',
+                          color: '#0369a1',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Corredores Verticais
+                      </button>
+                    </div>
+                  </div>
+
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                     <button
                       type="button"
@@ -3370,7 +3493,7 @@ export default function MapaGpsPasto({
                       <label
                         style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#0369a1' }}
                       >
-                        Corredor central (m)
+                        Corredor interno (m)
                       </label>
                       <input
                         type="text"
@@ -3395,7 +3518,7 @@ export default function MapaGpsPasto({
                       <label
                         style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#0369a1' }}
                       >
-                        Corredor lateral (m)
+                        Corredor perímetro (m)
                       </label>
                       <input
                         type="text"
@@ -3417,12 +3540,12 @@ export default function MapaGpsPasto({
                       <label
                         style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#0369a1' }}
                       >
-                        Divisões no meio
+                        Qtd. corredores internos
                       </label>
                       <input
                         type="number"
                         min="1"
-                        max="6"
+                        max="3"
                         value={numCorredoresTrato}
                         onChange={(e) => setNumCorredoresTrato(e.target.value)}
                         style={{
@@ -3552,7 +3675,7 @@ export default function MapaGpsPasto({
                   style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569' }}
                 >
                   {sistemaManejo === 'confinamento'
-                    ? 'Quantas baias/piquetes em quadrados padronizados?'
+                    ? 'Quantas baias/piquetes em quadrados uniformes?'
                     : 'Quantos piquetes você quer gerar na área de confinamento? (opcional: lado em m)'}
                 </label>
                 <div style={{ display: 'flex', gap: '8px', marginTop: '3px' }}>
@@ -3710,8 +3833,9 @@ export default function MapaGpsPasto({
                     <strong>{simulacaoManejo.capacidadeTotalConfinamento} cabeças no total</strong>
                   </div>
                   <div style={{ color: '#0369a1', fontWeight: 600 }}>
-                    Corredores (azul): {formatM2(simulacaoManejo.areaCorredoresConfM2)} · Bebedouro
-                    ref./baia: {simulacaoManejo.bebedouroPorBaiaM} m (
+                    Corredores ({simulacaoManejo.orientacaoCorredores}):{' '}
+                    {formatM2(simulacaoManejo.areaCorredoresConfM2)} · Bebedouro ref./baia:{' '}
+                    {simulacaoManejo.bebedouroPorBaiaM} m (
                     {simulacaoManejo.aguaDiariaLitrosBaia.toLocaleString('pt-BR')} L/dia)
                   </div>
                 </div>
