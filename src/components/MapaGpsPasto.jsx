@@ -56,7 +56,7 @@ function separaAnel(ring) {
       const idx = cur.findIndex((q) => ch(q) === k);
       if (idx >= 0) {
         const sub = cur.slice(idx);
-        if (sub.length >= 3 && areaAnel(sub) > 1) res.push(sub);
+        if (sub.length >= 3 && areaAnel(sub) > 0.5) res.push(sub);
         cur = cur.slice(0, idx + 1);
       }
       cur.push(p);
@@ -69,7 +69,7 @@ function separaAnel(ring) {
       cur.push(p);
     }
   }
-  if (cur.length >= 3 && areaAnel(cur) > 1) res.push(cur);
+  if (cur.length >= 3 && areaAnel(cur) > 0.5) res.push(cur);
   return res;
 }
 
@@ -88,11 +88,14 @@ export function recortaRect(poli, x0, y0, x1, y1) {
     const l = q[q.length - 1];
     if (!l || Math.hypot(l[0] - v[0], l[1] - v[1]) > 1e-6) q.push(v);
   }
-  if (q.length > 1 && Math.hypot(q[0][0] - q[q.length - 1][0], q[0][1] - q[q.length - 1][1]) < 1e-6) {
+  if (
+    q.length > 1 &&
+    Math.hypot(q[0][0] - q[q.length - 1][0], q[0][1] - q[q.length - 1][1]) < 1e-6
+  ) {
     q.pop();
   }
   if (q.length < 3) return [];
-  return separaAnel(q).filter((r) => areaAnel(r) > 1);
+  return separaAnel(q).filter((r) => areaAnel(r) > 0.5);
 }
 
 export function eixoMaior(p) {
@@ -146,7 +149,7 @@ const desgira = (p, c, ang) =>
   });
 
 function bordaComum(a, b) {
-  const tol = 0.6;
+  const tol = 1.5;
   let m = 0;
   if (Math.abs(a.x1 - b.x0) < tol || Math.abs(b.x1 - a.x0) < tol) {
     m = Math.max(m, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
@@ -157,13 +160,50 @@ function bordaComum(a, b) {
   return m;
 }
 
-export function gerarGrade(vertices, { n, lado, fundir = 0.4 } = {}) {
+function construirCelulasGrade(P, minx, miny, W, H, nx, ny, idStart = 0) {
+  const sx = W / nx;
+  const sy = H / ny;
+  const cells = [];
+  let idc = idStart;
+
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const x0 = minx + i * sx;
+      const y0 = miny + j * sy;
+      const x1 = minx + (i + 1) * sx;
+      const y1 = miny + (j + 1) * sy;
+      const rings = recortaRect(P, x0, y0, x1, y1);
+      const area = rings.reduce((s, g) => s + areaAnel(g), 0);
+      if (area > 0.5) {
+        cells.push({
+          k: idc++,
+          x0,
+          y0,
+          x1,
+          y1,
+          rings,
+          area,
+        });
+      }
+    }
+  }
+
+  return { cells, sx, sy, nextId: idc };
+}
+
+/**
+ * gerarGradeExata(vertices, { n, lado })
+ * Garante exatamente `n` piquetes (ex.: 15, 28, 40, 50) no polígono selecionado.
+ */
+export function gerarGradeExata(vertices, { n, lado } = {}) {
   if (!Array.isArray(vertices) || vertices.length < 3) {
     return { piquetes: [], grade: '0 x 0', areaTotalHa: 0, somaPiquetesHa: 0, fechamentoPct: 0 };
   }
 
+  const alvoQtd = Math.max(1, Math.min(250, Math.round(n || 4)));
   const latRef = vertices.reduce((s, v) => s + v[1], 0) / vertices.length;
   let poli = paraMetros(vertices, latRef);
+
   const assinada = (p) => {
     let s = 0;
     for (let i = 0; i < p.length; i++) {
@@ -191,84 +231,163 @@ export function gerarGrade(vertices, { n, lado, fundir = 0.4 } = {}) {
   const W = Math.max(1, maxx - minx);
   const H = Math.max(1, maxy - miny);
 
-  let nx;
-  let ny;
+  let nx = 1;
+  let ny = 1;
+
   if (lado > 0) {
     nx = Math.max(1, Math.round(W / lado));
     ny = Math.max(1, Math.round(H / lado));
   } else {
-    const N = Math.max(1, Math.round(n || 4));
-    nx = 1;
-    ny = N;
-    let melhor = Infinity;
-    for (let a = 1; a <= N; a++) {
-      if (N % a) continue;
-      const b = N / a;
-      const sx = W / a;
-      const sy = H / b;
-      const score = Math.abs(sx - sy) / Math.max(sx, sy);
-      if (score < melhor) {
-        melhor = score;
-        nx = a;
-        ny = b;
-      }
+    // Escolhe pares (nx, ny) proporcionais ao formato do polígono e com células suficientes
+    const proporcao = W / H;
+    nx = Math.max(1, Math.round(Math.sqrt(alvoQtd * proporcao)));
+    ny = Math.max(1, Math.ceil(alvoQtd / nx));
+    while (nx * ny < Math.ceil(alvoQtd * 1.15)) {
+      if (W / nx >= H / ny) nx++;
+      else ny++;
     }
   }
 
-  const sx = W / nx;
-  const sy = H / ny;
-  const nominal = sx * sy;
+  let { cells, sx, sy, nextId } = construirCelulasGrade(P, minx, miny, W, H, nx, ny, 0);
 
-  let cells = [];
-  let idc = 0;
-  for (let i = 0; i < nx; i++) {
-    for (let j = 0; j < ny; j++) {
-      const r = {
-        k: idc++,
-        x0: minx + i * sx,
-        y0: miny + j * sy,
-        x1: minx + (i + 1) * sx,
-        y1: miny + (j + 1) * sy,
-      };
-      r.rings = recortaRect(P, r.x0, r.y0, r.x1, r.y1);
-      r.area = r.rings.reduce((s, g) => s + areaAnel(g), 0);
-      if (r.area > 1) cells.push(r);
-    }
+  // Se o recorte gerou menos células que alvoQtd, aumenta a malha até ter pelo menos alvoQtd
+  let tentativas = 0;
+  while (cells.length < alvoQtd && tentativas < 12) {
+    if (W / nx >= H / ny) nx++;
+    else ny++;
+    const refaz = construirCelulasGrade(P, minx, miny, W, H, nx, ny, nextId);
+    cells = refaz.cells;
+    sx = refaz.sx;
+    sy = refaz.sy;
+    nextId = refaz.nextId;
+    tentativas++;
   }
 
+  // Se há mais células que alvoQtd, funde as menores no vizinho de maior borda comum até sobrarem EXATAMENTE alvoQtd
   let fundidos = 0;
-  let mudou = true;
-  while (mudou) {
-    mudou = false;
+  while (cells.length > alvoQtd) {
     cells.sort((a, b) => a.area - b.area);
+    let fundiuNestePasso = false;
+
     for (const cel of cells) {
-      if (cel.area >= fundir * nominal) continue;
       let alvo = null;
-      let melhorL = 0;
+      let melhorL = -1;
+
       for (const o of cells) {
         if (o === cel) continue;
         const L = bordaComum(cel, o);
-        if (L > 0.5 && L > melhorL) {
+        if (L > melhorL) {
           melhorL = L;
           alvo = o;
         }
       }
-      if (!alvo) continue;
-      const novo = {
-        k: `m${idc++}`,
-        x0: Math.min(cel.x0, alvo.x0),
-        y0: Math.min(cel.y0, alvo.y0),
-        x1: Math.max(cel.x1, alvo.x1),
-        y1: Math.max(cel.y1, alvo.y1),
-      };
-      novo.rings = recortaRect(P, novo.x0, novo.y0, novo.x1, novo.y1);
-      novo.area = novo.rings.reduce((s, g) => s + areaAnel(g), 0);
+
+      if (!alvo) {
+        // Fallback geométrico caso não haja borda colinear exata
+        const cxA = (cel.x0 + cel.x1) / 2;
+        const cyA = (cel.y0 + cel.y1) / 2;
+        let menorDist = Infinity;
+        for (const o of cells) {
+          if (o === cel) continue;
+          const cxB = (o.x0 + o.x1) / 2;
+          const cyB = (o.y0 + o.y1) / 2;
+          const d = Math.hypot(cxA - cxB, cyA - cyB);
+          if (d < menorDist) {
+            menorDist = d;
+            alvo = o;
+          }
+        }
+      }
+
+      if (!alvo) break;
+
+      const x0 = Math.min(cel.x0, alvo.x0);
+      const y0 = Math.min(cel.y0, alvo.y0);
+      const x1 = Math.max(cel.x1, alvo.x1);
+      const y1 = Math.max(cel.y1, alvo.y1);
+      const rings = recortaRect(P, x0, y0, x1, y1);
+      const area = rings.reduce((s, g) => s + areaAnel(g), 0);
+
       cells = cells.filter((x) => x !== cel && x !== alvo);
-      cells.push(novo);
+      if (area > 0.5 && rings.length > 0) {
+        cells.push({
+          k: `m${nextId++}`,
+          x0,
+          y0,
+          x1,
+          y1,
+          rings,
+          area,
+        });
+      }
       fundidos++;
-      mudou = true;
+      fundiuNestePasso = true;
       break;
     }
+
+    if (!fundiuNestePasso) break;
+  }
+
+  // Se ainda faltar piquete para atingir alvoQtd, divide a célula de maior área
+  let segurancaDivisao = 0;
+  while (cells.length < alvoQtd && cells.length > 0 && segurancaDivisao < alvoQtd * 3) {
+    cells.sort((a, b) => b.area - a.area);
+    const maior = cells[0];
+    const wCel = maior.x1 - maior.x0;
+    const hCel = maior.y1 - maior.y0;
+
+    let c1;
+    let c2;
+    if (wCel >= hCel) {
+      const midX = (maior.x0 + maior.x1) / 2;
+      const r1 = recortaRect(P, maior.x0, maior.y0, midX, maior.y1);
+      const r2 = recortaRect(P, midX, maior.y0, maior.x1, maior.y1);
+      c1 = {
+        k: `s${nextId++}`,
+        x0: maior.x0,
+        y0: maior.y0,
+        x1: midX,
+        y1: maior.y1,
+        rings: r1,
+        area: r1.reduce((s, g) => s + areaAnel(g), 0),
+      };
+      c2 = {
+        k: `s${nextId++}`,
+        x0: midX,
+        y0: maior.y0,
+        x1: maior.x1,
+        y1: maior.y1,
+        rings: r2,
+        area: r2.reduce((s, g) => s + areaAnel(g), 0),
+      };
+    } else {
+      const midY = (maior.y0 + maior.y1) / 2;
+      const r1 = recortaRect(P, maior.x0, maior.y0, maior.x1, midY);
+      const r2 = recortaRect(P, maior.x0, midY, maior.x1, maior.y1);
+      c1 = {
+        k: `s${nextId++}`,
+        x0: maior.x0,
+        y0: maior.y0,
+        x1: maior.x1,
+        y1: midY,
+        rings: r1,
+        area: r1.reduce((s, g) => s + areaAnel(g), 0),
+      };
+      c2 = {
+        k: `s${nextId++}`,
+        x0: maior.x0,
+        y0: midY,
+        x1: maior.x1,
+        y1: maior.y1,
+        rings: r2,
+        area: r2.reduce((s, g) => s + areaAnel(g), 0),
+      };
+    }
+
+    const validas = [c1, c2].filter((x) => x.area > 0.5 && x.rings.length > 0);
+    if (validas.length < 2) break;
+    cells = [...cells.slice(1), ...validas];
+    segurancaDivisao++;
   }
 
   cells.sort((a, b) => b.y1 - a.y1 || a.x0 - b.x0);
@@ -294,6 +413,7 @@ export function gerarGrade(vertices, { n, lado, fundir = 0.4 } = {}) {
 
   const soma = piquetes.reduce((s, p) => s + p.areaM2, 0);
   const total = areaAnel(P);
+
   return {
     piquetes,
     grade: `${nx} x ${ny}`,
@@ -789,7 +909,6 @@ export default function MapaGpsPasto({
     [modoMarcacao]
   );
 
-  // Área verde = Área Total da Propriedade
   const areaTotalPropriedadeHa = useMemo(() => {
     if (modoMarcacao === 'area_total' && pontosAtivos.length >= 3) {
       return calcularAreaHectaresPoligono(pontosAtivos, true);
@@ -800,7 +919,6 @@ export default function MapaGpsPasto({
     return 0;
   }, [mapa?.areaTotalHa, modoMarcacao, pontosAtivos]);
 
-  // Área laranja = Área de Confinamento
   const areaConfinamentoMarcadaHa = useMemo(() => {
     if (modoMarcacao === 'confinamento' && pontosAtivos.length >= 3) {
       return calcularAreaHectaresPoligono(pontosAtivos, true);
@@ -938,7 +1056,7 @@ export default function MapaGpsPasto({
       }
     });
 
-    // 3. Piquetes em grade/quadrados fechados (nunca apenas linhas) dentro da Área de Confinamento (Laranja)
+    // 3. Piquetes gerados como polígonos/quadrados fechados na Área de Confinamento (Laranja)
     const piquetesLista =
       Array.isArray(piquetesGerados) && piquetesGerados.length > 0
         ? piquetesGerados
@@ -1346,7 +1464,7 @@ export default function MapaGpsPasto({
     const ocupacaoDias = Math.max(1, toNum(diasOcupacaoPiquete, 3));
     const descansoDias = Math.max(1, toNum(diasDescansoPiquete, 28));
 
-    const numPiquetesEscolhido = Math.max(1, Math.min(200, Math.round(toNum(qtdPiquetesInput, 4))));
+    const numPiquetesEscolhido = Math.max(1, Math.min(250, Math.round(toNum(qtdPiquetesInput, 4))));
     const ladoInformadoM = Math.max(0, toNum(ladoQuadradoMInput, 0));
     const haPorPiquete = haBase > 0 ? haBase / numPiquetesEscolhido : 0;
     const m2PorPiquete = haPorPiquete * 10000;
@@ -1431,10 +1549,9 @@ export default function MapaGpsPasto({
     }
 
     const verticesGeo = basePts.map((p) => [toNum(p.lng), toNum(p.lat)]);
-    const resultado = gerarGrade(verticesGeo, {
+    const resultado = gerarGradeExata(verticesGeo, {
       n: simulacaoManejo.numPiquetesEscolhido,
       lado: simulacaoManejo.ladoInformadoM > 0 ? simulacaoManejo.ladoInformadoM : undefined,
-      fundir: 0.4,
     });
 
     if (!Array.isArray(resultado.piquetes) || resultado.piquetes.length === 0) {
@@ -1483,7 +1600,7 @@ export default function MapaGpsPasto({
     setMenuAberto(false);
     setGavetaExpandida(true);
     notificar(
-      `${novosPiquetes.length} piquetes (${resultado.grade}) gerados na Área de Confinamento · Fechamento ${resultado.fechamentoPct}%.`
+      `${novosPiquetes.length} piquetes gerados na Área de Confinamento (${resultado.grade} · Fechamento ${resultado.fechamentoPct}%).`
     );
   };
 
@@ -1752,7 +1869,14 @@ export default function MapaGpsPasto({
                 zIndex: 900,
               }}
             >
-              <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748b', letterSpacing: '0.04em' }}>
+              <div
+                style={{
+                  fontSize: '11.5px',
+                  fontWeight: 800,
+                  color: '#64748b',
+                  letterSpacing: '0.04em',
+                }}
+              >
                 LOCALIZAR PROPRIEDADE
               </div>
 
@@ -1818,7 +1942,9 @@ export default function MapaGpsPasto({
                   setModoMarcacao('area_total');
                   setPontosAtivos(normalizarPontosSemReordenar(mapa?.pontosContorno || []));
                   setMenuAberto(false);
-                  notificar('Modo Área Total da Propriedade (Verde) ativo. Marque ou arraste os pontos.');
+                  notificar(
+                    'Modo Área Total da Propriedade (Verde) ativo. Marque ou arraste os pontos.'
+                  );
                 }}
                 style={{
                   padding: '9px 11px',
@@ -1968,7 +2094,8 @@ export default function MapaGpsPasto({
                       cursor: 'pointer',
                     }}
                   >
-                    ✓ Fechar área de confinamento ({formatHa(calcularAreaHectaresPoligono(pontosAtivos, true))})
+                    ✓ Fechar área de confinamento (
+                    {formatHa(calcularAreaHectaresPoligono(pontosAtivos, true))})
                   </button>
                 )}
 
@@ -1986,7 +2113,7 @@ export default function MapaGpsPasto({
                     cursor: 'pointer',
                   }}
                 >
-                  Gerar piquetes na área de confinamento
+                  Gerar {simulacaoManejo.numPiquetesEscolhido} piquetes na área de confinamento
                 </button>
               </div>
 
@@ -2707,7 +2834,7 @@ export default function MapaGpsPasto({
                   <input
                     type="number"
                     min="1"
-                    max="200"
+                    max="250"
                     value={qtdPiquetesInput}
                     onChange={(e) => setQtdPiquetesInput(e.target.value)}
                     style={{
