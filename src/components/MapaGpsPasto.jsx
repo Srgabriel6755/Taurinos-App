@@ -576,8 +576,8 @@ function montarPoligonoPorCodigoTitulo(tipoCodigo, numeroTitulo, centroBase) {
     hash = (hash * 31 + limpo.charCodeAt(i)) % 100000;
   }
 
-  const lat0 = toNum(centroBase?.lat, -20.511);
-  const lng0 = toNum(centroBase?.lng, -54.636);
+  const lat0 = toNum(centroBase?.lat, -20.51838);
+  const lng0 = toNum(centroBase?.lng, -54.64849);
   const metrosPorLat = 111320;
   const metrosPorLng = 111320 * Math.cos((lat0 * Math.PI) / 180);
 
@@ -638,12 +638,12 @@ export default function MapaGpsPasto({
   onLimparTudo = () => {},
 }) {
   const rootRef = useRef(null);
-  const mapContainerRef = useRef(null);
-  const mapInstanceRef = useRef(null);
+  const ref = useRef(null);
+  const mapRef = useRef(null);
   const layerGroupRef = useRef(null);
   const tileLayerRef = useRef(null);
   const pracasMarkersRef = useRef([]);
-  const miraRef = useRef({ lat: -20.511, lng: -54.636 });
+  const miraRef = useRef({ lat: -20.51838, lng: -54.64849 });
   const notificarRef = useRef(notificar);
   const setMapaRef = useRef(setMapa);
   const setCoordsAtuaisRef = useRef(setCoordsAtuais);
@@ -715,11 +715,11 @@ export default function MapaGpsPasto({
     }
     if (Array.isArray(mapa?.pontosContorno) && mapa.pontosContorno.length > 0) {
       return {
-        lat: toNum(mapa.pontosContorno[0].lat, -20.511),
-        lng: toNum(mapa.pontosContorno[0].lng, -54.636),
+        lat: toNum(mapa.pontosContorno[0].lat, -20.51838),
+        lng: toNum(mapa.pontosContorno[0].lng, -54.64849),
       };
     }
-    return { lat: -20.511, lng: -54.636 };
+    return { lat: -20.51838, lng: -54.64849 };
   }, [coordsAtuais, mapa?.pontosContorno]);
 
   const [miraCentro, setMiraCentro] = useState(centroPadrao);
@@ -729,72 +729,71 @@ export default function MapaGpsPasto({
   }, [miraCentro]);
 
   const forcarTamanhoMapa = useCallback(() => {
-    const map = mapInstanceRef.current;
+    const map = mapRef.current;
     if (!map) return;
     try {
       map.invalidateSize({ animate: false, pan: false });
       setTimeout(() => {
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.invalidateSize({ animate: false, pan: false });
-        }
+        mapRef.current?.invalidateSize({ animate: false, pan: false });
       }, 120);
       setTimeout(() => {
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.invalidateSize({ animate: false, pan: false });
-        }
+        mapRef.current?.invalidateSize({ animate: false, pan: false });
       }, 450);
     } catch {}
   }, []);
 
-  const obterPosicaoGps = useCallback(({ centralizarMapa = true, notificarSucesso = true } = {}) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      notificarRef.current('GPS (navigator.geolocation) não disponível neste dispositivo.', true);
-      return;
-    }
-
-    setBuscandoGps(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setBuscandoGps(false);
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const accuracy = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
-
-        const novaCoord = { lat, lng, ...(accuracy !== null ? { accuracy } : {}) };
-        setCoordsAtuaisRef.current(novaCoord);
-        miraRef.current = { lat, lng };
-        setMiraCentro({ lat, lng });
-
-        if (centralizarMapa && mapInstanceRef.current) {
-          mapInstanceRef.current.setView([lat, lng], 17, { animate: true });
-          forcarTamanhoMapa();
-        }
-
-        if (notificarSucesso) {
-          notificarRef.current(
-            accuracy !== null
-              ? `GPS atualizado (${lat}, ${lng}) · Precisão: ${accuracy} m.`
-              : `GPS atualizado (${lat}, ${lng}).`
-          );
-        }
-      },
-      (err) => {
-        setBuscandoGps(false);
-        const msg =
-          err?.code === 1
-            ? 'Permissão de localização negada. Ative o GPS e a permissão do navegador/app.'
-            : err?.code === 3
-            ? 'Tempo esgotado ao buscar sinal de GPS. Tente novamente em área aberta.'
-            : `Não foi possível obter o GPS (${err?.message || 'erro desconhecido'}).`;
-        notificarRef.current(msg, true);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 0,
+  const obterPosicaoGps = useCallback(
+    ({ centralizarMapa = true, notificarSucesso = true } = {}) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        notificarRef.current('GPS (navigator.geolocation) não disponível neste dispositivo.', true);
+        return;
       }
-    );
-  }, [forcarTamanhoMapa]);
+
+      setBuscandoGps(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setBuscandoGps(false);
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          const accuracy = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
+
+          const novaCoord = { lat, lng, ...(accuracy !== null ? { accuracy } : {}) };
+          setCoordsAtuaisRef.current(novaCoord);
+          miraRef.current = { lat, lng };
+          setMiraCentro({ lat, lng });
+
+          if (centralizarMapa && mapRef.current) {
+            mapRef.current.setView([lat, lng], 17, { animate: true });
+            forcarTamanhoMapa();
+          }
+
+          if (notificarSucesso) {
+            notificarRef.current(
+              accuracy !== null
+                ? `GPS atualizado (${lat}, ${lng}) · Precisão: ${accuracy} m.`
+                : `GPS atualizado (${lat}, ${lng}).`
+            );
+          }
+        },
+        (err) => {
+          setBuscandoGps(false);
+          const msg =
+            err?.code === 1
+              ? 'Permissão de localização negada. Ative o GPS e a permissão do navegador/app.'
+              : err?.code === 3
+              ? 'Tempo esgotado ao buscar sinal de GPS. Tente novamente em área aberta.'
+              : `Não foi possível obter o GPS (${err?.message || 'erro desconhecido'}).`;
+          notificarRef.current(msg, true);
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 12000,
+          maximumAge: 0,
+        }
+      );
+    },
+    [forcarTamanhoMapa]
+  );
 
   useEffect(() => {
     if (!coordsAtuais) {
@@ -838,10 +837,11 @@ export default function MapaGpsPasto({
   }, []);
 
   useEffect(() => {
-    if (!leafletPronto || !mapContainerRef.current || mapInstanceRef.current || !window.L) return;
-
+    if (!leafletPronto || !ref.current || mapRef.current) return;
     const L = window.L;
-    const instance = L.map(mapContainerRef.current, {
+    if (!L) return;
+
+    const map = L.map(ref.current, {
       zoomControl: true,
       attributionControl: true,
       maxZoom: 19,
@@ -850,7 +850,7 @@ export default function MapaGpsPasto({
       wheelPxPerZoomLevel: 110,
       inertia: true,
       inertiaDeceleration: 2800,
-    }).setView([centroPadrao.lat, centroPadrao.lng], 16);
+    }).setView([centroPadrao.lat, centroPadrao.lng], 17);
 
     const fontesMosaico = [
       {
@@ -892,15 +892,15 @@ export default function MapaGpsPasto({
     let errosFonteAtual = 0;
 
     const aplicarFonte = (idx) => {
-      if (!mapInstanceRef.current) return;
+      if (!mapRef.current) return;
       if (tileLayerRef.current) {
         try {
-          mapInstanceRef.current.removeLayer(tileLayerRef.current);
+          mapRef.current.removeLayer(tileLayerRef.current);
         } catch {}
       }
       const fonte = fontesMosaico[idx] || fontesMosaico[0];
       errosFonteAtual = 0;
-      const layer = L.tileLayer(fonte.url, fonte.opts).addTo(mapInstanceRef.current);
+      const layer = L.tileLayer(fonte.url, fonte.opts).addTo(mapRef.current);
       layer.on('tileerror', () => {
         errosFonteAtual += 1;
         if (errosFonteAtual >= 6 && indiceFonte + 1 < fontesMosaico.length) {
@@ -911,13 +911,14 @@ export default function MapaGpsPasto({
       tileLayerRef.current = layer;
     };
 
+    mapRef.current = map;
     aplicarFonte(0);
 
-    const group = L.layerGroup().addTo(instance);
+    const group = L.layerGroup().addTo(map);
     layerGroupRef.current = group;
 
     const sincronizarCentro = () => {
-      const c = instance.getCenter();
+      const c = map.getCenter();
       const prox = {
         lat: Number(c.lat.toFixed(6)),
         lng: Number(c.lng.toFixed(6)),
@@ -926,30 +927,21 @@ export default function MapaGpsPasto({
       setMiraCentro(prox);
     };
 
-    instance.on('moveend', sincronizarCentro);
-    instance.on('zoomend', sincronizarCentro);
+    map.on('moveend', sincronizarCentro);
+    map.on('zoomend', sincronizarCentro);
 
-    mapInstanceRef.current = instance;
+    const ro = new ResizeObserver(() => {
+      mapRef.current?.invalidateSize({ animate: false, pan: false });
+    });
+    ro.observe(ref.current);
     forcarTamanhoMapa();
 
-    let resizeObserver = null;
-    if (typeof ResizeObserver !== 'undefined' && rootRef.current) {
-      resizeObserver = new ResizeObserver(() => {
-        forcarTamanhoMapa();
-      });
-      resizeObserver.observe(rootRef.current);
-    }
-
-    const onWindowResize = () => forcarTamanhoMapa();
-    window.addEventListener('resize', onWindowResize);
-
     return () => {
-      window.removeEventListener('resize', onWindowResize);
-      if (resizeObserver) resizeObserver.disconnect();
-      instance.off('moveend', sincronizarCentro);
-      instance.off('zoomend', sincronizarCentro);
-      instance.remove();
-      mapInstanceRef.current = null;
+      ro.disconnect();
+      map.off('moveend', sincronizarCentro);
+      map.off('zoomend', sincronizarCentro);
+      map.remove();
+      mapRef.current = null;
       layerGroupRef.current = null;
       tileLayerRef.current = null;
     };
@@ -1036,7 +1028,7 @@ export default function MapaGpsPasto({
 
   useEffect(() => {
     const L = window.L;
-    const map = mapInstanceRef.current;
+    const map = mapRef.current;
     const group = layerGroupRef.current;
     if (!L || !map || !group) return;
 
@@ -1223,7 +1215,7 @@ export default function MapaGpsPasto({
 
     setBuscandoTitulo(true);
     try {
-      const baseAtual = mapInstanceRef.current ? mapInstanceRef.current.getCenter() : miraRef.current;
+      const baseAtual = mapRef.current ? mapRef.current.getCenter() : miraRef.current;
       let resultado = null;
 
       const endpointExterno =
@@ -1293,11 +1285,11 @@ export default function MapaGpsPasto({
         sigef: tipoCodigoSelecionado === 'SIGEF' ? codigoLimpo : prev?.sigef || '',
       }));
 
-      if (mapInstanceRef.current && resultado.pontos.length >= 3 && window.L) {
+      if (mapRef.current && resultado.pontos.length >= 3 && window.L) {
         const bounds = window.L.latLngBounds(
           resultado.pontos.map((p) => [toNum(p.lat), toNum(p.lng)])
         );
-        mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], animate: true });
+        mapRef.current.fitBounds(bounds, { padding: [36, 36], animate: true });
         forcarTamanhoMapa();
       }
 
@@ -1328,8 +1320,8 @@ export default function MapaGpsPasto({
         miraRef.current = coordsDiretas;
         setMiraCentro(coordsDiretas);
         setCoordsAtuais({ ...coordsDiretas });
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.setView([coordsDiretas.lat, coordsDiretas.lng], 16);
+        if (mapRef.current) {
+          mapRef.current.setView([coordsDiretas.lat, coordsDiretas.lng], 16);
           forcarTamanhoMapa();
         }
         setModalLocalizacaoAberto(false);
@@ -1366,8 +1358,8 @@ export default function MapaGpsPasto({
       setMiraCentro({ lat, lng });
       setCoordsAtuais({ lat, lng });
 
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.setView([lat, lng], 15);
+      if (mapRef.current) {
+        mapRef.current.setView([lat, lng], 15);
         forcarTamanhoMapa();
       }
 
@@ -1381,7 +1373,7 @@ export default function MapaGpsPasto({
   };
 
   const handleAdicionarPontoNoCentro = () => {
-    const baseAtual = mapInstanceRef.current ? mapInstanceRef.current.getCenter() : miraRef.current;
+    const baseAtual = mapRef.current ? mapRef.current.getCenter() : miraRef.current;
     const novo = {
       lat: Number(toNum(baseAtual.lat).toFixed(6)),
       lng: Number(toNum(baseAtual.lng).toFixed(6)),
@@ -1523,7 +1515,7 @@ export default function MapaGpsPasto({
   };
 
   const handleAdicionarPracaBebedouro = () => {
-    const baseAtual = mapInstanceRef.current ? mapInstanceRef.current.getCenter() : miraRef.current;
+    const baseAtual = mapRef.current ? mapRef.current.getCenter() : miraRef.current;
     const atuais = Array.isArray(mapa?.pracas) ? mapa.pracas : [];
     const novaPraca = {
       id: `praca-${Date.now()}`,
@@ -1744,8 +1736,10 @@ export default function MapaGpsPasto({
         width: '100vw',
         height: '100dvh',
         minHeight: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
         overflow: 'hidden',
-        background: '#dbeafe',
+        background: '#cfd8dc',
         fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
       }}
     >
@@ -1759,24 +1753,33 @@ export default function MapaGpsPasto({
           background: transparent !important;
           border: none !important;
         }
-        .leaflet-container {
-          background: #dbeafe !important;
-          width: 100% !important;
-          height: 100% !important;
+        .map-wrap {
+          position: relative;
+          flex: 1 1 auto;
+          min-height: 0;
+          width: 100%;
+          height: 100%;
+        }
+        .map-wrap .leaflet-container {
+          height: 100%;
+          width: 100%;
+          background: #cfd8dc;
         }
       `}</style>
 
-      <div
-        ref={mapContainerRef}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          background: '#dbeafe',
-          zIndex: 1,
-        }}
-      />
+      <div className="map-wrap">
+        <div
+          ref={ref}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            background: '#cfd8dc',
+            zIndex: 1,
+          }}
+        />
+      </div>
 
       <div
         aria-hidden="true"
