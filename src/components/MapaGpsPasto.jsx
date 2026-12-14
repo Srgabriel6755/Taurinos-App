@@ -160,9 +160,9 @@ function bordaComum(a, b) {
   return m;
 }
 
-function construirCelulasGrade(P, minx, miny, W, H, nx, ny, idStart = 0) {
-  const sx = W / nx;
-  const sy = H / ny;
+function construirCelulasGrade(P, minx, miny, W, H, nx, ny, idStart = 0, ladoFixo = 0) {
+  const sx = ladoFixo > 0 ? Math.min(W / nx, ladoFixo) : W / nx;
+  const sy = ladoFixo > 0 ? Math.min(H / ny, ladoFixo) : H / ny;
   const cells = [];
   let idc = idStart;
 
@@ -170,8 +170,8 @@ function construirCelulasGrade(P, minx, miny, W, H, nx, ny, idStart = 0) {
     for (let j = 0; j < ny; j++) {
       const x0 = minx + i * sx;
       const y0 = miny + j * sy;
-      const x1 = minx + (i + 1) * sx;
-      const y1 = miny + (j + 1) * sy;
+      const x1 = x0 + sx;
+      const y1 = y0 + sy;
       const rings = recortaRect(P, x0, y0, x1, y1);
       const area = rings.reduce((s, g) => s + areaAnel(g), 0);
       if (area > 0.5) {
@@ -422,14 +422,14 @@ export function gerarGradeExata(vertices, { n, lado } = {}) {
 
 /**
  * Gera layout de Confinamento com:
- * - Corredores em AZUL contornando o perímetro (laterais, topo e base) + corredor central no meio
- * - Baias/piquetes em LARANJA cortados em quadrados padronizados dentro dos quadrantes
+ * - Corredores em AZUL contornando o perímetro (laterais, topo e base) + divisor central
+ * - Baias/piquetes em LARANJA em grade de quadrados padronizados e uniformizados
  */
 export function gerarLayoutConfinamento(
   vertices,
   {
-    n = 12,
-    corredorCentralM = 8,
+    n = 36,
+    corredorCentralM = 6,
     corredorLateralM = 5,
     numCorredoresInternos = 1,
   } = {}
@@ -442,10 +442,12 @@ export function gerarLayoutConfinamento(
       areaCorredoresM2: 0,
       areaUtilPiquetesM2: 0,
       areaMediaPiqueteM2: 0,
+      ladoPadraoM: 0,
+      gradeLabel: '0 x 0',
     };
   }
 
-  const alvoQtd = Math.max(1, Math.min(250, Math.round(n || 12)));
+  const alvoQtd = Math.max(1, Math.min(250, Math.round(n || 36)));
   const latRef = vertices.reduce((s, v) => s + v[1], 0) / vertices.length;
   let poli = paraMetros(vertices, latRef);
 
@@ -476,22 +478,20 @@ export function gerarLayoutConfinamento(
   const W = Math.max(4, maxx - minx);
   const H = Math.max(4, maxy - miny);
 
-  // Adapta largura de corredores conforme o porte da área (pequena, média ou grande)
+  // Adaptação ao porte da área (pequena, média ou grande)
   const areaTotalM2 = Math.max(1, areaAnel(P));
   const porteHa = areaTotalM2 / 10000;
-  const fatorPorte = porteHa <= 2 ? 0.7 : porteHa <= 10 ? 1.0 : 1.25;
+  const fatorPorte = porteHa <= 2 ? 0.72 : porteHa <= 10 ? 1.0 : 1.18;
 
-  const wLateralX = Math.max(2, Math.min(W * 0.14, (Number(corredorLateralM) || 5) * fatorPorte));
-  const wPerimetroY = Math.max(2, Math.min(H * 0.14, (Number(corredorLateralM) || 5) * fatorPorte));
-  const wCentral = Math.max(3, Math.min(Math.min(W, H) * 0.2, (Number(corredorCentralM) || 8) * fatorPorte));
-  const nDivisoesMeio = Math.max(1, Math.min(6, Math.round(numCorredoresInternos) || 1));
+  const wLateralX = Math.max(2, Math.min(W * 0.09, (Number(corredorLateralM) || 5) * fatorPorte));
+  const wPerimetroY = Math.max(2, Math.min(H * 0.09, (Number(corredorLateralM) || 5) * fatorPorte));
 
   const innerX0 = minx + wLateralX;
   const innerX1 = maxx - wLateralX;
   const innerY0 = miny + wPerimetroY;
   const innerY1 = maxy - wPerimetroY;
-  const innerW = Math.max(2, innerX1 - innerX0);
-  const innerH = Math.max(2, innerY1 - innerY0);
+  const innerW = Math.max(4, innerX1 - innerX0);
+  const innerH = Math.max(4, innerY1 - innerY0);
 
   // Faixas azuis contornando o perímetro (esquerda, direita, topo e base)
   const corredorFaixas = [
@@ -525,48 +525,24 @@ export function gerarLayoutConfinamento(
     },
   ];
 
-  // Corredor central no meio (e divisões extras se configurado)
-  const espacoCorredor = wCentral / nDivisoesMeio;
-  const cortarNoMeioHorizontal = innerH >= innerW * 0.85;
-  const quadrantes = [];
+  // Divisor central opcional (sem quebrar a grade em blocos gigantes)
+  const divisoesExtras = Math.max(0, Math.min(3, Math.round(numCorredoresInternos) - 1));
+  const wDivisor =
+    divisoesExtras > 0
+      ? Math.max(2.5, Math.min(Math.min(innerW, innerH) * 0.08, (Number(corredorCentralM) || 6) * fatorPorte))
+      : 0;
 
-  if (cortarNoMeioHorizontal) {
-    const alturaBloco = Math.max(2, (innerH - wCentral) / nDivisoesMeio);
-    for (let k = 0; k < nDivisoesMeio; k++) {
-      const by0 = innerY0 + k * (alturaBloco + espacoCorredor);
-      const by1 = by0 + alturaBloco;
-      quadrantes.push({ x0: innerX0, y0: by0, x1: innerX1, y1: by1 });
-
-      const cy0 = by1;
-      const cy1 = Math.min(innerY1, cy0 + espacoCorredor);
-      if (cy1 - cy0 > 0.5) {
-        corredorFaixas.push({
-          nome: nDivisoesMeio === 1 ? 'Corredor Central (Meio)' : `Corredor Central ${k + 1}`,
-          x0: innerX0,
-          y0: cy0,
-          x1: innerX1,
-          y1: cy1,
-        });
-      }
-    }
-  } else {
-    const larguraBloco = Math.max(2, (innerW - wCentral) / nDivisoesMeio);
-    for (let k = 0; k < nDivisoesMeio; k++) {
-      const bx0 = innerX0 + k * (larguraBloco + espacoCorredor);
-      const bx1 = bx0 + larguraBloco;
-      quadrantes.push({ x0: bx0, y0: innerY0, x1: bx1, y1: innerY1 });
-
-      const cx0 = bx1;
-      const cx1 = Math.min(innerX1, cx0 + espacoCorredor);
-      if (cx1 - cx0 > 0.5) {
-        corredorFaixas.push({
-          nome: nDivisoesMeio === 1 ? 'Corredor Central (Meio)' : `Corredor Central ${k + 1}`,
-          x0: cx0,
-          y0: innerY0,
-          x1: cx1,
-          y1: innerY1,
-        });
-      }
+  if (divisoesExtras > 0 && wDivisor > 0) {
+    const passoDiv = innerH / (divisoesExtras + 1);
+    for (let d = 1; d <= divisoesExtras; d++) {
+      const cy = innerY0 + d * passoDiv;
+      corredorFaixas.push({
+        nome: divisoesExtras === 1 ? 'Corredor Central' : `Corredor Central ${d}`,
+        x0: innerX0,
+        y0: cy - wDivisor / 2,
+        x1: innerX1,
+        y1: cy + wDivisor / 2,
+      });
     }
   }
 
@@ -589,138 +565,78 @@ export function gerarLayoutConfinamento(
     })
     .filter((item) => item.areaM2 > 1 && item.pontos.length >= 3);
 
-  // Subdivide os quadrantes em quadrados padronizados
-  const areaQuadrantesTotal = quadrantes.reduce(
-    (s, q) => s + Math.max(1, (q.x1 - q.x0) * (q.y1 - q.y0)),
-    0
-  );
-  const areaAlvoPorBaia = Math.max(9, areaQuadrantesTotal / alvoQtd);
-  const ladoPadraoQuadradoM = Math.max(3, Math.sqrt(areaAlvoPorBaia));
+  // Grade uniforme em quadrados padronizados dentro da área interna
+  const proporcaoInterna = innerW / innerH;
+  let nx = Math.max(1, Math.round(Math.sqrt(alvoQtd * proporcaoInterna)));
+  let ny = Math.max(1, Math.round(alvoQtd / nx));
 
-  let celulasCandidatas = [];
+  // Ajusta nx e ny para ficar o mais próximo possível de alvoQtd e de quadrados perfeitos
+  while (nx * ny < alvoQtd) {
+    if (innerW / nx >= innerH / ny) nx++;
+    else ny++;
+  }
+  while ((nx - 1) * ny >= alvoQtd && nx > 1) {
+    nx--;
+  }
+  while (nx * (ny - 1) >= alvoQtd && ny > 1) {
+    ny--;
+  }
+
+  // Lado padrão uniforme compartilhado por todas as células da grade
+  const ladoPadraoM = Math.max(2, Math.min(innerW / nx, innerH / ny));
+  const totalGridW = ladoPadraoM * nx;
+  const totalGridH = ladoPadraoM * ny;
+  const gridStartX = innerX0 + Math.max(0, (innerW - totalGridW) / 2);
+  const gridStartY = innerY0 + Math.max(0, (innerH - totalGridH) / 2);
+
+  let celulas = [];
   let seq = 1;
 
-  quadrantes.forEach((q) => {
-    const qW = Math.max(2, q.x1 - q.x0);
-    const qH = Math.max(2, q.y1 - q.y0);
-    const nx = Math.max(1, Math.round(qW / ladoPadraoQuadradoM));
-    const ny = Math.max(1, Math.round(qH / ladoPadraoQuadradoM));
-    const sx = qW / nx;
-    const sy = qH / ny;
-
-    for (let i = 0; i < nx; i++) {
-      for (let j = 0; j < ny; j++) {
-        const x0 = q.x0 + i * sx;
-        const y0 = q.y0 + j * sy;
-        const x1 = x0 + sx;
-        const y1 = y0 + sy;
-        const rings = recortaRect(P, x0, y0, x1, y1);
-        const areaM2 = rings.reduce((s, g) => s + areaAnel(g), 0);
-        if (areaM2 > 1 && rings.length > 0) {
-          celulasCandidatas.push({
-            id: seq++,
-            x0,
-            y0,
-            x1,
-            y1,
-            largura_m: sx,
-            comprimento_m: sy,
-            rings,
-            areaM2,
-          });
-        }
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const x0 = gridStartX + i * ladoPadraoM;
+      const y0 = gridStartY + j * ladoPadraoM;
+      const x1 = x0 + ladoPadraoM;
+      const y1 = y0 + ladoPadraoM;
+      const rings = recortaRect(P, x0, y0, x1, y1);
+      const areaM2 = rings.reduce((s, g) => s + areaAnel(g), 0);
+      if (areaM2 > 1 && rings.length > 0) {
+        celulas.push({
+          id: seq++,
+          x0,
+          y0,
+          x1,
+          y1,
+          largura_m: ladoPadraoM,
+          comprimento_m: ladoPadraoM,
+          rings,
+          areaM2,
+        });
       }
     }
-  });
-
-  // Ajusta quantidade caso ultrapasse alvoQtd
-  while (celulasCandidatas.length > alvoQtd && celulasCandidatas.length > 1) {
-    celulasCandidatas.sort((a, b) => a.areaM2 - b.areaM2);
-    celulasCandidatas.shift();
   }
 
-  // Divide maiores quadrados caso fique abaixo de alvoQtd
-  let guardDiv = 0;
-  while (celulasCandidatas.length < alvoQtd && celulasCandidatas.length > 0 && guardDiv < alvoQtd * 3) {
-    celulasCandidatas.sort((a, b) => b.areaM2 - a.areaM2);
-    const maior = celulasCandidatas[0];
-    const wCel = maior.x1 - maior.x0;
-    const hCel = maior.y1 - maior.y0;
-    let cA;
-    let cB;
-    if (wCel >= hCel) {
-      const midX = (maior.x0 + maior.x1) / 2;
-      const r1 = recortaRect(P, maior.x0, maior.y0, midX, maior.y1);
-      const r2 = recortaRect(P, midX, maior.y0, maior.x1, maior.y1);
-      cA = {
-        id: seq++,
-        x0: maior.x0,
-        y0: maior.y0,
-        x1: midX,
-        y1: maior.y1,
-        largura_m: midX - maior.x0,
-        comprimento_m: hCel,
-        rings: r1,
-        areaM2: r1.reduce((s, g) => s + areaAnel(g), 0),
-      };
-      cB = {
-        id: seq++,
-        x0: midX,
-        y0: maior.y0,
-        x1: maior.x1,
-        y1: maior.y1,
-        largura_m: maior.x1 - midX,
-        comprimento_m: hCel,
-        rings: r2,
-        areaM2: r2.reduce((s, g) => s + areaAnel(g), 0),
-      };
-    } else {
-      const midY = (maior.y0 + maior.y1) / 2;
-      const r1 = recortaRect(P, maior.x0, maior.y0, maior.x1, midY);
-      const r2 = recortaRect(P, maior.x0, midY, maior.x1, maior.y1);
-      cA = {
-        id: seq++,
-        x0: maior.x0,
-        y0: maior.y0,
-        x1: maior.x1,
-        y1: midY,
-        largura_m: wCel,
-        comprimento_m: midY - maior.y0,
-        rings: r1,
-        areaM2: r1.reduce((s, g) => s + areaAnel(g), 0),
-      };
-      cB = {
-        id: seq++,
-        x0: maior.x0,
-        y0: midY,
-        x1: maior.x1,
-        y1: maior.y1,
-        largura_m: wCel,
-        comprimento_m: maior.y1 - midY,
-        rings: r2,
-        areaM2: r2.reduce((s, g) => s + areaAnel(g), 0),
-      };
-    }
-    const validas = [cA, cB].filter((x) => x.areaM2 > 1 && x.rings.length > 0);
-    if (validas.length < 2) break;
-    celulasCandidatas = [...celulasCandidatas.slice(1), ...validas];
-    guardDiv++;
+  // Se houver mais células recortadas que alvoQtd, mantém as de maior área útil para preservar uniformidade
+  if (celulas.length > alvoQtd) {
+    celulas.sort((a, b) => b.areaM2 - a.areaM2);
+    celulas = celulas.slice(0, alvoQtd);
   }
 
-  celulasCandidatas.sort((a, b) => b.y1 - a.y1 || a.x0 - b.x0);
+  // Ordena de cima para baixo e da esquerda para a direita (igual à grade das imagens)
+  celulas.sort((a, b) => b.y1 - a.y1 || a.x0 - b.x0);
 
-  const piquetes = celulasCandidatas.map((cel, idx) => {
+  const piquetes = celulas.map((cel, idx) => {
     const anel = cel.rings.slice().sort((a, b) => areaAnel(b) - areaAnel(a))[0] || [];
     const coordsGeo = paraGraus(desgira(anel, c, ang), latRef);
-    const linhaCochoM = Math.max(2, Math.max(cel.largura_m, cel.comprimento_m));
+    const linhaCochoM = Math.max(2, ladoPadraoM);
     return {
       numero: idx + 1,
       nome: `Baia ${idx + 1}`,
       areaHa: +(cel.areaM2 / 10000).toFixed(3),
       areaM2: +cel.areaM2.toFixed(0),
-      largura_m: +cel.largura_m.toFixed(1),
-      comprimento_m: +cel.comprimento_m.toFixed(1),
-      quadrado: Math.abs(cel.largura_m - cel.comprimento_m) < 1.5,
+      largura_m: +ladoPadraoM.toFixed(1),
+      comprimento_m: +ladoPadraoM.toFixed(1),
+      quadrado: true,
       linhaCochoM: +linhaCochoM.toFixed(1),
       pontos: coordsGeo.map(([lon, lat]) => ({
         lat: Number(lat.toFixed(6)),
@@ -740,6 +656,8 @@ export function gerarLayoutConfinamento(
     areaCorredoresM2: +areaCorredoresM2.toFixed(0),
     areaUtilPiquetesM2: +areaUtilPiquetesM2.toFixed(0),
     areaMediaPiqueteM2: +areaMediaPiqueteM2.toFixed(0),
+    ladoPadraoM: +ladoPadraoM.toFixed(1),
+    gradeLabel: `${nx} x ${ny}`,
   };
 }
 
@@ -1006,14 +924,14 @@ export default function MapaGpsPasto({
 
   const [sistemaManejo, setSistemaManejo] = useState('rotacionado');
   const [animaisAlvo, setAnimaisAlvo] = useState('10');
-  const [qtdPiquetesInput, setQtdPiquetesInput] = useState('28');
+  const [qtdPiquetesInput, setQtdPiquetesInput] = useState('36');
   const [ladoQuadradoMInput, setLadoQuadradoMInput] = useState('');
   const [usuarioEditouAnimais, setUsuarioEditouAnimais] = useState(false);
 
   const [condicaoClimaConfinamento, setCondicaoClimaConfinamento] = useState('seco');
   const [m2PorCabecaConfinamento, setM2PorCabecaConfinamento] = useState('15');
   const [cochoPorCabecaM, setCochoPorCabecaM] = useState('0.45');
-  const [corredorCentralM, setCorredorCentralM] = useState('8');
+  const [corredorCentralM, setCorredorCentralM] = useState('6');
   const [corredorLateralM, setCorredorLateralM] = useState('5');
   const [numCorredoresTrato, setNumCorredoresTrato] = useState('1');
   const [corredoresGerados, setCorredoresGerados] = useState(() =>
@@ -1342,7 +1260,7 @@ export default function MapaGpsPasto({
 
   useEffect(() => {
     if (usuarioEditouAnimais || areaConfinamentoMarcadaHa <= 0) return;
-    const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 28)));
+    const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 36)));
     const rec = calcularRecomendacaoPorPorteArea(areaConfinamentoMarcadaHa, nPiq);
     setAnimaisAlvo(String(rec.totalRotacionadoSugerido));
   }, [areaConfinamentoMarcadaHa, qtdPiquetesInput, usuarioEditouAnimais]);
@@ -1818,7 +1736,7 @@ export default function MapaGpsPasto({
     }
     const confirmados = normalizarPontosSemReordenar(pontosAtivos);
     const haConf = calcularAreaHectaresPoligono(confirmados, true);
-    const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 28)));
+    const nPiq = Math.max(1, Math.round(toNum(qtdPiquetesInput, 36)));
     const rec = calcularRecomendacaoPorPorteArea(haConf, nPiq);
 
     if (!usuarioEditouAnimais) {
@@ -1907,7 +1825,7 @@ export default function MapaGpsPasto({
     const ocupacaoDias = Math.max(1, toNum(diasOcupacaoPiquete, 3));
     const descansoDias = Math.max(1, toNum(diasDescansoPiquete, 28));
 
-    const numPiquetesEscolhido = Math.max(1, Math.min(250, Math.round(toNum(qtdPiquetesInput, 28))));
+    const numPiquetesEscolhido = Math.max(1, Math.min(250, Math.round(toNum(qtdPiquetesInput, 36))));
     const ladoInformadoM = Math.max(0, toNum(ladoQuadradoMInput, 0));
     const haPorPiquete = haBase > 0 ? haBase / numPiquetesEscolhido : 0;
     const m2PorPiquete = haPorPiquete * 10000;
@@ -1916,7 +1834,7 @@ export default function MapaGpsPasto({
 
     const m2PorCabecaConf = Math.max(2, toNum(m2PorCabecaConfinamento, 15));
     const espacoCochoCabecaM = Math.max(0.2, toNum(cochoPorCabecaM, 0.45));
-    const corredorCentralNum = Math.max(2, toNum(corredorCentralM, 8));
+    const corredorCentralNum = Math.max(2, toNum(corredorCentralM, 6));
     const corredorLateralNum = Math.max(1.5, toNum(corredorLateralM, 5));
     const corredoresTratoNum = Math.max(1, Math.min(6, Math.round(toNum(numCorredoresTrato, 1))));
 
@@ -1941,7 +1859,7 @@ export default function MapaGpsPasto({
 
     const ladoEstimadoBaiaM = areaUtilPorBaiaM2 > 0 ? Math.sqrt(areaUtilPorBaiaM2) : 0;
     const linhaCochoBaiaM =
-      ladoInformadoM > 0 ? ladoInformadoM : Math.max(4, ladoEstimadoBaiaM * 1.15);
+      ladoInformadoM > 0 ? ladoInformadoM : Math.max(4, ladoEstimadoBaiaM);
 
     const capPorAreaBaia =
       areaUtilPorBaiaM2 > 0 ? Math.max(1, Math.floor(areaUtilPorBaiaM2 / m2PorCabecaConf)) : 0;
@@ -2126,6 +2044,7 @@ export default function MapaGpsPasto({
         areaConfinamentoHa: layoutConf.areaTotalHa,
         areaRotacaoHa: layoutConf.areaTotalHa,
         areaUtilHa: layoutConf.areaTotalHa,
+        gradeConfinamento: layoutConf.gradeLabel,
       }));
       setPasto((prev) => ({
         ...prev,
@@ -2134,7 +2053,7 @@ export default function MapaGpsPasto({
       setMenuAberto(false);
       setGavetaExpandida(true);
       notificar(
-        `${novosPiquetes.length} baias em quadrados (laranja) e ${layoutConf.corredores.length} corredores (azul) gerados.`
+        `${novosPiquetes.length} baias em quadrados padronizados (${layoutConf.gradeLabel}) + ${layoutConf.corredores.length} corredores (azul) gerados.`
       );
       return;
     }
@@ -3229,7 +3148,7 @@ export default function MapaGpsPasto({
               <div style={{ fontSize: '12.5px', color: '#0f172a' }}>
                 {sistemaManejo === 'confinamento' ? (
                   <>
-                    <strong>Baias iguais (laranja):</strong>{' '}
+                    <strong>Quadrados padronizados (laranja):</strong>{' '}
                     <strong>{simulacaoManejo.numPiquetesEscolhido} baias</strong> de{' '}
                     <strong>{formatM2(simulacaoManejo.areaUtilPorBaiaM2)}</strong> ·{' '}
                     <span style={{ color: '#0284c7', fontWeight: 700 }}>
