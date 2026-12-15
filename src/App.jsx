@@ -249,7 +249,14 @@ function ModuloRebanhoTelaCheia({
   const analiseCanvasRef = useRef(null);
   const frameAnteriorRef = useRef(null);
   const passagemAtivaRef = useRef(false);
+  const animalPresenteRef = useRef(false);
   const framesSemMovimentoRef = useRef(0);
+  const suavizadoRef = useRef({
+    pos: 0,
+    desvio: 0,
+    balanco: 0,
+    cx: 0.5,
+  });
   const streamRef = useRef(null);
   const arquivoInputRef = useRef(null);
   const animFrameRef = useRef(null);
@@ -302,6 +309,12 @@ function ModuloRebanhoTelaCheia({
     }
 
     let simulacaoPasso = 0;
+    const suavizarValor = (atual, alvo, fator = 0.28, passoMax = 4) => {
+      const combinado = atual + (alvo - atual) * fator;
+      const delta = Math.max(-passoMax, Math.min(passoMax, combinado - atual));
+      return atual + delta;
+    };
+
     const interval = setInterval(() => {
       const video = videoRef.current;
       const canvas = analiseCanvasRef.current;
@@ -321,14 +334,14 @@ function ModuloRebanhoTelaCheia({
           let countDiff = 0;
           const meioX = canvas.width / 2;
 
-          for (let y = 10; y < canvas.height - 10; y += 1) {
-            for (let x = 6; x < canvas.width - 6; x += 1) {
+          for (let y = 12; y < canvas.height - 12; y += 2) {
+            for (let x = 10; x < canvas.width - 10; x += 2) {
               const idx = (y * canvas.width + x) * 4;
               const diff =
                 Math.abs(data[idx] - prev[idx]) +
                 Math.abs(data[idx + 1] - prev[idx + 1]) +
                 Math.abs(data[idx + 2] - prev[idx + 2]);
-              if (diff > 55) {
+              if (diff > 75) {
                 somaDiff += diff;
                 somaX += x;
                 countDiff += 1;
@@ -338,43 +351,49 @@ function ModuloRebanhoTelaCheia({
             }
           }
 
-          if (countDiff > 24) {
+          const limiarPresenca = 28;
+          if (countDiff >= limiarPresenca) {
             passagemAtivaRef.current = true;
+            animalPresenteRef.current = true;
             framesSemMovimentoRef.current = 0;
             setAnimalSaiuDoCampo(false);
             setAnaliseCongelada(null);
 
             const xMedio = somaX / countDiff / canvas.width;
-            const progresso = Math.max(
-              8,
-              Math.min(92, Math.round(xMedio * 100))
-            );
+            const progressoAlvo = Math.max(10, Math.min(90, Math.round(xMedio * 100)));
             const totalLados = Math.max(1, somaDiffEsq + somaDiffDir);
-            const assimetriaRaw =
-              Math.abs(somaDiffEsq - somaDiffDir) / totalLados;
-            const desvioCalculado = Number(
-              Math.min(22, Math.max(1.2, assimetriaRaw * 24 + (somaDiff / (countDiff * 42)))).toFixed(1)
+            const assimetriaRaw = Math.abs(somaDiffEsq - somaDiffDir) / totalLados;
+
+            const desvioAlvo = Number(
+              Math.min(16, Math.max(1.2, assimetriaRaw * 16 + somaDiff / (countDiff * 95))).toFixed(1)
             );
-            const balancoCalculado = Number(
-              Math.min(16, Math.max(0.8, assimetriaRaw * 18)).toFixed(1)
+            const balancoAlvo = Number(
+              Math.min(12, Math.max(0.8, assimetriaRaw * 12)).toFixed(1)
             );
 
-            setCentroRastreioX(xMedio);
-            setPosBarraMovimento(progresso);
-            setDesvioLinhasPct(desvioCalculado);
-            setBalancoLateralPct(balancoCalculado);
+            suavizadoRef.current.cx = suavizarValor(suavizadoRef.current.cx, xMedio, 0.25, 0.06);
+            suavizadoRef.current.pos = suavizarValor(suavizadoRef.current.pos, progressoAlvo, 0.3, 6);
+            suavizadoRef.current.desvio = suavizarValor(suavizadoRef.current.desvio, desvioAlvo, 0.25, 1.4);
+            suavizadoRef.current.balanco = suavizarValor(suavizadoRef.current.balanco, balancoAlvo, 0.25, 1.1);
+
+            setCentroRastreioX(Number(suavizadoRef.current.cx.toFixed(3)));
+            setPosBarraMovimento(Math.round(suavizadoRef.current.pos));
+            setDesvioLinhasPct(Number(suavizadoRef.current.desvio.toFixed(1)));
+            setBalancoLateralPct(Number(suavizadoRef.current.balanco.toFixed(1)));
           } else if (passagemAtivaRef.current) {
             framesSemMovimentoRef.current += 1;
-            if (framesSemMovimentoRef.current >= 5) {
+            if (framesSemMovimentoRef.current >= 4) {
               passagemAtivaRef.current = false;
+              animalPresenteRef.current = false;
               framesSemMovimentoRef.current = 0;
+              suavizadoRef.current.pos = 100;
               setPosBarraMovimento(100);
               setAnimalSaiuDoCampo(true);
               setAnaliseCongelada(
                 avaliarDiagnosticoDorsal({
                   posBarraMovimento: 100,
-                  desvioLinhasPct,
-                  balancoLateralPct,
+                  desvioLinhasPct: suavizadoRef.current.desvio,
+                  balancoLateralPct: suavizadoRef.current.balanco,
                   pesoKg,
                   especie,
                   sexo,
@@ -388,6 +407,14 @@ function ModuloRebanhoTelaCheia({
                 })
               );
             }
+          } else {
+            animalPresenteRef.current = false;
+            suavizadoRef.current.pos = suavizarValor(suavizadoRef.current.pos, 0, 0.35, 6);
+            suavizadoRef.current.desvio = suavizarValor(suavizadoRef.current.desvio, 0, 0.35, 1.5);
+            suavizadoRef.current.balanco = suavizarValor(suavizadoRef.current.balanco, 0, 0.35, 1.2);
+            setPosBarraMovimento(Math.round(suavizadoRef.current.pos));
+            setDesvioLinhasPct(Number(suavizadoRef.current.desvio.toFixed(1)));
+            setBalancoLateralPct(Number(suavizadoRef.current.balanco.toFixed(1)));
           }
         }
         frameAnteriorRef.current = new Uint8ClampedArray(data);
@@ -395,20 +422,30 @@ function ModuloRebanhoTelaCheia({
       }
 
       simulacaoPasso += 1;
-      if (simulacaoPasso <= 18) {
-        const prog = Math.min(92, Math.round((simulacaoPasso / 18) * 92));
-        const xSim = 0.2 + (prog / 100) * 0.6;
-        const desvioSim = Number((6.2 + Math.sin(simulacaoPasso * 0.45) * 3.4).toFixed(1));
-        const balancoSim = Number((4.1 + Math.cos(simulacaoPasso * 0.4) * 2.5).toFixed(1));
+      const totalPassos = 24;
+      if (simulacaoPasso <= totalPassos) {
+        animalPresenteRef.current = true;
+        const progAlvo = Math.min(90, Math.round((simulacaoPasso / totalPassos) * 90));
+        const xAlvo = 0.25 + (progAlvo / 100) * 0.5;
+        const desvioAlvo = Number((5.2 + Math.sin(simulacaoPasso * 0.35) * 2.2).toFixed(1));
+        const balancoAlvo = Number((3.1 + Math.cos(simulacaoPasso * 0.3) * 1.4).toFixed(1));
+
+        suavizadoRef.current.cx = suavizarValor(suavizadoRef.current.cx, xAlvo, 0.3, 0.05);
+        suavizadoRef.current.pos = suavizarValor(suavizadoRef.current.pos, progAlvo, 0.35, 5);
+        suavizadoRef.current.desvio = suavizarValor(suavizadoRef.current.desvio, desvioAlvo, 0.3, 1.2);
+        suavizadoRef.current.balanco = suavizarValor(suavizadoRef.current.balanco, balancoAlvo, 0.3, 1.0);
+
         setAnimalSaiuDoCampo(false);
         setAnaliseCongelada(null);
-        setCentroRastreioX(xSim);
-        setPosBarraMovimento(prog);
-        setDesvioLinhasPct(desvioSim);
-        setBalancoLateralPct(balancoSim);
-      } else if (simulacaoPasso === 19) {
-        const desvioFinal = Number((8.6).toFixed(1));
-        const balancoFinal = Number((6.1).toFixed(1));
+        setCentroRastreioX(Number(suavizadoRef.current.cx.toFixed(3)));
+        setPosBarraMovimento(Math.round(suavizadoRef.current.pos));
+        setDesvioLinhasPct(Number(suavizadoRef.current.desvio.toFixed(1)));
+        setBalancoLateralPct(Number(suavizadoRef.current.balanco.toFixed(1)));
+      } else if (simulacaoPasso === totalPassos + 1) {
+        animalPresenteRef.current = false;
+        const desvioFinal = Number((6.4).toFixed(1));
+        const balancoFinal = Number((3.8).toFixed(1));
+        suavizadoRef.current.pos = 100;
         setPosBarraMovimento(100);
         setDesvioLinhasPct(desvioFinal);
         setBalancoLateralPct(balancoFinal);
@@ -432,14 +469,12 @@ function ModuloRebanhoTelaCheia({
           })
         );
       }
-    }, 180);
+    }, 450);
 
     return () => clearInterval(interval);
   }, [
     janelaCameraAberta,
     leituraAtiva,
-    desvioLinhasPct,
-    balancoLateralPct,
     pesoKg,
     especie,
     sexo,
@@ -465,7 +500,9 @@ function ModuloRebanhoTelaCheia({
     }
     frameAnteriorRef.current = null;
     passagemAtivaRef.current = false;
+    animalPresenteRef.current = false;
     framesSemMovimentoRef.current = 0;
+    suavizadoRef.current = { pos: 0, desvio: 0, balanco: 0, cx: 0.5 };
     setCameraAtiva(false);
   }
 
@@ -492,32 +529,38 @@ function ModuloRebanhoTelaCheia({
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.clearRect(0, 0, w, h);
-          const inclinacaoPx = ((Number(desvioLinhasPct) || 0) / 100) * (h * 0.45);
-          const cx = w * Math.max(0.2, Math.min(0.8, centroRastreioX));
-          const cy = h * 0.5;
-          const corLinha =
-            Number(desvioLinhasPct) >= 8
-              ? '#ef4444'
-              : Number(desvioLinhasPct) >= 4.5
-              ? '#f59e0b'
-              : '#22c55e';
 
-          ctx.strokeStyle = corLinha;
-          ctx.lineWidth = 2.4;
-          ctx.setLineDash([6, 4]);
-          ctx.beginPath();
-          ctx.moveTo(Math.max(16, cx - w * 0.28), cy - inclinacaoPx);
-          ctx.lineTo(Math.min(w - 16, cx + w * 0.28), cy + inclinacaoPx);
-          ctx.stroke();
+          const mostrarLinhas =
+            animalPresenteRef.current || (!leituraAtiva && (posBarraMovimento > 0 || Boolean(fotoBase64)));
 
-          ctx.setLineDash([3, 3]);
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-          ctx.beginPath();
-          ctx.moveTo(Math.max(24, cx - w * 0.22), cy - h * 0.16 - inclinacaoPx * 0.7);
-          ctx.lineTo(Math.min(w - 24, cx + w * 0.22), cy - h * 0.16 + inclinacaoPx * 0.7);
-          ctx.moveTo(Math.max(24, cx - w * 0.22), cy + h * 0.16 - inclinacaoPx * 0.7);
-          ctx.lineTo(Math.min(w - 24, cx + w * 0.22), cy + h * 0.16 + inclinacaoPx * 0.7);
-          ctx.stroke();
+          if (mostrarLinhas) {
+            const inclinacaoPx = ((Number(desvioLinhasPct) || 0) / 100) * (h * 0.35);
+            const cx = w * 0.5;
+            const cy = h * 0.5;
+            const corLinha =
+              Number(desvioLinhasPct) >= 8
+                ? '#ef4444'
+                : Number(desvioLinhasPct) >= 4.5
+                ? '#f59e0b'
+                : '#22c55e';
+
+            ctx.strokeStyle = corLinha;
+            ctx.lineWidth = 2.4;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.moveTo(cx - w * 0.24, cy - inclinacaoPx);
+            ctx.lineTo(cx + w * 0.24, cy + inclinacaoPx);
+            ctx.stroke();
+
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.beginPath();
+            ctx.moveTo(cx - w * 0.2, cy - h * 0.14 - inclinacaoPx * 0.7);
+            ctx.lineTo(cx + w * 0.2, cy - h * 0.14 + inclinacaoPx * 0.7);
+            ctx.moveTo(cx - w * 0.2, cy + h * 0.14 - inclinacaoPx * 0.7);
+            ctx.lineTo(cx + w * 0.2, cy + h * 0.14 + inclinacaoPx * 0.7);
+            ctx.stroke();
+          }
         }
       }
       animFrameRef.current = requestAnimationFrame(renderOverlay);
@@ -528,12 +571,14 @@ function ModuloRebanhoTelaCheia({
       ativo = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [janelaCameraAberta, desvioLinhasPct, centroRastreioX]);
+  }, [janelaCameraAberta, desvioLinhasPct, leituraAtiva, posBarraMovimento, fotoBase64]);
 
   async function iniciarCameraAoVivo() {
     setErroCamera('');
     setJanelaCameraAberta(true);
     setAnimalSaiuDoCampo(false);
+    animalPresenteRef.current = false;
+    suavizadoRef.current = { pos: 0, desvio: 0, balanco: 0, cx: 0.5 };
     setPosBarraMovimento(0);
     setDesvioLinhasPct(0);
     setBalancoLateralPct(0);
