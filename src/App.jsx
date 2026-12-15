@@ -809,6 +809,10 @@ function ModuloRebanhoTelaCheia({
       ? '#d97706'
       : '#16a34a';
 
+  const pesoInformadoNum = normalizarNumero(pesoKg, 0);
+  const valorPesoJanela =
+    pesoInformadoNum > 0 ? pesoInformadoNum : diagnosticoAtual.pesoEstimadoCamera;
+
   const listaFiltrada = (Array.isArray(rebanho) ? rebanho : []).filter((a) => {
     const termo = busca.trim().toLowerCase();
     if (!termo) return true;
@@ -1503,7 +1507,7 @@ function ModuloRebanhoTelaCheia({
                           marginBottom: '4px',
                         }}
                       >
-                        Peso estimado câmera (kg):
+                        Peso do animal (kg):
                       </label>
                       <div
                         style={{
@@ -1516,7 +1520,7 @@ function ModuloRebanhoTelaCheia({
                           background: '#ffffff',
                         }}
                       >
-                        {diagnosticoAtual.pesoEstimadoCamera}
+                        {valorPesoJanela}
                       </div>
                     </div>
 
@@ -1559,8 +1563,11 @@ function ModuloRebanhoTelaCheia({
                         <div>{diagnosticoAtual.resumo}</div>
 
                         <div>
-                          <strong>Comparação de peso:</strong> {diagnosticoAtual.comparacaoPeso} ·{' '}
-                          <strong>Vacinação:</strong> {diagnosticoAtual.statusVacina}
+                          <strong>Comparação de peso:</strong>{' '}
+                          {pesoInformadoNum > 0
+                            ? `Peso do animal: ${pesoInformadoNum} kg (estimado pela câmera: ${diagnosticoAtual.pesoEstimadoCamera} kg)`
+                            : diagnosticoAtual.comparacaoPeso}{' '}
+                          · <strong>Vacinação:</strong> {diagnosticoAtual.statusVacina}
                         </div>
 
                         <div>
