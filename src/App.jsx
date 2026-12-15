@@ -4,6 +4,7 @@ import MapaGpsPasto from './components/MapaGpsPasto';
 import ModuloFrigorifico from './components/ModuloFrigorifico';
 import RelevoDiagnosticoModal from './components/RelevoDiagnosticoModal';
 import TelaAtualizacaoApp from './components/TelaAtualizacaoApp';
+import CadastroAnimalCamera from './components/CadastroAnimalCamera';
 import {
   FORRAGEIRAS_MANEJO,
   RELEVO_DIAGNOSTICO,
@@ -453,15 +454,6 @@ export default function App() {
     ];
   });
 
-  const [cadEspecie, setCadEspecie] = useState(especie === 'ovinos' ? 'ovinos' : 'bovinos');
-  const [novoBrinco, setNovoBrinco] = useState('');
-  const [novoPeso, setNovoPeso] = useState('');
-  const [dataPesagemEntrada, setDataPesagemEntrada] = useState(hojeIso);
-  const [novaRaca, setNovaRaca] = useState('Nelore');
-  const [novoSexo, setNovoSexo] = useState('Macho');
-  const [novoLote, setNovoLote] = useState('Sem lote / Outro');
-  const [novoVacinou, setNovoVacinou] = useState('Não');
-  const [novasObservacoes, setNovasObservacoes] = useState('');
   const [filtroRebanho, setFiltroRebanho] = useState('');
 
   const [buscaBrincoPesagem, setBuscaBrincoPesagem] = useState('BR-3030');
@@ -572,7 +564,10 @@ export default function App() {
 
   const resumoLotacao = useMemo(() => {
     const qtd = animaisFiltrados.length;
-    const soma = animaisFiltrados.reduce((acc, a) => acc + normalizarNumero(a.pesoKg, 0), 0);
+    const soma = animaisFiltrados.reduce(
+      (acc, a) => acc + normalizarNumero(a.pesoKg ?? a.peso, 0),
+      0
+    );
     return calcularLotacaoUA({
       areaHa: areaMarcadaHa,
       quantidade: qtd,
@@ -596,8 +591,14 @@ export default function App() {
 
   const dimensionamento = useMemo(() => {
     const qtd = animaisFiltrados.length || normalizarNumero(pasto?.cabecas, 12);
-    const soma = animaisFiltrados.reduce((acc, a) => acc + normalizarNumero(a.pesoKg, 0), 0);
-    const pesoMedio = animaisFiltrados.length > 0 && soma > 0 ? soma / animaisFiltrados.length : normalizarNumero(pasto?.pesoMedioKg, 450);
+    const soma = animaisFiltrados.reduce(
+      (acc, a) => acc + normalizarNumero(a.pesoKg ?? a.peso, 0),
+      0
+    );
+    const pesoMedio =
+      animaisFiltrados.length > 0 && soma > 0
+        ? soma / animaisFiltrados.length
+        : normalizarNumero(pasto?.pesoMedioKg, 450);
     return calcularDimensionamentoPiquetes({
       areaTotalHa: areaMarcadaHa > 0 ? areaMarcadaHa : normalizarNumero(pasto?.ha, 0),
       quantidadeAnimais: qtd,
@@ -613,7 +614,11 @@ export default function App() {
   }, [animaisFiltrados, pasto, areaMarcadaHa, forrageiraIrrigacao]);
 
   useMemo(
-    () => ratearDiasPiquetesDesiguais(listaPiquetesExibicao.map((p) => ({ nome: p.nome, areaHa: normalizarNumero(p.areaHa, 0) })), cicloOcupacaoDias),
+    () =>
+      ratearDiasPiquetesDesiguais(
+        listaPiquetesExibicao.map((p) => ({ nome: p.nome, areaHa: normalizarNumero(p.areaHa, 0) })),
+        cicloOcupacaoDias
+      ),
     [listaPiquetesExibicao, cicloOcupacaoDias]
   );
 
@@ -656,48 +661,18 @@ export default function App() {
     if (porId) return porId;
     const termo = String(buscaBrincoPesagem || '').trim().toLowerCase();
     if (termo) {
-      const porBrinco = rebanho.find((a) => String(a.brinco || '').toLowerCase().includes(termo));
+      const porBrinco = rebanho.find((a) =>
+        String(a.brinco || a.identificacao || '').toLowerCase().includes(termo)
+      );
       if (porBrinco) return porBrinco;
     }
     return rebanho[0];
   }, [rebanho, brincoSelecionadoId, buscaBrincoPesagem]);
 
-  const handleSalvarAnimalSistema = (e) => {
-    e.preventDefault();
-    const brincoLimpo = novoBrinco.trim();
-    const pesoNum = normalizarNumero(novoPeso, 0);
-    if (!brincoLimpo || pesoNum <= 0) {
-      notificar('Informe o Nº do Brinco e um peso válido maior que zero.', true);
-      return;
-    }
-    const dataRef = dataPesagemEntrada || hojeIso;
-    const registro = {
-      id: `ani-${Date.now()}`,
-      brinco: brincoLimpo,
-      especie: cadEspecie,
-      pesoKg: pesoNum,
-      pesoEntradaKg: pesoNum,
-      dataEntrada: dataRef,
-      raca: novaRaca,
-      sexo: novoSexo,
-      lote: novoLote === 'Sem lote / Outro' ? 'Lote 1' : novoLote,
-      categoria: cadEspecie === 'ovinos' ? 'Borrego' : 'Garrote',
-      vacinado: novoVacinou,
-      observacoes: novasObservacoes.trim(),
-      historicoPesagens: [{ data: dataRef, pesoKg: pesoNum }],
-    };
-    setRebanho((prev) => [registro, ...prev]);
-    setBrincoSelecionadoId(registro.id);
-    setBuscaBrincoPesagem(registro.brinco);
-    setNovoBrinco('');
-    setNovoPeso('');
-    setNovasObservacoes('');
-    notificar(`Animal ${registro.brinco} salvo no sistema.`);
-  };
-
   const handleAbrirPesagemAnimal = (animal) => {
+    const cod = animal.brinco || animal.identificacao || '';
     setBrincoSelecionadoId(animal.id);
-    setBuscaBrincoPesagem(animal.brinco);
+    setBuscaBrincoPesagem(cod);
     setTelaAtiva('Pesagem');
   };
 
@@ -705,10 +680,12 @@ export default function App() {
     e.preventDefault();
     const termo = buscaBrincoPesagem.trim().toLowerCase();
     if (!termo) return;
-    const encontrado = rebanho.find((a) => String(a.brinco || '').toLowerCase().includes(termo));
+    const encontrado = rebanho.find((a) =>
+      String(a.brinco || a.identificacao || '').toLowerCase().includes(termo)
+    );
     if (encontrado) {
       setBrincoSelecionadoId(encontrado.id);
-      notificar(`Brinco ${encontrado.brinco} localizado.`);
+      notificar(`Brinco ${encontrado.brinco || encontrado.identificacao} localizado.`);
     } else {
       notificar('Nenhum animal encontrado com esse brinco.', true);
     }
@@ -725,20 +702,24 @@ export default function App() {
     setRebanho((prev) =>
       prev.map((a) => {
         if (a.id !== animalPesagemAtual.id) return a;
+        const basePeso = normalizarNumero(a.pesoKg ?? a.peso, pesoNovo);
         const histAtual =
           Array.isArray(a.historicoPesagens) && a.historicoPesagens.length > 0
             ? a.historicoPesagens
-            : [{ data: a.dataEntrada || hojeIso, pesoKg: normalizarNumero(a.pesoEntradaKg ?? a.pesoKg, pesoNovo) }];
+            : [{ data: a.dataEntrada || hojeIso, pesoKg: normalizarNumero(a.pesoEntradaKg, basePeso) }];
         return {
           ...a,
           pesoKg: pesoNovo,
+          peso: pesoNovo,
           dataUltimaPesagem: dataRef,
           historicoPesagens: [...histAtual, { data: dataRef, pesoKg: pesoNovo }],
         };
       })
     );
     setValorNovaPesagem('');
-    notificar(`Nova pesagem (${pesoNovo} kg) registrada para ${animalPesagemAtual.brinco}.`);
+    notificar(
+      `Nova pesagem (${pesoNovo} kg) registrada para ${animalPesagemAtual.brinco || animalPesagemAtual.identificacao}.`
+    );
   };
 
   const handleRemoverAnimal = (id) => {
@@ -1014,7 +995,8 @@ export default function App() {
     if (Array.isArray(animalPesagemAtual.historicoPesagens) && animalPesagemAtual.historicoPesagens.length > 0) {
       return animalPesagemAtual.historicoPesagens;
     }
-    return [{ data: animalPesagemAtual.dataEntrada || '2026-03-01', pesoKg: normalizarNumero(animalPesagemAtual.pesoEntradaKg ?? animalPesagemAtual.pesoKg, 450) }];
+    const basePeso = normalizarNumero(animalPesagemAtual.pesoKg ?? animalPesagemAtual.peso, 450);
+    return [{ data: animalPesagemAtual.dataEntrada || '2026-03-01', pesoKg: normalizarNumero(animalPesagemAtual.pesoEntradaKg, basePeso) }];
   }, [animalPesagemAtual]);
 
   const metricasPesagem = useMemo(() => {
@@ -1023,8 +1005,9 @@ export default function App() {
     }
     const primeiro = historicoPesagemAnimal[0];
     const ultimo = historicoPesagemAnimal[historicoPesagemAnimal.length - 1];
-    const pesoEntrada = normalizarNumero(primeiro?.pesoKg, normalizarNumero(animalPesagemAtual.pesoKg, 450));
-    const pesoAtual = normalizarNumero(ultimo?.pesoKg, normalizarNumero(animalPesagemAtual.pesoKg, 450));
+    const basePeso = normalizarNumero(animalPesagemAtual.pesoKg ?? animalPesagemAtual.peso, 450);
+    const pesoEntrada = normalizarNumero(primeiro?.pesoKg, basePeso);
+    const pesoAtual = normalizarNumero(ultimo?.pesoKg, basePeso);
     const ganhoTotal = Number((pesoAtual - pesoEntrada).toFixed(1));
     const diasTotais = calcularDiasEntreDatas(primeiro?.data, ultimo?.data);
     const gmdAcumulado = historicoPesagemAnimal.length >= 2 && diasTotais > 0 ? Number((ganhoTotal / diasTotais).toFixed(2)) : null;
@@ -1047,14 +1030,6 @@ export default function App() {
       gmdUltimo,
     };
   }, [animalPesagemAtual, historicoPesagemAnimal]);
-
-  const rebanhoBuscado = useMemo(() => {
-    const q = filtroRebanho.trim().toLowerCase();
-    if (!q) return rebanho;
-    return rebanho.filter((a) =>
-      [a.brinco, a.raca, a.vacinado, a.lote, a.especie].filter(Boolean).some((c) => String(c).toLowerCase().includes(q))
-    );
-  }, [rebanho, filtroRebanho]);
 
   const feedAtividades = useMemo(() => {
     const itens = [];
@@ -1374,7 +1349,7 @@ export default function App() {
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     {animaisFiltrados.slice(0, 5).map((ani) => {
-                      const peso = normalizarNumero(ani.pesoKg, 0);
+                      const peso = normalizarNumero(ani.pesoKg ?? ani.peso, 0);
                       const pct = Math.min(100, Math.max(10, (peso / 600) * 100));
                       return (
                         <div
@@ -1392,7 +1367,9 @@ export default function App() {
                           }}
                         >
                           <div style={{ minWidth: '88px' }}>
-                            <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>{ani.brinco}</div>
+                            <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
+                              {ani.brinco || ani.identificacao}
+                            </div>
                             <div style={{ fontSize: '11.5px', color: '#64748b' }}>{ani.raca || 'Nelore'}</div>
                           </div>
                           <div style={{ flex: 1, height: '8px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
@@ -1636,137 +1613,12 @@ export default function App() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
-            <form onSubmit={handleSalvarAnimalSistema} style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>
-                <IconeAgro tipo="Rebanho" size={18} color={verdeAtivo} />
-                <span>Cadastrar Animal por Brinco</span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Espécie:</label>
-                    <select value={cadEspecie} onChange={(e) => setCadEspecie(e.target.value)} style={inputStyle}>
-                      <option value="bovinos">Bovino (Gado)</option>
-                      <option value="ovinos">Ovino (Carneiro / Ovelha)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Data da pesagem de entrada:</label>
-                    <input type="date" value={dataPesagemEntrada} onChange={(e) => setDataPesagemEntrada(e.target.value)} style={inputStyle} />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-                  <input type="text" placeholder="Nº do Brinco (Ex: BR-101 ou OV-55)" value={novoBrinco} onChange={(e) => setNovoBrinco(e.target.value)} style={inputStyle} />
-                  <input type="number" step="0.5" min="1" placeholder="Peso de entrada (kg)" value={novoPeso} onChange={(e) => setNovoPeso(e.target.value)} style={inputStyle} />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Raça:</label>
-                    <select value={novaRaca} onChange={(e) => setNovaRaca(e.target.value)} style={inputStyle}>
-                      <option value="Nelore">Nelore</option>
-                      <option value="Angus">Angus</option>
-                      <option value="Brahman">Brahman</option>
-                      <option value="Senepol">Senepol</option>
-                      <option value="Santa Inês">Santa Inês</option>
-                      <option value="Dorper">Dorper</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Sexo:</label>
-                    <select value={novoSexo} onChange={(e) => setNovoSexo(e.target.value)} style={inputStyle}>
-                      <option value="Macho">Macho</option>
-                      <option value="Fêmea">Fêmea</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Piquete / Lote:</label>
-                    <select value={novoLote} onChange={(e) => setNovoLote(e.target.value)} style={inputStyle}>
-                      <option value="Sem lote / Outro">Sem lote / Outro</option>
-                      <option value="Lote 1">Lote 1</option>
-                      <option value="Lote 2">Lote 2</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Vacinado:</label>
-                    <select value={novoVacinou} onChange={(e) => setNovoVacinou(e.target.value)} style={inputStyle}>
-                      <option value="Não">Não</option>
-                      <option value="Sim">Sim</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>Observações:</label>
-                    <input type="text" placeholder="Ex: animal calmo no tronco..." value={novasObservacoes} onChange={(e) => setNovasObservacoes(e.target.value)} style={inputStyle} />
-                  </div>
-                </div>
-
-                <div style={{ background: '#f8fafc', border: `1px solid ${bordaSuave}`, borderRadius: '12px', padding: '12px 14px' }}>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>Câmera acima do tronco (Leitura Dorsal)</div>
-                  <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '3px' }}>
-                    Linhas acompanham o movimento ao vivo para avaliar costas, postura e peso.
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
-                    <button type="button" onClick={handleAutorizarCamera} style={btnVerdeStyle}>
-                      <IconeAgro tipo="camera" size={15} color="#ffffff" />
-                      <span>Câmera ao Vivo</span>
-                    </button>
-                    <button type="button" onClick={() => notificar('Selecione uma foto da galeria para leitura.')} style={btnSecundarioStyle}>
-                      <IconeAgro tipo="galeria" size={15} color="#0f172a" />
-                      <span>Foto / Galeria</span>
-                    </button>
-                  </div>
-                </div>
-
-                <button type="submit" style={{ ...btnVerdeStyle, marginTop: '4px' }}>
-                  <IconeAgro tipo="mais" size={16} color="#ffffff" />
-                  <span>Salvar Animal no Sistema</span>
-                </button>
-              </div>
-            </form>
-
-            <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
-                <IconeAgro tipo="Rebanho" size={18} color={verdeAtivo} />
-                <span>Rebanho Cadastrado ({rebanho.length})</span>
-              </div>
-              <input type="text" placeholder="Buscar por brinco, raça, vacina ou lote..." value={filtroRebanho} onChange={(e) => setFiltroRebanho(e.target.value)} style={{ ...inputStyle, marginBottom: '10px' }} />
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {rebanhoBuscado.map((ani) => (
-                  <div
-                    key={ani.id}
-                    style={{
-                      background: '#f8fafc',
-                      border: `1px solid ${bordaSuave}`,
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px',
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#0f172a' }}>
-                        [{(ani.especie || 'bovinos').toUpperCase()}] {ani.brinco} — {ani.pesoKg} kg ({ani.raca || 'Nelore'}, {ani.sexo || 'Macho'})
-                      </div>
-                      <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-                        Lote: {ani.lote || 'Lote 1'} · Vacina: {ani.vacinado || 'Não'}
-                      </div>
-                    </div>
-                    <button type="button" onClick={() => handleAbrirPesagemAnimal(ani)} style={btnSecundarioStyle}>
-                      <IconeAgro tipo="Pesagem" size={14} color={verdeAtivo} />
-                      <span>Pesar</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <CadastroAnimalCamera
+              rebanho={rebanho}
+              setRebanho={setRebanho}
+              especiePadrao={especie}
+              piquetesDisponiveis={listaPiquetesExibicao.map((p) => p.nome).filter(Boolean)}
+            />
           </div>
         )}
 
@@ -1790,7 +1642,9 @@ export default function App() {
                 <div style={cardBrancoStyle}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
                     <div>
-                      <div style={{ fontSize: '19px', fontWeight: 700, color: '#0f172a' }}>{animalPesagemAtual.brinco}</div>
+                      <div style={{ fontSize: '19px', fontWeight: 700, color: '#0f172a' }}>
+                        {animalPesagemAtual.brinco || animalPesagemAtual.identificacao}
+                      </div>
                       <div style={{ fontSize: '13px', color: '#64748b', marginTop: '2px' }}>
                         {animalPesagemAtual.especie === 'ovinos' ? 'Ovino' : 'Bovino'} · {animalPesagemAtual.raca || 'Nelore'} · {animalPesagemAtual.sexo || 'Macho'}
                       </div>
@@ -1983,10 +1837,11 @@ export default function App() {
             <ModuloFrigorifico
               rebanho={rebanho}
               estadoInicial="MS"
-              brincoInicial={animalPesagemAtual?.brinco || ''}
+              brincoInicial={animalPesagemAtual?.brinco || animalPesagemAtual?.identificacao || ''}
               onSelecionarAnimal={(ani) => {
-                if (ani?.brinco) {
-                  setBuscaBrincoPesagem(String(ani.brinco));
+                const cod = ani?.brinco || ani?.identificacao;
+                if (cod) {
+                  setBuscaBrincoPesagem(String(cod));
                 }
                 if (ani?.id) {
                   setBrincoSelecionadoId(ani.id);
