@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ClimaSincronizado from './components/ClimaSincronizado';
 import MapaGpsPasto from './components/MapaGpsPasto';
 import ModuloFrigorifico from './components/ModuloFrigorifico';
@@ -394,7 +394,6 @@ function ModuloRebanhoTelaCheia({
         return;
       }
 
-      // Simulação de passagem quando não há fluxo de vídeo ativo no ambiente
       simulacaoPasso += 1;
       if (simulacaoPasso <= 18) {
         const prog = Math.min(92, Math.round((simulacaoPasso / 18) * 92));
@@ -2269,8 +2268,8 @@ export default function App() {
 
   const resumoIrrigacao = useMemo(() => {
     const base = calcularIrrigacaoForrageira(
-      forrageiraIrrigacao,
       normalizarNumero(areaIrrigacaoHa, 0),
+      forrageiraIrrigacao,
       eficienciaIrrigacao
     );
     return { ...base, m3Dia: Number((base.litrosDia / 1000).toFixed(2)) };
