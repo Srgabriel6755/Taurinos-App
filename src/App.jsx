@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ClimaSincronizado from './components/ClimaSincronizado';
 import MapaGpsPasto from './components/MapaGpsPasto';
 import ModuloFrigorifico from './components/ModuloFrigorifico';
@@ -115,6 +115,7 @@ function comprimirImagemParaDataUrl(origem, maxLargura = 800, qualidade = 0.78) 
 }
 
 function avaliarDiagnosticoDorsal({
+  posBarraMovimento,
   desvioLinhasPct,
   balancoLateralPct,
   pesoKg,
@@ -126,13 +127,33 @@ function avaliarDiagnosticoDorsal({
   identificacao,
   raca,
   lote,
+  animalSaiuDoCampo,
 }) {
   const peso = Number(String(pesoKg ?? '').replace(',', '.')) || 0;
+  const posPassagem = Math.max(0, Math.min(100, Number(posBarraMovimento) || 0));
   const desvio = Math.max(0, Math.min(100, Number(desvioLinhasPct) || 0));
-  const balanco =
-    balancoLateralPct !== undefined && balancoLateralPct !== null
-      ? Math.max(0, Math.min(100, Number(balancoLateralPct) || 0))
-      : Number((desvio * 0.72).toFixed(1));
+  const balanco = Math.max(0, Math.min(100, Number(balancoLateralPct) || 0));
+
+  const diagBarra1 =
+    posPassagem >= 95 || animalSaiuDoCampo
+      ? `Animal saiu do campo (${posPassagem}%) · Leitura dorsal concluída`
+      : posPassagem > 5
+      ? `Animal passando no campo de visão (${posPassagem}%) · Acompanhando dorso`
+      : 'Aguardando entrada do animal no campo de visão';
+
+  const diagBarra2 =
+    desvio >= 8
+      ? `Desvio ${desvio.toFixed(1)}% (Crítico/Alerta) · Assimetria ou inclinação acentuada na linha dorsal`
+      : desvio >= 4.5
+      ? `Desvio ${desvio.toFixed(1)}% (Moderado) · Leve inclinação na linha dorsal durante a passagem`
+      : `Desvio ${desvio.toFixed(1)}% (Normal) · Dorso alinhado na vista superior`;
+
+  const diagBarra3 =
+    balanco >= 6
+      ? `Balanço ${balanco.toFixed(1)}% (Alto) · Oscilação lateral elevada — conferir apoio de cascos e passo`
+      : balanco >= 3
+      ? `Balanço ${balanco.toFixed(1)}% (Moderado) · Leve oscilação lateral no caminhar`
+      : `Balanço ${balanco.toFixed(1)}% (Estável) · Passo firme com baixo balanço lateral`;
 
   const pesoEstimadoCamera =
     peso > 0
@@ -165,7 +186,7 @@ function avaliarDiagnosticoDorsal({
     )}%) na leitura acima do tronco. Possível claudicação, problema de casco ou desconforto — recomenda-se inspeção técnica e avaliação veterinária.`;
     norteZootecnico =
       'Apartar o animal para exame clínico de casco/membros, checar temperatura térmica e reduzir deslocamento.';
-  } else if (desvio >= 4.5) {
+  } else if (desvio >= 4.5 || balanco >= 3) {
     severidade = 'amarelo';
     tituloSaude = 'Atenção moderada · Leve desvio dorsal';
     nivelSaude = 'Atenção moderada · Leve desvio dorsal';
@@ -204,6 +225,9 @@ function avaliarDiagnosticoDorsal({
     nivelSaude,
     locomocao,
     infoAnimal,
+    diagBarra1,
+    diagBarra2,
+    diagBarra3,
     resumo,
     comparacaoPeso,
     statusVacina,
@@ -222,6 +246,10 @@ function ModuloRebanhoTelaCheia({
 }) {
   const videoRef = useRef(null);
   const overlayCanvasRef = useRef(null);
+  const analiseCanvasRef = useRef(null);
+  const frameAnteriorRef = useRef(null);
+  const passagemAtivaRef = useRef(false);
+  const framesSemMovimentoRef = useRef(0);
   const streamRef = useRef(null);
   const arquivoInputRef = useRef(null);
   const animFrameRef = useRef(null);
@@ -239,10 +267,12 @@ function ModuloRebanhoTelaCheia({
   const [qualidadePassagem, setQualidadePassagem] = useState(
     'Passagem válida (passo contínuo)'
   );
-  const [posBarraMovimento, setPosBarraMovimento] = useState(50);
-  const [barrinhaAnimando, setBarrinhaAnimando] = useState(true);
-  const [desvioLinhasPct, setDesvioLinhasPct] = useState(8.6);
-  const [balancoLateralPct, setBalancoLateralPct] = useState(6.1);
+  const [posBarraMovimento, setPosBarraMovimento] = useState(0);
+  const [animalSaiuDoCampo, setAnimalSaiuDoCampo] = useState(false);
+  const [leituraAtiva, setLeituraAtiva] = useState(true);
+  const [desvioLinhasPct, setDesvioLinhasPct] = useState(0);
+  const [balancoLateralPct, setBalancoLateralPct] = useState(0);
+  const [centroRastreioX, setCentroRastreioX] = useState(0.5);
   const [analiseCongelada, setAnaliseCongelada] = useState(null);
 
   const [identificacao, setIdentificacao] = useState('');
@@ -263,24 +293,164 @@ function ModuloRebanhoTelaCheia({
   }, [especiePadrao]);
 
   useEffect(() => {
-    if (!janelaCameraAberta || !barrinhaAnimando) return;
-    let direcao = 1;
-    const timer = setInterval(() => {
-      setPosBarraMovimento((prev) => {
-        const proximo = prev + direcao * 3;
-        if (proximo >= 100) {
-          direcao = -1;
-          return 100;
+    if (!janelaCameraAberta || !leituraAtiva) return;
+
+    if (!analiseCanvasRef.current && typeof document !== 'undefined') {
+      analiseCanvasRef.current = document.createElement('canvas');
+      analiseCanvasRef.current.width = 80;
+      analiseCanvasRef.current.height = 60;
+    }
+
+    let simulacaoPasso = 0;
+    const interval = setInterval(() => {
+      const video = videoRef.current;
+      const canvas = analiseCanvasRef.current;
+      const ctx = canvas?.getContext('2d', { willReadFrequently: true });
+
+      if (video && video.readyState >= 2 && ctx && canvas) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = frame.data;
+        const prev = frameAnteriorRef.current;
+
+        if (prev && prev.length === data.length) {
+          let somaDiff = 0;
+          let somaX = 0;
+          let somaDiffEsq = 0;
+          let somaDiffDir = 0;
+          let countDiff = 0;
+          const meioX = canvas.width / 2;
+
+          for (let y = 10; y < canvas.height - 10; y += 1) {
+            for (let x = 6; x < canvas.width - 6; x += 1) {
+              const idx = (y * canvas.width + x) * 4;
+              const diff =
+                Math.abs(data[idx] - prev[idx]) +
+                Math.abs(data[idx + 1] - prev[idx + 1]) +
+                Math.abs(data[idx + 2] - prev[idx + 2]);
+              if (diff > 55) {
+                somaDiff += diff;
+                somaX += x;
+                countDiff += 1;
+                if (x < meioX) somaDiffEsq += diff;
+                else somaDiffDir += diff;
+              }
+            }
+          }
+
+          if (countDiff > 24) {
+            passagemAtivaRef.current = true;
+            framesSemMovimentoRef.current = 0;
+            setAnimalSaiuDoCampo(false);
+            setAnaliseCongelada(null);
+
+            const xMedio = somaX / countDiff / canvas.width;
+            const progresso = Math.max(
+              8,
+              Math.min(92, Math.round(xMedio * 100))
+            );
+            const totalLados = Math.max(1, somaDiffEsq + somaDiffDir);
+            const assimetriaRaw =
+              Math.abs(somaDiffEsq - somaDiffDir) / totalLados;
+            const desvioCalculado = Number(
+              Math.min(22, Math.max(1.2, assimetriaRaw * 24 + (somaDiff / (countDiff * 42)))).toFixed(1)
+            );
+            const balancoCalculado = Number(
+              Math.min(16, Math.max(0.8, assimetriaRaw * 18)).toFixed(1)
+            );
+
+            setCentroRastreioX(xMedio);
+            setPosBarraMovimento(progresso);
+            setDesvioLinhasPct(desvioCalculado);
+            setBalancoLateralPct(balancoCalculado);
+          } else if (passagemAtivaRef.current) {
+            framesSemMovimentoRef.current += 1;
+            if (framesSemMovimentoRef.current >= 5) {
+              passagemAtivaRef.current = false;
+              framesSemMovimentoRef.current = 0;
+              setPosBarraMovimento(100);
+              setAnimalSaiuDoCampo(true);
+              setAnaliseCongelada(
+                avaliarDiagnosticoDorsal({
+                  posBarraMovimento: 100,
+                  desvioLinhasPct,
+                  balancoLateralPct,
+                  pesoKg,
+                  especie,
+                  sexo,
+                  nomeVacina,
+                  vacinou,
+                  passagemValida: qualidadePassagem,
+                  identificacao,
+                  raca,
+                  lote: lotePiquete,
+                  animalSaiuDoCampo: true,
+                })
+              );
+            }
+          }
         }
-        if (proximo <= 0) {
-          direcao = 1;
-          return 0;
-        }
-        return proximo;
-      });
-    }, 65);
-    return () => clearInterval(timer);
-  }, [janelaCameraAberta, barrinhaAnimando]);
+        frameAnteriorRef.current = new Uint8ClampedArray(data);
+        return;
+      }
+
+      // Simulação de passagem quando não há fluxo de vídeo ativo no ambiente
+      simulacaoPasso += 1;
+      if (simulacaoPasso <= 18) {
+        const prog = Math.min(92, Math.round((simulacaoPasso / 18) * 92));
+        const xSim = 0.2 + (prog / 100) * 0.6;
+        const desvioSim = Number((6.2 + Math.sin(simulacaoPasso * 0.45) * 3.4).toFixed(1));
+        const balancoSim = Number((4.1 + Math.cos(simulacaoPasso * 0.4) * 2.5).toFixed(1));
+        setAnimalSaiuDoCampo(false);
+        setAnaliseCongelada(null);
+        setCentroRastreioX(xSim);
+        setPosBarraMovimento(prog);
+        setDesvioLinhasPct(desvioSim);
+        setBalancoLateralPct(balancoSim);
+      } else if (simulacaoPasso === 19) {
+        const desvioFinal = Number((8.6).toFixed(1));
+        const balancoFinal = Number((6.1).toFixed(1));
+        setPosBarraMovimento(100);
+        setDesvioLinhasPct(desvioFinal);
+        setBalancoLateralPct(balancoFinal);
+        setAnimalSaiuDoCampo(true);
+        setLeituraAtiva(false);
+        setAnaliseCongelada(
+          avaliarDiagnosticoDorsal({
+            posBarraMovimento: 100,
+            desvioLinhasPct: desvioFinal,
+            balancoLateralPct: balancoFinal,
+            pesoKg,
+            especie,
+            sexo,
+            nomeVacina,
+            vacinou,
+            passagemValida: qualidadePassagem,
+            identificacao,
+            raca,
+            lote: lotePiquete,
+            animalSaiuDoCampo: true,
+          })
+        );
+      }
+    }, 180);
+
+    return () => clearInterval(interval);
+  }, [
+    janelaCameraAberta,
+    leituraAtiva,
+    desvioLinhasPct,
+    balancoLateralPct,
+    pesoKg,
+    especie,
+    sexo,
+    nomeVacina,
+    vacinou,
+    qualidadePassagem,
+    identificacao,
+    raca,
+    lotePiquete,
+  ]);
 
   function pararCamera() {
     if (animFrameRef.current) {
@@ -294,6 +464,9 @@ function ModuloRebanhoTelaCheia({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    frameAnteriorRef.current = null;
+    passagemAtivaRef.current = false;
+    framesSemMovimentoRef.current = 0;
     setCameraAtiva(false);
   }
 
@@ -304,16 +477,15 @@ function ModuloRebanhoTelaCheia({
   }, []);
 
   useEffect(() => {
-    if (!cameraAtiva || !janelaCameraAberta) return;
+    if (!janelaCameraAberta) return;
 
     let ativo = true;
     const renderOverlay = () => {
       if (!ativo) return;
       const canvas = overlayCanvasRef.current;
-      const video = videoRef.current;
-      if (canvas && video) {
+      if (canvas) {
         const w = canvas.clientWidth || 320;
-        const h = canvas.clientHeight || 210;
+        const h = canvas.clientHeight || 220;
         if (canvas.width !== w || canvas.height !== h) {
           canvas.width = w;
           canvas.height = h;
@@ -322,6 +494,8 @@ function ModuloRebanhoTelaCheia({
         if (ctx) {
           ctx.clearRect(0, 0, w, h);
           const inclinacaoPx = ((Number(desvioLinhasPct) || 0) / 100) * (h * 0.45);
+          const cx = w * Math.max(0.2, Math.min(0.8, centroRastreioX));
+          const cy = h * 0.5;
           const corLinha =
             Number(desvioLinhasPct) >= 8
               ? '#ef4444'
@@ -330,20 +504,20 @@ function ModuloRebanhoTelaCheia({
               : '#22c55e';
 
           ctx.strokeStyle = corLinha;
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = 2.4;
           ctx.setLineDash([6, 4]);
           ctx.beginPath();
-          ctx.moveTo(w * 0.14, h * 0.5 - inclinacaoPx);
-          ctx.lineTo(w * 0.86, h * 0.5 + inclinacaoPx);
+          ctx.moveTo(Math.max(16, cx - w * 0.28), cy - inclinacaoPx);
+          ctx.lineTo(Math.min(w - 16, cx + w * 0.28), cy + inclinacaoPx);
           ctx.stroke();
 
           ctx.setLineDash([3, 3]);
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
           ctx.beginPath();
-          ctx.moveTo(w * 0.2, h * 0.34 - inclinacaoPx * 0.7);
-          ctx.lineTo(w * 0.8, h * 0.34 + inclinacaoPx * 0.7);
-          ctx.moveTo(w * 0.2, h * 0.66 - inclinacaoPx * 0.7);
-          ctx.lineTo(w * 0.8, h * 0.66 + inclinacaoPx * 0.7);
+          ctx.moveTo(Math.max(24, cx - w * 0.22), cy - h * 0.16 - inclinacaoPx * 0.7);
+          ctx.lineTo(Math.min(w - 24, cx + w * 0.22), cy - h * 0.16 + inclinacaoPx * 0.7);
+          ctx.moveTo(Math.max(24, cx - w * 0.22), cy + h * 0.16 - inclinacaoPx * 0.7);
+          ctx.lineTo(Math.min(w - 24, cx + w * 0.22), cy + h * 0.16 + inclinacaoPx * 0.7);
           ctx.stroke();
         }
       }
@@ -355,17 +529,22 @@ function ModuloRebanhoTelaCheia({
       ativo = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [cameraAtiva, janelaCameraAberta, desvioLinhasPct]);
+  }, [janelaCameraAberta, desvioLinhasPct, centroRastreioX]);
 
   async function iniciarCameraAoVivo() {
     setErroCamera('');
     setJanelaCameraAberta(true);
-    setBarrinhaAnimando(true);
+    setAnimalSaiuDoCampo(false);
+    setPosBarraMovimento(0);
+    setDesvioLinhasPct(0);
+    setBalancoLateralPct(0);
+    setAnaliseCongelada(null);
+    setLeituraAtiva(true);
     setRelatorioExpandido(true);
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setErroCamera(
-        'Câmera ao vivo não suportada neste navegador. Use Foto / Galeria.'
+        'Câmera ao vivo não suportada neste navegador — simulação de leitura ativa.'
       );
       return;
     }
@@ -395,7 +574,7 @@ function ModuloRebanhoTelaCheia({
       });
     } catch {
       setErroCamera(
-        'Não foi possível abrir a câmera ao vivo. Verifique a permissão ou use Foto / Galeria.'
+        'Câmera não iniciada neste dispositivo — leitura de passagem ativa em modo de teste.'
       );
       setCameraAtiva(false);
     }
@@ -424,7 +603,10 @@ function ModuloRebanhoTelaCheia({
 
   async function capturarEAnalisarAnimal() {
     setErroCamera('');
-    setBarrinhaAnimando(false);
+    setLeituraAtiva(false);
+    setAnimalSaiuDoCampo(true);
+    setPosBarraMovimento(100);
+
     if (videoRef.current && cameraAtiva) {
       try {
         const imagemCapturada = await comprimirImagemParaDataUrl(
@@ -439,6 +621,7 @@ function ModuloRebanhoTelaCheia({
     }
 
     const diag = avaliarDiagnosticoDorsal({
+      posBarraMovimento: 100,
       desvioLinhasPct,
       balancoLateralPct,
       pesoKg,
@@ -450,6 +633,7 @@ function ModuloRebanhoTelaCheia({
       identificacao,
       raca,
       lote: lotePiquete,
+      animalSaiuDoCampo: true,
     });
     setAnaliseCongelada(diag);
     setRelatorioExpandido(true);
@@ -460,7 +644,9 @@ function ModuloRebanhoTelaCheia({
     if (!file) return;
     setErroCamera('');
     setJanelaCameraAberta(true);
-    setBarrinhaAnimando(false);
+    setLeituraAtiva(false);
+    setAnimalSaiuDoCampo(true);
+    setPosBarraMovimento(100);
     setRelatorioExpandido(true);
 
     const reader = new FileReader();
@@ -504,6 +690,7 @@ function ModuloRebanhoTelaCheia({
 
     const pesoNum = Number(String(pesoKg).replace(',', '.')) || 0;
     const diagFinal = avaliarDiagnosticoDorsal({
+      posBarraMovimento,
       desvioLinhasPct,
       balancoLateralPct,
       pesoKg: pesoNum,
@@ -515,6 +702,7 @@ function ModuloRebanhoTelaCheia({
       identificacao: codigoLimpo,
       raca,
       lote: lotePiquete,
+      animalSaiuDoCampo,
     });
 
     const novoAnimal = {
@@ -555,6 +743,7 @@ function ModuloRebanhoTelaCheia({
   const diagnosticoAtual =
     analiseCongelada ||
     avaliarDiagnosticoDorsal({
+      posBarraMovimento,
       desvioLinhasPct,
       balancoLateralPct,
       pesoKg,
@@ -566,6 +755,7 @@ function ModuloRebanhoTelaCheia({
       identificacao,
       raca,
       lote: lotePiquete,
+      animalSaiuDoCampo,
     });
 
   const corBordaRelatorio =
@@ -1125,7 +1315,7 @@ function ModuloRebanhoTelaCheia({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setBarrinhaAnimando((prev) => !prev)}
+                      onClick={() => setLeituraAtiva((prev) => !prev)}
                       style={{
                         background: '#f8fafc',
                         color: '#0f172a',
@@ -1137,7 +1327,7 @@ function ModuloRebanhoTelaCheia({
                         cursor: 'pointer',
                       }}
                     >
-                      {barrinhaAnimando ? '⏸ Pausar leitura' : '▶ Retomar leitura'}
+                      {leituraAtiva ? '⏸ Pausar leitura' : '▶ Retomar leitura'}
                     </button>
                     <button
                       type="button"
@@ -1197,8 +1387,11 @@ function ModuloRebanhoTelaCheia({
                         step="1"
                         value={posBarraMovimento}
                         onChange={(e) => {
-                          setBarrinhaAnimando(false);
-                          setPosBarraMovimento(Number(e.target.value));
+                          setLeituraAtiva(false);
+                          const val = Number(e.target.value);
+                          setPosBarraMovimento(val);
+                          setAnimalSaiuDoCampo(val >= 95);
+                          setAnaliseCongelada(null);
                         }}
                         style={{ width: '100%', accentColor: '#2563eb' }}
                       />
@@ -1222,6 +1415,7 @@ function ModuloRebanhoTelaCheia({
                         step="0.5"
                         value={desvioLinhasPct}
                         onChange={(e) => {
+                          setLeituraAtiva(false);
                           setDesvioLinhasPct(Number(e.target.value));
                           setAnaliseCongelada(null);
                         }}
@@ -1247,6 +1441,7 @@ function ModuloRebanhoTelaCheia({
                         step="0.1"
                         value={balancoLateralPct}
                         onChange={(e) => {
+                          setLeituraAtiva(false);
                           setBalancoLateralPct(Number(e.target.value));
                           setAnaliseCongelada(null);
                         }}
@@ -1299,8 +1494,22 @@ function ModuloRebanhoTelaCheia({
                         </div>
 
                         <div>
-                          <strong>Locomoção:</strong> {diagnosticoAtual.locomocao} ·{' '}
-                          <strong>Balanço lateral:</strong> {diagnosticoAtual.balancoLateral}%
+                          <strong>Diagnóstico 1ª barra (Passagem):</strong>{' '}
+                          {diagnosticoAtual.diagBarra1}
+                        </div>
+
+                        <div>
+                          <strong>Diagnóstico 2ª barra (Desvio dorsal):</strong>{' '}
+                          {diagnosticoAtual.diagBarra2}
+                        </div>
+
+                        <div>
+                          <strong>Diagnóstico 3ª barra (Balanço lateral):</strong>{' '}
+                          {diagnosticoAtual.diagBarra3}
+                        </div>
+
+                        <div>
+                          <strong>Locomoção:</strong> {diagnosticoAtual.locomocao}
                         </div>
 
                         <div>{diagnosticoAtual.resumo}</div>
