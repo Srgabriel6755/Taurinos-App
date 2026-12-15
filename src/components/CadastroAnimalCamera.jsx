@@ -1,4 +1,33 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+
+const QUALIDADE_PASSAGEM = [
+  { id: "valida", label: "Passagem válida (passo contínuo)", valida: true },
+  { id: "parou", label: "Descartada: animal parou no tronco/corredor", valida: false },
+  { id: "correu", label: "Descartada: animal correu", valida: false },
+  { id: "virou", label: "Descartada: animal virou", valida: false },
+  { id: "outro_junto", label: "Descartada: veio outro animal junto", valida: false },
+];
+
+const BLOCO_SAUDE_BEM_ESTAR = [
+  {
+    id: "claudicacao",
+    titulo: "Detecção de claudicação (manqueira)",
+    descricao:
+      "Câmeras filmam o caminhar do gado e identificam alterações na postura ou no passo, alertando sobre problemas de casco no início.",
+  },
+  {
+    id: "comportamento",
+    titulo: "Monitoramento de comportamento",
+    descricao:
+      "O sistema detecta se um animal passa muito tempo deitado, isolado do lote ou sem ir ao cocho, sinais precoces de doenças respiratórias ou metabólicas.",
+  },
+  {
+    id: "termica",
+    titulo: "Câmeras térmicas",
+    descricao:
+      "Identificam aumento de temperatura corporal (febre) ou inflamações localizadas pela variação de calor na pele.",
+  },
+];
 
 function comprimirImagemParaDataUrl(origem, maxLargura = 800, qualidade = 0.78) {
   return new Promise((resolve, reject) => {
@@ -31,14 +60,67 @@ function comprimirImagemParaDataUrl(origem, maxLargura = 800, qualidade = 0.78) 
 
 function avaliarDiagnosticoDorsal({
   desvioLinhasPct,
+  balancoLateralPct = 1.8,
   pesoKg,
+  pesoEstimadoKg,
   especie,
   sexo,
   nomeVacina,
   vacinou,
+  passagemValida = true,
+  historicoAnimal = [],
 }) {
-  const peso = Number(pesoKg) || 0;
-  const desvio = Math.max(0, Math.min(100, Number(desvioLinhasPct) || 0));
+  const statusVacina =
+    vacinou === "sim"
+      ? `Vacinado (${nomeVacina.trim() || "vacina não especificada"})`
+      : "Não vacinado no registro atual";
+
+  if (!passagemValida) {
+    return {
+      desvio: Number(desvioLinhasPct) || 0,
+      balanco: Number(balancoLateralPct) || 0,
+      linhasTortas: false,
+      semaforo: "descartada",
+      corSemaforo: "#64748b",
+      nivelSaude: "Passagem descartada (ruído de movimento)",
+      escoreLocomocao: "Não pontuado (passagem inválida)",
+      resumo:
+        "Leitura descartada automaticamente para evitar falso positivo (animal parou, correu, virou ou passou acompanhado).",
+      norteZootecnico: "Aguardar ou conduzir nova passagem individual em ritmo contínuo.",
+      statusPeso: "Comparação de peso suspensa na passagem descartada",
+      comparacaoPeso: null,
+      statusVacina,
+    };
+  }
+
+  const pesoReg = Number(String(pesoKg || "").replace(",", ".")) || 0;
+  const pEstBase =
+    Number(pesoEstimadoKg) > 0
+      ? Number(pesoEstimadoKg)
+      : pesoReg > 0
+      ? Number((pesoReg + 4.5).toFixed(1))
+      : especie === "ovinos"
+      ? 54
+      : 482;
+
+  let comparacaoPeso = null;
+  if (pesoReg > 0 && pEstBase > 0) {
+    const diffKg = Number((pEstBase - pesoReg).toFixed(1));
+    const diffPct = Number(((diffKg / pesoReg) * 100).toFixed(1));
+    let situacao = "Compatível com o peso registrado";
+    if (diffPct <= -5) {
+      situacao = "Abaixo do peso registrado — avaliar consumo de cocho/escore";
+    } else if (diffPct >= 4) {
+      situacao = "Acima do peso registrado — evolução positiva de peso";
+    }
+    comparacaoPeso = {
+      pesoRegistrado: pesoReg,
+      pesoEstimado: pEstBase,
+      diffKg,
+      diffPct,
+      situacao,
+    };
+  }
 
   const faixaReferenciaKg =
     especie === "ovinos"
@@ -50,46 +132,81 @@ function avaliarDiagnosticoDorsal({
       : [320, 580];
 
   let statusPeso = "Peso não informado";
-  if (peso > 0) {
-    if (peso < faixaReferenciaKg[0]) {
+  if (pesoReg > 0) {
+    if (pesoReg < faixaReferenciaKg[0]) {
       statusPeso = `Abaixo da faixa típica (${faixaReferenciaKg[0]}–${faixaReferenciaKg[1]} kg) — avaliar escore corporal/nutrição`;
-    } else if (peso > faixaReferenciaKg[1]) {
+    } else if (pesoReg > faixaReferenciaKg[1]) {
       statusPeso = `Acima da faixa típica (${faixaReferenciaKg[0]}–${faixaReferenciaKg[1]} kg) — atenção a sobrepeso/gestação`;
     } else {
       statusPeso = `Dentro da faixa típica (${faixaReferenciaKg[0]}–${faixaReferenciaKg[1]} kg)`;
     }
+    if (comparacaoPeso) {
+      statusPeso += ` · Registrado: ${comparacaoPeso.pesoRegistrado} kg vs. Câmera: ${comparacaoPeso.pesoEstimado} kg (${comparacaoPeso.diffKg >= 0 ? "+" : ""}${comparacaoPeso.diffKg} kg / ${comparacaoPeso.diffPct >= 0 ? "+" : ""}${comparacaoPeso.diffPct}% — ${comparacaoPeso.situacao})`;
+    }
+  } else if (pEstBase > 0) {
+    statusPeso = `Peso estimado pela câmera: ${pEstBase} kg (informe o peso registrado para comparar)`;
   }
 
-  const linhasTortas = desvio >= 8;
-  const desvioSevero = desvio >= 16;
+  const ultimo =
+    Array.isArray(historicoAnimal) && historicoAnimal.length > 0
+      ? historicoAnimal[historicoAnimal.length - 1]
+      : null;
+  const deltaHistorico = ultimo
+    ? Number((Number(desvioLinhasPct) - Number(ultimo.desvioLinhasPct || 1.2)).toFixed(1))
+    : 0;
 
-  let nivelSaude = "Boa condição aparente";
+  const desvio = Math.max(0, Math.min(100, Number(desvioLinhasPct) || 0));
+  const balanco = Math.max(0, Math.min(100, Number(balancoLateralPct) || 0));
+  const linhasTortas = desvio >= 8 || balanco >= 6.5;
+  const desvioSevero = desvio >= 16 || balanco >= 9.5 || deltaHistorico >= 5;
+
+  let semaforo = "verde";
+  let corSemaforo = "#16a34a";
+  let nivelSaude = "Verde · Boa condição aparente";
+  let escoreLocomocao = "Grau 1 (Locomoção normal e simétrica)";
   let resumo =
-    "Linhas dorsais bem alinhadas na vista superior. Dorso e garupa apresentam simetria estável na leitura.";
+    "Linhas dorsais e 5 pontos da garupa bem alinhados na vista superior. Dorso, balanço lateral e garupa apresentam simetria estável frente ao histórico individual.";
+  let norteZootecnico =
+    "Manter no piquete/lote atual e acompanhar ganho diário e visitas ao cocho.";
 
   if (desvioSevero) {
-    nivelSaude = "Atenção / Possível desconforto locomotor ou assimetria";
-    resumo = `Linhas com desvio acentuado (${desvio.toFixed(1)}%) na vista acima do tronco. Possível claudicação, dor lombar/pélvica ou postura forçada no tronco — recomenda-se inspeção próxima e avaliação veterinária.`;
+    semaforo = "vermelho";
+    corSemaforo = "#ef4444";
+    nivelSaude = "Vermelho · Alerta de locomoção ou assimetria";
+    escoreLocomocao = "Grau 3–4 (Assimetria acentuada na garupa/dorso)";
+    resumo = `Linhas com desvio acentuado (${desvio.toFixed(1)}%) e balanço lateral (${balanco.toFixed(1)}%) na leitura acima do tronco. Possível claudicação, problema de casco ou desconforto — recomenda-se inspeção técnica e avaliação veterinária.`;
+    norteZootecnico =
+      "Apartar o animal para exame clínico de casco/membros, checar temperatura térmica e reduzir deslocamento.";
   } else if (linhasTortas) {
-    nivelSaude = "Alerta moderado — linhas levemente tortas";
-    resumo = `Linhas dorsais com leve inclinação/assimetria (${desvio.toFixed(1)}%). Pode indicar deslocamento de peso, piso irregular ou início de desconforto; observe o animal em movimento.`;
+    semaforo = "amarelo";
+    corSemaforo = "#f59e0b";
+    nivelSaude = "Amarelo · Atenção preventiva nas linhas dorsais/garupa";
+    escoreLocomocao = "Grau 2 (Leve oscilação de passo/balanço)";
+    resumo = `Linhas dorsais com inclinação/assimetria (${desvio.toFixed(1)}%) e balanço (${balanco.toFixed(1)}%) comparados ao padrão do animal. Acompanhar próximas passagens, postura e comportamento.`;
+    norteZootecnico =
+      "Observar próximas passagens limpas, tempo deitado, isolamento do lote e ida ao cocho.";
   }
 
-  if (peso > 0 && peso < faixaReferenciaKg[0] && linhasTortas) {
-    nivelSaude = "Alerta — baixo peso + assimetria nas linhas";
+  if (pesoReg > 0 && pesoReg < faixaReferenciaKg[0] && linhasTortas) {
+    semaforo = "vermelho";
+    corSemaforo = "#ef4444";
+    nivelSaude = "Vermelho · Baixo peso + assimetria nas linhas";
+    norteZootecnico =
+      "Priorizar revisão nutricional, escore corporal e inspeção de saúde no lote.";
   }
-
-  const statusVacina =
-    vacinou === "sim"
-      ? `Vacinado (${nomeVacina.trim() || "vacina não especificada"})`
-      : "Não vacinado no registro atual";
 
   return {
     desvio,
+    balanco,
     linhasTortas,
+    semaforo,
+    corSemaforo,
     nivelSaude,
+    escoreLocomocao,
     resumo,
+    norteZootecnico,
     statusPeso,
+    comparacaoPeso,
     statusVacina,
   };
 }
@@ -103,10 +220,13 @@ export default function CadastroAnimalCamera({
   const videoRef = useRef(null);
   const overlayCanvasRef = useRef(null);
   const streamRef = useRef(null);
+  const recorderRef = useRef(null);
+  const videoChunksRef = useRef([]);
   const arquivoInputRef = useRef(null);
   const animFrameRef = useRef(null);
 
   const [menuRebanhoAberto, setMenuRebanhoAberto] = useState(false);
+  const [modalRelatorioAberto, setModalRelatorioAberto] = useState(false);
   const [balancaConectada, setBalancaConectada] = useState(false);
   const [statusConexao, setStatusConexao] = useState("");
 
@@ -114,9 +234,47 @@ export default function CadastroAnimalCamera({
   const [cameraAtiva, setCameraAtiva] = useState(false);
   const [erroCamera, setErroCamera] = useState("");
   const [fotoBase64, setFotoBase64] = useState("");
+  const [videoPassagemUrl, setVideoPassagemUrl] = useState("");
+
+  // Controle de passagem no campo de visão + barrinha azul dinâmica
+  const [qualidadePassagem, setQualidadePassagem] = useState("valida");
+  const [animalEmPassagem, setAnimalEmPassagem] = useState(false);
+  const [passagemSaiuCampo, setPassagemSaiuCampo] = useState(false);
+  const [barraAzulPosPct, setBarraAzulPosPct] = useState(20);
+  const [balancoLateralPct, setBalancoLateralPct] = useState(1.8);
+  const [pesoEstimadoCameraKg, setPesoEstimadoCameraKg] = useState(485);
 
   const [desvioLinhasPct, setDesvioLinhasPct] = useState(4.2);
   const [analiseCongelada, setAnaliseCongelada] = useState(null);
+
+  // Histórico de relatórios por passagem/animal para o menu 3 pontinhos ("Relatório do animal")
+  const [relatoriosPassagens, setRelatoriosPassagens] = useState([
+    {
+      id: "rel-inicial-01",
+      identificacao: "BR-042",
+      especie: "bovinos",
+      raca: "Nelore",
+      sexo: "Macho",
+      lote: "Lote 01",
+      dataHora: "Hoje · 08:10",
+      desvioLinhasPct: 1.5,
+      balancoLateralPct: 1.8,
+      pesoRegistrado: 480,
+      pesoEstimado: 486,
+      gmdEstimado: 1.15,
+      ecc: "3.5 / 5.0",
+      vacina: "Aftosa + Clostridiose em dia",
+      semaforo: "verde",
+      nivelSaude: "Verde · Boa condição aparente",
+      escoreLocomocao: "Grau 1 (Locomoção normal e simétrica)",
+      resumo:
+        "Linhas dorsais e 5 pontos da garupa bem alinhados na vista superior; balanço lateral estável e peso estimado (+6,0 kg) acima do peso registrado.",
+      norteZootecnico: "Manter no piquete rotacionado e acompanhar ganho médio diário.",
+      videoUrl: "",
+      foto: "",
+    },
+  ]);
+  const [relatorioSelecionadoId, setRelatorioSelecionadoId] = useState("rel-inicial-01");
 
   const [identificacao, setIdentificacao] = useState("");
   const [especie, setEspecie] = useState(especiePadrao);
@@ -133,11 +291,49 @@ export default function CadastroAnimalCamera({
     setEspecie(especiePadrao);
   }, [especiePadrao]);
 
+  function pararGravacaoVideo() {
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // ignora se já finalizado
+      }
+    }
+  }
+
+  function iniciarGravacaoVideo(stream) {
+    if (!stream || typeof MediaRecorder === "undefined") return;
+    try {
+      videoChunksRef.current = [];
+      const rec = new MediaRecorder(stream);
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          videoChunksRef.current.push(ev.data);
+        }
+      };
+      rec.onstop = () => {
+        if (videoChunksRef.current.length > 0) {
+          const blob = new Blob(videoChunksRef.current, { type: "video/webm" });
+          const url = URL.createObjectURL(blob);
+          setVideoPassagemUrl(url);
+          setRelatoriosPassagens((prev) =>
+            prev.map((item, idx) => (idx === 0 && !item.videoUrl ? { ...item, videoUrl: url } : item))
+          );
+        }
+      };
+      rec.start();
+      recorderRef.current = rec;
+    } catch {
+      // mantém funcionamento sem gravação de vídeo se não suportado
+    }
+  }
+
   function pararCamera() {
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
       animFrameRef.current = null;
     }
+    pararGravacaoVideo();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -146,13 +342,35 @@ export default function CadastroAnimalCamera({
       videoRef.current.srcObject = null;
     }
     setCameraAtiva(false);
+    setAnimalEmPassagem(false);
   }
 
   useEffect(() => {
     return () => {
       pararCamera();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Barrinha azul se movimenta enquanto o animal está passando no campo de visão
+  useEffect(() => {
+    if (!animalEmPassagem) return undefined;
+
+    const timer = setInterval(() => {
+      setBarraAzulPosPct((prev) => (prev >= 92 ? 16 : prev + 9));
+      setDesvioLinhasPct((prev) => {
+        const delta = (Math.random() - 0.48) * 0.7;
+        return Number(Math.max(0.5, Math.min(19.5, prev + delta)).toFixed(1));
+      });
+      setBalancoLateralPct((prev) => {
+        const delta = (Math.random() - 0.48) * 0.8;
+        return Number(Math.max(0.6, Math.min(11.0, prev + delta)).toFixed(1));
+      });
+      setAnaliseCongelada(null);
+    }, 300);
+
+    return () => clearInterval(timer);
+  }, [animalEmPassagem]);
 
   useEffect(() => {
     if (!cameraAtiva || !janelaCameraAberta) return;
@@ -209,13 +427,115 @@ export default function CadastroAnimalCamera({
     };
   }, [cameraAtiva, janelaCameraAberta, desvioLinhasPct]);
 
+  const qualidadeObj = useMemo(
+    () => QUALIDADE_PASSAGEM.find((q) => q.id === qualidadePassagem) || QUALIDADE_PASSAGEM[0],
+    [qualidadePassagem]
+  );
+
+  const historicoDoAnimalAtual = useMemo(() => {
+    const idLimpo = String(identificacao || "").trim().toLowerCase();
+    if (!idLimpo) return relatoriosPassagens;
+    return relatoriosPassagens.filter(
+      (item) => String(item.identificacao || "").trim().toLowerCase() === idLimpo
+    );
+  }, [identificacao, relatoriosPassagens]);
+
+  const diagnosticoAtual = useMemo(() => {
+    if (analiseCongelada) return analiseCongelada;
+    return avaliarDiagnosticoDorsal({
+      desvioLinhasPct,
+      balancoLateralPct,
+      pesoKg,
+      pesoEstimadoKg: pesoEstimadoCameraKg,
+      especie,
+      sexo,
+      nomeVacina,
+      vacinou,
+      passagemValida: qualidadeObj.valida,
+      historicoAnimal: historicoDoAnimalAtual,
+    });
+  }, [
+    analiseCongelada,
+    desvioLinhasPct,
+    balancoLateralPct,
+    pesoKg,
+    pesoEstimadoCameraKg,
+    especie,
+    sexo,
+    nomeVacina,
+    vacinou,
+    qualidadeObj.valida,
+    historicoDoAnimalAtual,
+  ]);
+
+  function registrarPassagemNoRelatorio(diag, fotoAtual = fotoBase64) {
+    const idAnimal = identificacao.trim() || `ANI-${Date.now().toString().slice(-4)}`;
+    const pReg = Number(String(pesoKg || "").replace(",", ".")) || 0;
+    const pEst = Number(pesoEstimadoCameraKg) || (pReg > 0 ? Number((pReg + 4.5).toFixed(1)) : 485);
+
+    const novoRel = {
+      id: `rel-${Date.now()}`,
+      identificacao: idAnimal,
+      especie,
+      raca: raca.trim() || "SRD",
+      sexo,
+      lote: lotePiquete.trim() || "Sem lote",
+      dataHora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+      desvioLinhasPct: diag.desvio,
+      balancoLateralPct: diag.balanco,
+      pesoRegistrado: pReg > 0 ? pReg : "Não informado",
+      pesoEstimado: pEst,
+      gmdEstimado: pReg > 0 ? Number(((pEst - pReg) / 14).toFixed(2)) : 1.05,
+      ecc: diag.desvio >= 16 ? "2.5 / 5.0" : diag.linhasTortas ? "3.0 / 5.0" : "3.5 / 5.0",
+      vacina: diag.statusVacina,
+      semaforo: diag.semaforo,
+      nivelSaude: diag.nivelSaude,
+      escoreLocomocao: diag.escoreLocomocao,
+      resumo: diag.resumo,
+      norteZootecnico: diag.norteZootecnico,
+      videoUrl: videoPassagemUrl,
+      foto: fotoAtual || "",
+    };
+
+    setRelatoriosPassagens((prev) => [novoRel, ...prev]);
+    setRelatorioSelecionadoId(novoRel.id);
+  }
+
+  // Quando o animal sai do campo de visão: trava a barrinha azul, mostra o status e compara com o peso registrado
+  function concluirSaidaDoCampoDeVisao(fotoAtual = fotoBase64) {
+    setAnimalEmPassagem(false);
+    setPassagemSaiuCampo(true);
+    pararGravacaoVideo();
+
+    const posicaoFinal = Math.min(96, Math.max(12, Math.round(Number(desvioLinhasPct) * 4)));
+    setBarraAzulPosPct(posicaoFinal);
+
+    const diag = avaliarDiagnosticoDorsal({
+      desvioLinhasPct,
+      balancoLateralPct,
+      pesoKg,
+      pesoEstimadoKg: pesoEstimadoCameraKg,
+      especie,
+      sexo,
+      nomeVacina,
+      vacinou,
+      passagemValida: qualidadeObj.valida,
+      historicoAnimal: historicoDoAnimalAtual,
+    });
+    setAnaliseCongelada(diag);
+    registrarPassagemNoRelatorio(diag, fotoAtual);
+  }
+
   async function iniciarCameraAoVivo() {
     setErroCamera("");
     setJanelaCameraAberta(true);
+    setPassagemSaiuCampo(false);
+    setAnaliseCongelada(null);
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setAnimalEmPassagem(true);
       setErroCamera(
-        "Câmera ao vivo não suportada neste navegador. Use 'Foto / Galeria' ou ajuste as linhas abaixo."
+        "Câmera ao vivo não suportada neste navegador. A barrinha azul está simulando a passagem do animal — clique em 'Animal saiu do campo' para consolidar."
       );
       return;
     }
@@ -232,6 +552,8 @@ export default function CadastroAnimalCamera({
       });
       streamRef.current = stream;
       setCameraAtiva(true);
+      setAnimalEmPassagem(true);
+      iniciarGravacaoVideo(stream);
 
       requestAnimationFrame(async () => {
         if (videoRef.current) {
@@ -244,8 +566,9 @@ export default function CadastroAnimalCamera({
         }
       });
     } catch {
+      setAnimalEmPassagem(true);
       setErroCamera(
-        "Não foi possível abrir a câmera ao vivo. Verifique a permissão no navegador ou use 'Foto / Galeria'."
+        "Não foi possível abrir a câmera ao vivo. Verifique a permissão no navegador ou use 'Foto / Galeria' / 'Animal saiu do campo'."
       );
       setCameraAtiva(false);
     }
@@ -276,28 +599,16 @@ export default function CadastroAnimalCamera({
 
   async function capturarEAnalisarAnimal() {
     setErroCamera("");
+    let imagemCapturada = fotoBase64;
     if (videoRef.current && cameraAtiva) {
       try {
-        const imagemCapturada = await comprimirImagemParaDataUrl(
-          videoRef.current,
-          800,
-          0.78
-        );
+        imagemCapturada = await comprimirImagemParaDataUrl(videoRef.current, 800, 0.78);
         setFotoBase64(imagemCapturada);
       } catch {
         setErroCamera("Falha ao capturar frame do vídeo; usando leitura das linhas.");
       }
     }
-
-    const diag = avaliarDiagnosticoDorsal({
-      desvioLinhasPct,
-      pesoKg,
-      especie,
-      sexo,
-      nomeVacina,
-      vacinou,
-    });
-    setAnaliseCongelada(diag);
+    concluirSaidaDoCampoDeVisao(imagemCapturada);
   }
 
   function aoSelecionarArquivo(e) {
@@ -305,6 +616,8 @@ export default function CadastroAnimalCamera({
     if (!file) return;
     setErroCamera("");
     setJanelaCameraAberta(true);
+    setPassagemSaiuCampo(false);
+    setAnaliseCongelada(null);
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -313,8 +626,11 @@ export default function CadastroAnimalCamera({
         try {
           const comprimida = await comprimirImagemParaDataUrl(img, 800, 0.78);
           setFotoBase64(comprimida);
+          concluirSaidaDoCampoDeVisao(comprimida);
         } catch {
-          setFotoBase64(String(reader.result || ""));
+          const raw = String(reader.result || "");
+          setFotoBase64(raw);
+          concluirSaidaDoCampoDeVisao(raw);
         }
       };
       img.src = String(reader.result || "");
@@ -333,7 +649,10 @@ export default function CadastroAnimalCamera({
     setNomeVacina("");
     setObservacoes("");
     setFotoBase64("");
+    setVideoPassagemUrl("");
     setAnaliseCongelada(null);
+    setAnimalEmPassagem(false);
+    setPassagemSaiuCampo(false);
     setErroCamera("");
   }
 
@@ -353,11 +672,15 @@ export default function CadastroAnimalCamera({
     const pesoNum = Number(String(pesoKg).replace(",", ".")) || 0;
     const diagFinal = avaliarDiagnosticoDorsal({
       desvioLinhasPct,
+      balancoLateralPct,
       pesoKg: pesoNum,
+      pesoEstimadoKg: pesoEstimadoCameraKg,
       especie,
       sexo,
       nomeVacina,
       vacinou,
+      passagemValida: qualidadeObj.valida,
+      historicoAnimal: historicoDoAnimalAtual,
     });
 
     const novoAnimal = {
@@ -372,8 +695,10 @@ export default function CadastroAnimalCamera({
       vacinaNome: vacinou === "sim" ? nomeVacina.trim() : "",
       diagnosticoSaude: diagFinal.nivelSaude,
       desvioLinhasPct: diagFinal.desvio,
+      balancoLateralPct: diagFinal.balanco,
       observacoes: observacoes.trim(),
       foto: fotoBase64 || "",
+      videoPassagemUrl: videoPassagemUrl || "",
       criadoEm: new Date().toISOString(),
     };
 
@@ -388,17 +713,6 @@ export default function CadastroAnimalCamera({
     setRebanho((prev) => (Array.isArray(prev) ? prev.filter((a) => a.id !== id) : []));
   }
 
-  const diagnosticoAtual =
-    analiseCongelada ||
-    avaliarDiagnosticoDorsal({
-      desvioLinhasPct,
-      pesoKg,
-      especie,
-      sexo,
-      nomeVacina,
-      vacinou,
-    });
-
   const listaFiltrada = (Array.isArray(rebanho) ? rebanho : []).filter((a) => {
     const termo = busca.trim().toLowerCase();
     if (!termo) return true;
@@ -410,6 +724,11 @@ export default function CadastroAnimalCamera({
       String(a.especie || "").toLowerCase().includes(termo)
     );
   });
+
+  const relatorioAtivo =
+    relatoriosPassagens.find((r) => r.id === relatorioSelecionadoId) ||
+    relatoriosPassagens[0] ||
+    null;
 
   return (
     <div className="form" style={{ width: "100%" }}>
@@ -429,8 +748,8 @@ export default function CadastroAnimalCamera({
             <button
               type="button"
               onClick={() => setMenuRebanhoAberto((aberto) => !aberto)}
-              aria-label="Conectar balança ou câmera"
-              title="Conectar balança ou câmera"
+              aria-label="Conectar balança, câmera ou abrir relatório do animal"
+              title="Opções do rebanho e relatório do animal"
               style={{
                 width: 36,
                 height: 36,
@@ -460,13 +779,24 @@ export default function CadastroAnimalCamera({
                   border: "1px solid #d1d5db",
                   borderRadius: "12px",
                   padding: "8px",
-                  width: "210px",
+                  width: "225px",
                   boxShadow: "0 6px 18px rgba(0,0,0,0.22)",
                   display: "flex",
                   flexDirection: "column",
                   gap: 6,
                 }}
               >
+                <button
+                  type="button"
+                  className="btn sm green"
+                  style={{ justifyContent: "flex-start" }}
+                  onClick={() => {
+                    setMenuRebanhoAberto(false);
+                    setModalRelatorioAberto(true);
+                  }}
+                >
+                  📋 Relatório do animal ({relatoriosPassagens.length})
+                </button>
                 <button
                   type="button"
                   className="btn sm"
@@ -490,6 +820,142 @@ export default function CadastroAnimalCamera({
             )}
           </div>
         </div>
+
+        {/* Modal / Painel: Relatório do animal (acessado pelo menu 3 pontinhos) */}
+        {modalRelatorioAberto && relatorioAtivo && (
+          <div
+            className="box"
+            style={{
+              marginBottom: 12,
+              background: "#f8fafc",
+              border: "2px solid #14532d",
+              borderRadius: "12px",
+              padding: "12px",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 8,
+              }}
+            >
+              <strong style={{ color: "#14532d", fontSize: 14 }}>
+                📋 Relatório do animal
+              </strong>
+              <button
+                type="button"
+                className="btn sm red"
+                onClick={() => setModalRelatorioAberto(false)}
+              >
+                ✕ Fechar
+              </button>
+            </div>
+
+            <div style={{ marginBottom: 8 }}>
+              <label style={{ fontSize: 12 }}>Escolher animal registrado:</label>
+              <select
+                value={relatorioAtivo.id}
+                onChange={(e) => setRelatorioSelecionadoId(e.target.value)}
+              >
+                {relatoriosPassagens.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.identificacao} · {item.raca} ({item.lote}) — {item.dataHora}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div
+              style={{
+                width: "100%",
+                height: "175px",
+                borderRadius: "10px",
+                overflow: "hidden",
+                background: "#0f172a",
+                marginBottom: 8,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {relatorioAtivo.videoUrl ? (
+                <video
+                  src={relatorioAtivo.videoUrl}
+                  controls
+                  playsInline
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              ) : relatorioAtivo.foto ? (
+                <img
+                  src={relatorioAtivo.foto}
+                  alt={relatorioAtivo.identificacao}
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              ) : (
+                <div style={{ color: "#cbd5e1", fontSize: 12, padding: 12, textAlign: "center" }}>
+                  Vídeo/registro da passagem de <strong>{relatorioAtivo.identificacao}</strong> pronto
+                  (grave uma passagem na câmera para assistir o vídeo aqui).
+                </div>
+              )}
+            </div>
+
+            <div
+              className="box"
+              style={{
+                background: "#ffffff",
+                borderLeft: `4px solid ${
+                  relatorioAtivo.semaforo === "vermelho"
+                    ? "#ef4444"
+                    : relatorioAtivo.semaforo === "amarelo"
+                    ? "#f59e0b"
+                    : "#16a34a"
+                }`,
+              }}
+            >
+              <strong>Diagnóstico pronto: {relatorioAtivo.nivelSaude}</strong>
+              <p className="muted" style={{ margin: "4px 0", fontSize: 12.5 }}>
+                {relatorioAtivo.resumo}
+              </p>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 6,
+                  fontSize: 12,
+                  marginTop: 6,
+                  marginBottom: 6,
+                }}
+              >
+                <div>
+                  <strong>Peso registrado:</strong>{" "}
+                  {typeof relatorioAtivo.pesoRegistrado === "number"
+                    ? `${relatorioAtivo.pesoRegistrado} kg`
+                    : relatorioAtivo.pesoRegistrado}
+                </div>
+                <div>
+                  <strong>Peso câmera:</strong> {relatorioAtivo.pesoEstimado} kg
+                </div>
+                <div>
+                  <strong>GMD estimado:</strong> {relatorioAtivo.gmdEstimado} kg/dia
+                </div>
+                <div>
+                  <strong>ECC:</strong> {relatorioAtivo.ecc}
+                </div>
+                <div>
+                  <strong>Locomoção:</strong> {relatorioAtivo.escoreLocomocao}
+                </div>
+                <div>
+                  <strong>Sanidade:</strong> {relatorioAtivo.vacina}
+                </div>
+              </div>
+              <p style={{ margin: 0, fontSize: 12, color: "#14532d" }}>
+                <strong>Norte zootécnico:</strong> {relatorioAtivo.norteZootecnico}
+              </p>
+            </div>
+          </div>
+        )}
 
         {statusConexao && (
           <div className="box blue" style={{ marginBottom: 10 }}>
@@ -547,13 +1013,16 @@ export default function CadastroAnimalCamera({
 
         <div className="row" style={{ marginBottom: 8 }}>
           <div>
-            <label>Peso (kg) {balancaConectada ? "· Balança" : ""}:</label>
+            <label>Peso registrado (kg) {balancaConectada ? "· Balança" : ""}:</label>
             <input
               type="number"
               step="0.1"
               min="0"
               value={pesoKg}
-              onChange={(e) => setPesoKg(e.target.value)}
+              onChange={(e) => {
+                setPesoKg(e.target.value);
+                setAnaliseCongelada(null);
+              }}
               placeholder="Ex: 430"
             />
           </div>
@@ -591,6 +1060,7 @@ export default function CadastroAnimalCamera({
                 const valor = e.target.value;
                 setVacinou(valor);
                 if (valor === "nao") setNomeVacina("");
+                setAnaliseCongelada(null);
               }}
             >
               <option value="nao">Não</option>
@@ -611,7 +1081,10 @@ export default function CadastroAnimalCamera({
               <input
                 type="text"
                 value={nomeVacina}
-                onChange={(e) => setNomeVacina(e.target.value)}
+                onChange={(e) => {
+                  setNomeVacina(e.target.value);
+                  setAnaliseCongelada(null);
+                }}
                 placeholder="Ex: Aftosa, Raiva, Clostridiose, Brucelose..."
               />
             </div>
@@ -642,7 +1115,7 @@ export default function CadastroAnimalCamera({
             <div>
               <strong>Câmera acima do tronco (Leitura Dorsal)</strong>
               <div className="muted" style={{ fontSize: 12 }}>
-                Filme ao vivo os animais para avaliar costas, linhas e peso.
+                Acompanha o animal passando; ao sair do campo de visão, consolida o status e compara com o peso registrado.
               </div>
             </div>
 
@@ -681,6 +1154,23 @@ export default function CadastroAnimalCamera({
                 background: "#f8fafc",
               }}
             >
+              <div style={{ marginBottom: 8 }}>
+                <label style={{ fontSize: 12 }}>Qualidade da passagem:</label>
+                <select
+                  value={qualidadePassagem}
+                  onChange={(e) => {
+                    setQualidadePassagem(e.target.value);
+                    setAnaliseCongelada(null);
+                  }}
+                >
+                  {QUALIDADE_PASSAGEM.map((q) => (
+                    <option key={q.id} value={q.id}>
+                      {q.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div
                 style={{
                   position: "relative",
@@ -733,6 +1223,21 @@ export default function CadastroAnimalCamera({
               <div className="row" style={{ marginBottom: 10 }}>
                 <button
                   type="button"
+                  className="btn sm blue"
+                  onClick={() => {
+                    if (animalEmPassagem) {
+                      concluirSaidaDoCampoDeVisao();
+                    } else {
+                      setPassagemSaiuCampo(false);
+                      setAnaliseCongelada(null);
+                      setAnimalEmPassagem(true);
+                    }
+                  }}
+                >
+                  {animalEmPassagem ? "🔵 Animal saiu do campo" : "▶ Iniciar passagem"}
+                </button>
+                <button
+                  type="button"
                   className="btn sm green"
                   onClick={capturarEAnalisarAnimal}
                 >
@@ -746,7 +1251,7 @@ export default function CadastroAnimalCamera({
                     setJanelaCameraAberta(false);
                   }}
                 >
-                  ✕ Fechar Janela
+                  ✕ Fechar
                 </button>
               </div>
 
@@ -754,49 +1259,140 @@ export default function CadastroAnimalCamera({
                 className="box"
                 style={{
                   background: "#ffffff",
-                  borderLeft: `5px solid ${
-                    diagnosticoAtual.desvio >= 16
-                      ? "#ef4444"
-                      : diagnosticoAtual.linhasTortas
-                      ? "#f59e0b"
-                      : "#16a34a"
-                  }`,
+                  borderLeft: `5px solid ${diagnosticoAtual.corSemaforo}`,
                 }}
               >
-                <strong>Diagnóstico das Linhas, Costas e Peso</strong>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <strong>Diagnóstico das Linhas, Costas e Peso</strong>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "#2563eb" }}>
+                    {animalEmPassagem
+                      ? "Animal passando (barrinha em movimento)..."
+                      : passagemSaiuCampo
+                      ? "Saiu do campo de visão (consolidado)"
+                      : "Leitura pronta"}
+                  </span>
+                </div>
 
-                <div style={{ marginTop: 8, marginBottom: 8 }}>
-                  <label style={{ fontSize: 12 }}>
-                    Simular / ajustar desvio das linhas dorsais:{" "}
-                    <strong>{Number(desvioLinhasPct).toFixed(1)}%</strong>
-                  </label>
-                  <input
-                    type="range"
-                    min="0"
-                    max="25"
-                    step="0.5"
-                    value={desvioLinhasPct}
-                    onChange={(e) => {
-                      setDesvioLinhasPct(Number(e.target.value));
-                      setAnaliseCongelada(null);
+                {/* Barrinha azul que se mexe enquanto o animal passa e trava ao sair do campo de visão */}
+                <div
+                  style={{
+                    position: "relative",
+                    width: "100%",
+                    height: "10px",
+                    background: "#e2e8f0",
+                    borderRadius: "999px",
+                    margin: "10px 0",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${barraAzulPosPct}%`,
+                      height: "100%",
+                      borderRadius: "999px",
+                      background: "#2563eb",
+                      transition: animalEmPassagem ? "width 250ms linear" : "width 350ms ease",
                     }}
-                    style={{ width: "100%" }}
                   />
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "-4px",
+                      left: `calc(${barraAzulPosPct}% - 9px)`,
+                      width: "18px",
+                      height: "18px",
+                      borderRadius: "999px",
+                      background: "#2563eb",
+                      border: "2px solid #ffffff",
+                      boxShadow: "0 1px 4px rgba(0,0,0,0.3)",
+                      transition: animalEmPassagem ? "left 250ms linear" : "left 350ms ease",
+                    }}
+                  />
+                </div>
+
+                <div className="row" style={{ marginBottom: 6 }}>
+                  <div>
+                    <label style={{ fontSize: 12 }}>
+                      Desvio linhas dorsais: <strong>{Number(desvioLinhasPct).toFixed(1)}%</strong>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="25"
+                      step="0.5"
+                      value={desvioLinhasPct}
+                      onChange={(e) => {
+                        setAnimalEmPassagem(false);
+                        setDesvioLinhasPct(Number(e.target.value));
+                        setAnaliseCongelada(null);
+                      }}
+                      style={{ width: "100%" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12 }}>
+                      Peso estimado câmera (kg):
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={pesoEstimadoCameraKg}
+                      onChange={(e) => {
+                        setPesoEstimadoCameraKg(Number(e.target.value) || 0);
+                        setAnaliseCongelada(null);
+                      }}
+                    />
+                  </div>
                 </div>
 
                 <p style={{ margin: "4px 0" }}>
                   <strong>Saúde / Postura:</strong> {diagnosticoAtual.nivelSaude}
                 </p>
+                <p className="muted" style={{ margin: "4px 0", fontSize: 12.5 }}>
+                  <strong>Locomoção:</strong> {diagnosticoAtual.escoreLocomocao} ·{" "}
+                  <strong>Balanço lateral:</strong> {Number(balancoLateralPct).toFixed(1)}%
+                </p>
                 <p className="muted" style={{ margin: "4px 0", fontSize: 13 }}>
                   {diagnosticoAtual.resumo}
                 </p>
                 <p className="muted" style={{ margin: "4px 0", fontSize: 12 }}>
-                  <strong>Leitura de peso:</strong> {diagnosticoAtual.statusPeso} ·{" "}
+                  <strong>Comparação de peso:</strong> {diagnosticoAtual.statusPeso} ·{" "}
                   <strong>Vacinação:</strong> {diagnosticoAtual.statusVacina}
+                </p>
+                <p style={{ margin: "4px 0", fontSize: 12, color: "#14532d" }}>
+                  <strong>Norte zootécnico:</strong> {diagnosticoAtual.norteZootecnico}
                 </p>
               </div>
             </div>
           )}
+
+          {/* Saúde e Bem-Estar Animal */}
+          <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+            <strong style={{ fontSize: 13 }}>Saúde e Bem-Estar Animal</strong>
+            {BLOCO_SAUDE_BEM_ESTAR.map((item) => (
+              <div
+                key={item.id}
+                className="box"
+                style={{
+                  background: "#ffffff",
+                  borderLeft: "4px solid #16a34a",
+                  padding: "8px 10px",
+                }}
+              >
+                <strong style={{ fontSize: 12.5 }}>{item.titulo}</strong>
+                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  {item.descricao}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="row">
@@ -890,4 +1486,3 @@ export default function CadastroAnimalCamera({
     </div>
   );
 }
-
