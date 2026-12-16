@@ -1,7 +1,8 @@
 {
-  "versionName": "1.0.5",
-  "versionCode": 5,
+  "versionName": "1.0.6",
+  "versionCode": 6,
   "novidades": "Correção no App.jsx e integração de módulos.",
   "downloadUrl": "https://link-do-seu-apk-ou-release",
-  "obrigatoria": false
+  "autoReload": true,
+  "obrigatoria": true
 }
