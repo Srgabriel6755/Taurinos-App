@@ -2,7 +2,7 @@
   "versionName": "1.0.6",
   "versionCode": 6,
   "novidades": "Correção no App.jsx e integração de módulos.",
-  "downloadUrl": "https://link-do-seu-apk-ou-release",
+  "downloadUrl": "https://github.com/Srgabriel6755/Taurinos-App/releases/download/v1.0.6/taurinos-v1.0.6.apk",
   "autoReload": true,
   "obrigatoria": true
 }
