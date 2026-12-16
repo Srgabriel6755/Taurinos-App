@@ -71,9 +71,7 @@ export async function dispararNotificacaoCelular(notif) {
       });
       return true;
     }
-  } catch {
-    // ignora erro de permissão no navegador/webview
-  }
+  } catch {}
   return false;
 }
 
