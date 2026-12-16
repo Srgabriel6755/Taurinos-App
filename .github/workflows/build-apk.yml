@@ -1,4 +1,4 @@
-name: Build APK Debug
+name: Build APK Release Taurinos
 
 on:
   push:
@@ -72,25 +72,36 @@ jobs:
         working-directory: ${{ steps.paths.outputs.web_dir }}
         run: npx cap sync android || npx cap sync
 
-      - name: Assemble Debug APK
+      - name: Decode signing keystore
         working-directory: ${{ steps.paths.outputs.android_dir }}
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+        run: |
+          if [ -z "$SIGNING_KEY_BASE64" ]; then
+            echo "Erro: secret SIGNING_KEY_BASE64 vazio ou nao configurado."
+            exit 1
+          fi
+          echo "$SIGNING_KEY_BASE64" | tr -d '[:space:]' | base64 -d > app/taurinos.keystore
+          ls -lh app/taurinos.keystore
+
+      - name: Assemble Release APK
+        working-directory: ${{ steps.paths.outputs.android_dir }}
+        env:
+          TAURINOS_STORE_FILE: taurinos.keystore
+          TAURINOS_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          TAURINOS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          TAURINOS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_androidKeystoreFile: taurinos.keystore
+          ORG_GRADLE_PROJECT_androidKeystorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_androidKeyAlias: ${{ secrets.KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_androidKeyPassword: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
-          tentativa=1
-          max_tentativas=4
-          until ./gradlew assembleDebug --stacktrace; do
-            if [ "$tentativa" -ge "$max_tentativas" ]; then
-              echo "Falhou apos $max_tentativas tentativas."
-              exit 1
-            fi
-            echo "Falha temporaria no Gradle (tentativa $tentativa/$max_tentativas). Aguardando 20s..."
-            tentativa=$((tentativa + 1))
-            sleep 20
-          done
+          ./gradlew assembleRelease --stacktrace
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: taurinos-debug-apk
-          path: ${{ steps.paths.outputs.android_dir }}/app/build/outputs/apk/debug/app-debug.apk
+          name: taurinos-release-apk
+          path: ${{ steps.paths.outputs.android_dir }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
