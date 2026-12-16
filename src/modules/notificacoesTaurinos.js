@@ -1,414 +1,432 @@
-const CHAVE_DISPAROS_STORAGE = 'taurinos:notificacoes_disparadas_v1';
-const COOLDOWN_MS = 1000 * 60 * 30; // 30 minutos para a mesma chave de alerta
+import React from 'react';
 
-function gerarIdNumerico(texto) {
-  let hash = 0;
-  const s = String(texto || 'taurinos_notif');
-  for (let i = 0; i < s.length; i += 1) {
-    hash = (hash << 5) - hash + s.charCodeAt(i);
-    hash |= 0;
-  }
-  return Math.abs(hash % 2147483000) + 1;
+export const TIPOS_NOTIFICACAO = {
+  ATUALIZACAO: 'atualizacao',
+  PIQUETE: 'piquete',
+  BRINCO: 'brinco',
+  VACINACAO: 'vacinacao',
+};
+
+const CONFIG_TIPOS = {
+  [TIPOS_NOTIFICACAO.ATUALIZACAO]: {
+    rotulo: 'Atualização do App',
+    corAcento: '#15803d',
+    fundoTag: '#f0fdf4',
+    bordaTag: '#bbf7d0',
+    acaoPadrao: 'Atualizar agora',
+  },
+  [TIPOS_NOTIFICACAO.PIQUETE]: {
+    rotulo: 'Troca de Piquetes',
+    corAcento: '#0369a1',
+    fundoTag: '#f0f9ff',
+    bordaTag: '#bae6fd',
+    acaoPadrao: 'Ver mapa',
+  },
+  [TIPOS_NOTIFICACAO.BRINCO]: {
+    rotulo: 'Brincos dos Animais',
+    corAcento: '#b45309',
+    fundoTag: '#fffbeb',
+    bordaTag: '#fde68a',
+    acaoPadrao: 'Ver brinco',
+  },
+  [TIPOS_NOTIFICACAO.VACINACAO]: {
+    rotulo: 'Calendário de Vacinação',
+    corAcento: '#114b2d',
+    fundoTag: '#ecfdf5',
+    bordaTag: '#a7f3d0',
+    acaoPadrao: 'Ver detalhes',
+  },
+};
+
+export function criarNotificacaoAtualizacao({
+  versaoNova = '1.0.4',
+  resumo = 'Novas telas dinâmicas de carregamento, mapa e pesagem automática.',
+  tempo = 'Agora',
+  destinoTela = null,
+}) {
+  return {
+    id: `notif-upd-${versaoNova}-${Date.now()}`,
+    tipo: TIPOS_NOTIFICACAO.ATUALIZACAO,
+    appNome: 'Taurinos',
+    tempo,
+    titulo: 'Nova versão do app disponível',
+    mensagem: `Atualização v${versaoNova} pronta. ${resumo}`,
+    badgeExtra: `v${versaoNova}`,
+    textoAcao: 'Atualizar agora',
+    destinoTela,
+    isAtualizacao: true,
+  };
 }
 
-function obterCapacitorLocalNotifications() {
-  try {
-    const cap = typeof window !== 'undefined' ? window.Capacitor : null;
-    if (!cap) return null;
-    if (typeof cap.isNativePlatform === 'function' && !cap.isNativePlatform()) {
-      return null;
-    }
-    const ln = cap.Plugins?.LocalNotifications;
-    if (!ln || typeof ln.schedule !== 'function') return null;
-    return ln;
-  } catch {
-    return null;
-  }
+export function criarNotificacaoPiquete({
+  lote = 'Lote 1',
+  piqueteDestino = 'Piquete 3',
+  motivo = 'Pastagem atingiu a meta residual.',
+  tempo = 'Há 15 min',
+  destinoTela = 'MapaGpsPasto',
+}) {
+  return {
+    id: `notif-piq-${lote}-${piqueteDestino}`,
+    tipo: TIPOS_NOTIFICACAO.PIQUETE,
+    appNome: 'Taurinos',
+    tempo,
+    titulo: 'Troca de piquetes agendada',
+    mensagem: `${lote} deve ser transferido para o ${piqueteDestino} hoje. ${motivo}`,
+    badgeExtra: piqueteDestino,
+    textoAcao: 'Ver mapa',
+    destinoTela,
+  };
 }
 
-function lerHistoricoDisparos() {
-  try {
-    const bruto = localStorage.getItem(CHAVE_DISPAROS_STORAGE);
-    const parsed = bruto ? JSON.parse(bruto) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+export function criarNotificacaoBrinco({
+  brinco = 'BR-3030',
+  pesoEstimadoKg = 462,
+  simetriaTexto = 'Simetria normal',
+  raca = 'Nelore',
+  lote = 'Lote 1',
+  tempo = 'Há 1h',
+  destinoTela = 'Pesagem',
+  animalId = null,
+}) {
+  return {
+    id: `notif-brinco-${brinco}-${pesoEstimadoKg}`,
+    tipo: TIPOS_NOTIFICACAO.BRINCO,
+    appNome: 'Taurinos',
+    tempo,
+    titulo: 'Informações dos brincos dos animais',
+    mensagem: `Leitura dorsal concluída para ${brinco}. Peso estimado: ${pesoEstimadoKg} kg · ${simetriaTexto}.`,
+    badgeExtra: `${raca} · ${lote}`,
+    textoAcao: 'Ver detalhes',
+    destinoTela,
+    brinco,
+    animalId,
+  };
 }
 
-function salvarHistoricoDisparos(mapa) {
-  try {
-    localStorage.setItem(CHAVE_DISPAROS_STORAGE, JSON.stringify(mapa));
-  } catch {}
+export function criarNotificacaoVacinacao({
+  lote = 'Lote geral',
+  vacina = 'febre aftosa',
+  quando = 'amanhã cedo',
+  tempo = 'Há 3h',
+  destinoTela = 'Vacinação',
+}) {
+  return {
+    id: `notif-vac-${lote}-${vacina}-${quando}`,
+    tipo: TIPOS_NOTIFICACAO.VACINACAO,
+    appNome: 'Taurinos',
+    tempo,
+    titulo: 'Calendário de vacinação',
+    mensagem: `${lote} agendado para manejo sanitário e vacina contra ${vacina} ${quando}.`,
+    badgeExtra: vacina,
+    textoAcao: 'Ver detalhes',
+    destinoTela,
+  };
 }
 
-function podeDispararChave(chaveUnica, ignorarCooldown = false) {
-  if (!chaveUnica) return true;
-  if (ignorarCooldown) return true;
-
-  const historico = lerHistoricoDisparos();
-  const ultimoTimestamp = Number(historico[chaveUnica] || 0);
-  if (ultimoTimestamp > 0 && Date.now() - ultimoTimestamp < COOLDOWN_MS) {
-    return false;
-  }
-  return true;
-}
-
-function registrarDisparoChave(chaveUnica) {
-  if (!chaveUnica) return;
-  const historico = lerHistoricoDisparos();
-  historico[chaveUnica] = Date.now();
-
-  const limite = Date.now() - 1000 * 60 * 60 * 72;
-  const limpo = {};
-  Object.entries(historico).forEach(([k, ts]) => {
-    if (Number(ts) >= limite) limpo[k] = Number(ts);
-  });
-  salvarHistoricoDisparos(limpo);
-}
-
-function formatarListaVacinas(animal = {}) {
-  if (Array.isArray(animal?.vacinas) && animal.vacinas.length > 0) {
-    const nomes = animal.vacinas
-      .map((v) => (typeof v === 'string' ? v : v?.vacina || v?.nome || ''))
-      .map((s) => String(s).trim())
-      .filter(Boolean);
-    if (nomes.length) return nomes.join(', ');
-  }
-  const vacinaUnica = String(
-    animal?.vacina || animal?.ultimaVacina || animal?.vacinacao || ''
-  ).trim();
-  return vacinaUnica;
-}
-
-export async function prepararCanaisNotificacao() {
-  const ln = obterCapacitorLocalNotifications();
-  if (ln) {
-    try {
-      if (typeof ln.createChannel === 'function') {
-        await ln.createChannel({
-          id: 'taurinos_atualizacao',
-          name: 'Atualizações do Taurinos',
-          description: 'Avisos de novas versões do aplicativo.',
-          importance: 4,
-          visibility: 1,
-        });
-        await ln.createChannel({
-          id: 'taurinos_rebanho',
-          name: 'Rebanho e Balança',
-          description: 'Alertas de cadastro, vacinas aplicadas e pesagens abaixo da média.',
-          importance: 4,
-          visibility: 1,
-        });
-        await ln.createChannel({
-          id: 'taurinos_vacinacao',
-          name: 'Janelas de Vacinação',
-          description: 'Lembretes anuais (2 meses e 1 mês antes) e janelas sanitárias.',
-          importance: 4,
-          visibility: 1,
-        });
-      }
-      if (typeof ln.checkPermissions === 'function' && typeof ln.requestPermissions === 'function') {
-        const perm = await ln.checkPermissions();
-        if (perm?.display !== 'granted') {
-          await ln.requestPermissions();
-        }
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
-    try {
-      await Notification.requestPermission();
-    } catch {}
-  }
-  return true;
-}
-
-export async function dispararNotificacaoCelular({
-  titulo = 'Taurinos App',
-  corpo = '',
-  canal = 'taurinos_rebanho',
-  chaveUnica = '',
-  ignorarCooldown = false,
+export function montarNotificacoesPadrao({
+  novaVersao = null,
+  piquetes = [],
+  rebanho = [],
+  manejos = [],
 } = {}) {
-  const textoCorpo = String(corpo || '').trim();
-  const textoTitulo = String(titulo || 'Taurinos App').trim();
-  if (!textoCorpo) return false;
+  const lista = [];
 
-  if (!podeDispararChave(chaveUnica, ignorarCooldown)) {
-    return false;
+  if (novaVersao) {
+    const vNome = String(
+      novaVersao.versionName || novaVersao.version || novaVersao.versionCode || '1.0.4'
+    ).trim();
+    lista.push(
+      criarNotificacaoAtualizacao({
+        versaoNova: vNome,
+        resumo:
+          novaVersao.novidades ||
+          novaVersao.notes ||
+          'Novas telas dinâmicas de carregamento, mapa e pesagem automática.',
+        tempo: 'Agora',
+      })
+    );
   }
 
-  const idNum = gerarIdNumerico(chaveUnica || `${textoTitulo}:${textoCorpo}:${Date.now()}`);
-  const ln = obterCapacitorLocalNotifications();
+  const piqAtual = Array.isArray(piquetes) && piquetes.length > 0 ? piquetes[0] : null;
+  const piqDestino = Array.isArray(piquetes) && piquetes.length > 2 ? piquetes[2] : piqAtual;
+  lista.push(
+    criarNotificacaoPiquete({
+      lote: piqAtual?.lote || 'Lote 1',
+      piqueteDestino: piqDestino?.nome || 'Piquete 3',
+      motivo: 'Pastagem atingiu a meta residual.',
+      tempo: 'Há 15 min',
+    })
+  );
 
-  if (ln) {
-    try {
-      await ln.schedule({
-        notifications: [
-          {
-            id: idNum,
-            title: textoTitulo,
-            body: textoCorpo,
-            channelId: canal,
-            smallIcon: 'ic_stat_icon_config_sample',
-          },
-        ],
-      });
-      registrarDisparoChave(chaveUnica);
-      return true;
-    } catch {}
-  }
+  const animalRef = Array.isArray(rebanho) && rebanho.length > 0 ? rebanho[0] : null;
+  const brincoRef = animalRef?.brinco || animalRef?.identificacao || 'BR-3030';
+  const pesoRef = Number(animalRef?.pesoEstimadoCameraKg || animalRef?.pesoKg || animalRef?.peso || 462);
+  lista.push(
+    criarNotificacaoBrinco({
+      brinco: brincoRef,
+      pesoEstimadoKg: pesoRef,
+      simetriaTexto: animalRef?.diagnosticoSaude || 'Simetria normal',
+      raca: animalRef?.raca || 'Nelore',
+      lote: animalRef?.lote || 'Lote 1',
+      tempo: 'Há 1h',
+      animalId: animalRef?.id || null,
+    })
+  );
 
-  if (typeof Notification !== 'undefined') {
-    try {
-      if (Notification.permission === 'granted') {
-        // eslint-disable-next-line no-new
-        new Notification(textoTitulo, {
-          body: textoCorpo,
-          tag: chaveUnica || undefined,
-        });
-        registrarDisparoChave(chaveUnica);
+  const manejoRef = Array.isArray(manejos) && manejos.length > 0 ? manejos[0] : null;
+  lista.push(
+    criarNotificacaoVacinacao({
+      lote: manejoRef?.lote || 'Lote geral',
+      vacina: manejoRef?.tipo || 'febre aftosa',
+      quando: 'amanhã cedo',
+      tempo: 'Há 3h',
+    })
+  );
+
+  return lista;
+}
+
+export async function dispararNotificacaoCelular(notificacao) {
+  if (!notificacao || typeof window === 'undefined') return false;
+  if (!('Notification' in window)) return false;
+
+  try {
+    let permissao = Notification.permission;
+    if (permissao === 'default' && typeof Notification.requestPermission === 'function') {
+      permissao = await Notification.requestPermission();
+    }
+    if (permissao !== 'granted') return false;
+
+    const opcoes = {
+      body: notificacao.mensagem,
+      icon: './logo-taurinos.png',
+      badge: './logo-taurinos.png',
+      tag: notificacao.id,
+      renotify: true,
+    };
+
+    if ('serviceWorker' in navigator && navigator.serviceWorker.ready) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(`${notificacao.appNome || 'Taurinos'} · ${notificacao.titulo}`, opcoes);
         return true;
       }
-    } catch {}
-  }
-
-  registrarDisparoChave(chaveUnica);
-  return false;
-}
-
-/**
- * Monta uma notificação unificada com cadastro, vacinação e situação frente à média do lote.
- * Exemplo: "Gado cadastrado brinco BR-1234, vacinado com Febre Aftosa, 300 kg, 20% abaixo da média do lote (375 kg)."
- */
-export async function notificarResumoAnimalLote(animal = {}, options = {}) {
-  const brinco = String(animal?.brinco || animal?.identificacao || 'Animal').trim();
-  const especieRotulo = animal?.especie === 'ovinos' ? 'Ovino cadastrado' : 'Gado cadastrado';
-  const lote = String(animal?.lote || '').trim();
-  const vacinasTexto = formatarListaVacinas(animal);
-
-  const peso = Number(animal?.peso ?? animal?.pesoKg ?? 0) || 0;
-  const mediaLote =
-    Number(
-      animal?.mediaLote ??
-        animal?.mediaKg ??
-        options?.mediaLote ??
-        options?.mediaKg ??
-        0
-    ) || 0;
-
-  const partes = [`${especieRotulo} brinco ${brinco}`];
-
-  if (vacinasTexto) {
-    partes.push(`vacinado com ${vacinasTexto}`);
-  }
-
-  if (peso > 0 && mediaLote > 0 && peso < mediaLote) {
-    const quedaPct = ((mediaLote - peso) / mediaLote) * 100;
-    const pctFmt = Number.isInteger(Number(quedaPct.toFixed(1)))
-      ? String(Math.round(quedaPct))
-      : quedaPct.toFixed(1);
-    partes.push(
-      `${peso} kg, ${pctFmt}% abaixo da média do lote (${mediaLote} kg)`
-    );
-  } else if (peso > 0) {
-    partes.push(`${peso} kg`);
-  }
-
-  if (lote && lote !== 'Sem lote') {
-    partes.push(`Lote ${lote}`);
-  }
-
-  const ignorarCooldown = options?.ignorarCooldown ?? true;
-  const chaveUnica =
-    options?.chaveUnica ||
-    `resumo_${brinco}_${peso}_${mediaLote}_${vacinasTexto || 'sem_vac'}`;
-
-  return dispararNotificacaoCelular({
-    titulo: peso > 0 && mediaLote > 0 && peso < mediaLote
-      ? 'Alerta de rebanho e balança · Taurinos'
-      : 'Cadastro e manejo · Taurinos',
-    corpo: `${partes.join(', ')}.`,
-    canal: 'taurinos_rebanho',
-    chaveUnica,
-    ignorarCooldown,
-  });
-}
-
-export async function notificarCadastroGado(animal = {}, options = {}) {
-  const temVacinaOuMedia =
-    Boolean(formatarListaVacinas(animal)) ||
-    (Number(animal?.peso) > 0 &&
-      (Number(animal?.mediaLote ?? animal?.mediaKg ?? options?.mediaLote) > 0));
-
-  if (temVacinaOuMedia) {
-    return notificarResumoAnimalLote(animal, {
-      ...options,
-      ignorarCooldown: true,
-    });
-  }
-
-  const brinco = String(animal?.brinco || 'Animal').trim();
-  const especieRotulo = animal?.especie === 'ovinos' ? 'Ovino' : 'Bovino';
-  const peso = Number(animal?.peso) || 0;
-  const lote = String(animal?.lote || '').trim();
-
-  const detalhesPeso = peso > 0 ? ` · ${peso} kg` : '';
-  const detalhesLote = lote && lote !== 'Sem lote' ? ` · Lote ${lote}` : '';
-
-  return dispararNotificacaoCelular({
-    titulo: `${especieRotulo} cadastrado no Taurinos`,
-    corpo: `Brinco ${brinco}${detalhesPeso}${detalhesLote} salvo no rebanho.`,
-    canal: 'taurinos_rebanho',
-    chaveUnica: `cadastro_${brinco}_${Date.now()}`,
-    ignorarCooldown: true,
-  });
-}
-
-export async function notificarPesagemAbaixoMedia({
-  animalId = '',
-  identificacao = '',
-  pesoKg = 0,
-  mediaKg = 0,
-  toleranciaPct = 10,
-  vacina = '',
-  lote = '',
-} = {}) {
-  const peso = Number(pesoKg) || 0;
-  const media = Number(mediaKg) || 0;
-  const tol = Number.isFinite(Number(toleranciaPct)) ? Number(toleranciaPct) : 10;
-
-  if (!(peso > 0) || !(media > 0)) return false;
-
-  const quedaPct = ((media - peso) / media) * 100;
-  if (quedaPct < tol) return false;
-
-  const rotuloAnimal = String(identificacao || animalId || 'Animal').trim();
-  const pctFmt = Number.isInteger(Number(quedaPct.toFixed(1)))
-    ? String(Math.round(quedaPct))
-    : quedaPct.toFixed(1);
-
-  const pedacos = [
-    `${rotuloAnimal}: ${peso} kg, ${pctFmt}% abaixo da média do lote (${media} kg)`,
-  ];
-  if (String(vacina || '').trim()) {
-    pedacos.push(`vacinado com ${String(vacina).trim()}`);
-  }
-  if (String(lote || '').trim() && String(lote).trim() !== 'Sem lote') {
-    pedacos.push(`Lote ${String(lote).trim()}`);
-  }
-
-  const chaveUnica = `pesagem_abaixo_${rotuloAnimal}_${peso}_${media}`;
-
-  return dispararNotificacaoCelular({
-    titulo: 'Alerta de balança: peso abaixo da média',
-    corpo: `${pedacos.join(', ')}.`,
-    canal: 'taurinos_rebanho',
-    chaveUnica,
-    ignorarCooldown: false,
-  });
-}
-
-/**
- * Calcula a próxima data da janela de vacinação no ciclo anual (ex.: fim de janeiro em 2027),
- * disparando aviso 2 meses antes (~60 dias) e último aviso 1 mês antes (~30 dias).
- */
-function resolverProximaJanelaAnual(item = {}, inicioHojeMs) {
-  const hoje = new Date(inicioHojeMs);
-  const anoAtual = hoje.getFullYear();
-
-  let mes = Number(item?.mes);
-  let dia = Number(item?.dia);
-  let anoBase = Number(item?.anoInicio || item?.ano || anoAtual);
-
-  if ((!mes || !dia) && item?.dataInicio) {
-    const partes = String(item.dataInicio).split('-').map(Number);
-    if (partes.length === 3 && partes.every((n) => Number.isFinite(n))) {
-      anoBase = partes[0];
-      mes = partes[1];
-      dia = partes[2];
-    }
-  }
-
-  if (!mes || !dia) return null;
-
-  const recorrenteAnual = item?.recorrenteAnual !== false;
-  let anoAlvo = Math.max(anoAtual, anoBase);
-  let alvoMs = new Date(anoAlvo, mes - 1, dia).getTime();
-
-  // Se a data deste ano já passou há mais de 15 dias e é recorrente ano a ano, aponta para o próximo ano
-  if (recorrenteAnual && alvoMs < inicioHojeMs - 15 * 86400000) {
-    anoAlvo += 1;
-    alvoMs = new Date(anoAlvo, mes - 1, dia).getTime();
-  }
-
-  const diasRestantes = Math.round((alvoMs - inicioHojeMs) / 86400000);
-  return { anoAlvo, diasRestantes };
-}
-
-export async function verificarJanelasVacinacao(janelas = [], diasAntecedencia = 60) {
-  const lista = Array.isArray(janelas) ? janelas : [];
-  if (!lista.length) return [];
-
-  const limiteDias = Math.max(30, Number(diasAntecedencia) || 60);
-  const agora = new Date();
-  const inicioHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).getTime();
-  const disparados = [];
-
-  for (let i = 0; i < lista.length; i += 1) {
-    const item = lista[i] || {};
-    const nomeVacina = String(item?.vacina || item?.nome || 'Vacinação').trim();
-    const lote = String(item?.lote || '').trim();
-    const idBase = String(item?.id || `${nomeVacina}_${item?.mes || ''}_${item?.dia || i}`).trim();
-    const detalheLote = lote && lote !== 'Sem lote' ? ` · ${lote}` : '';
-
-    const resolvida = resolverProximaJanelaAnual(item, inicioHoje);
-    if (!resolvida) continue;
-
-    const { anoAlvo, diasRestantes } = resolvida;
-
-    let etapa = null;
-    let mensagemEtapa = '';
-
-    // Último aviso: ~1 mês antes (entre 25 e 35 dias restantes)
-    if (diasRestantes <= 35 && diasRestantes > 15) {
-      etapa = '1_mes_antes';
-      mensagemEtapa = `último aviso: janela de ${anoAlvo} abre em ~1 mês (${diasRestantes}d)`;
-    }
-    // Aviso antecipado: ~2 meses antes (entre 36 e limiteDias, padrão até 65 dias)
-    else if (diasRestantes > 35 && diasRestantes <= Math.max(limiteDias, 65)) {
-      etapa = '2_meses_antes';
-      mensagemEtapa = `aviso antecipado: janela de ${anoAlvo} abre em ~2 meses (${diasRestantes}d)`;
-    }
-    // Janela iniciando hoje / em andamento
-    else if (diasRestantes <= 15 && diasRestantes >= -7) {
-      etapa = 'janela_ativa';
-      mensagemEtapa =
-        diasRestantes === 0
-          ? `janela ${anoAlvo} inicia hoje`
-          : diasRestantes > 0
-            ? `janela ${anoAlvo} abre em ${diasRestantes} dia(s)`
-            : `janela ${anoAlvo} em andamento`;
     }
 
-    if (etapa) {
-      const chaveUnica = `janela_vac_${idBase}_${anoAlvo}_${etapa}`;
-      const ok = await dispararNotificacaoCelular({
-        titulo: 'Janela de vacinação · Taurinos',
-        corpo: `${nomeVacina}${detalheLote}: ${mensagemEtapa}.`,
-        canal: 'taurinos_vacinacao',
-        chaveUnica,
-        ignorarCooldown: false,
-      });
+    new Notification(`${notificacao.appNome || 'Taurinos'} · ${notificacao.titulo}`, opcoes);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-      if (ok) disparados.push(chaveUnica);
-    }
+export function CartaoNotificacaoTaurinos({
+  notificacao,
+  onAcao,
+  onDescartar,
+  temaEscuro = false,
+}) {
+  if (!notificacao) return null;
+
+  const cfg = CONFIG_TIPOS[notificacao.tipo] || CONFIG_TIPOS[TIPOS_NOTIFICACAO.ATUALIZACAO];
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: '14px',
+        padding: '14px 16px',
+        borderRadius: '18px',
+        background: temaEscuro ? 'rgba(30, 35, 32, 0.86)' : '#ffffff',
+        border: temaEscuro
+          ? '1px solid rgba(255, 255, 255, 0.14)'
+          : '1px solid #e2e8f0',
+        backdropFilter: temaEscuro ? 'blur(12px)' : 'none',
+        boxShadow: temaEscuro
+          ? '0 10px 28px rgba(0, 0, 0, 0.28)'
+          : '0 4px 14px rgba(15, 23, 42, 0.06)',
+        color: temaEscuro ? '#f8fafc' : '#0f172a',
+        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      }}
+    >
+      {/* LADO ESQUERDO: LOGO DO TAURINOS */}
+      <div
+        style={{
+          width: '48px',
+          height: '48px',
+          borderRadius: '999px',
+          backgroundColor: cfg.corAcento,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+          overflow: 'hidden',
+          border: '2px solid rgba(255, 255, 255, 0.25)',
+          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.16)',
+        }}
+      >
+        <img
+          src="./logo-taurinos.png"
+          alt="Logo Taurinos"
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            display: 'block',
+          }}
+        />
+      </div>
+
+      {/* LADO DIREITO: INFORMAÇÕES DA NOTIFICAÇÃO */}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '3px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+            <span
+              style={{
+                fontSize: '12.5px',
+                fontWeight: 700,
+                color: temaEscuro ? '#e2e8f0' : '#334155',
+              }}
+            >
+              {notificacao.appNome || 'Taurinos'}
+            </span>
+            <span style={{ fontSize: '12px', color: temaEscuro ? '#94a3b8' : '#64748b' }}>
+              · {notificacao.tempo || 'Agora'}
+            </span>
+          </div>
+
+          {typeof onDescartar === 'function' && (
+            <button
+              type="button"
+              aria-label="Fechar notificação"
+              onClick={() => onDescartar(notificacao)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: temaEscuro ? '#94a3b8' : '#64748b',
+                fontSize: '14px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                padding: '0 4px',
+                lineHeight: 1,
+              }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
+        <div
+          style={{
+            fontSize: '15px',
+            fontWeight: 700,
+            lineHeight: 1.28,
+            color: temaEscuro ? '#ffffff' : '#0f172a',
+            marginBottom: '4px',
+          }}
+        >
+          {notificacao.titulo}
+        </div>
+
+        <p
+          style={{
+            margin: '0 0 10px',
+            fontSize: '13px',
+            lineHeight: 1.42,
+            color: temaEscuro ? '#cbd5e1' : '#475569',
+          }}
+        >
+          {notificacao.mensagem}
+        </p>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            flexWrap: 'wrap',
+          }}
+        >
+          {typeof onAcao === 'function' && (
+            <button
+              type="button"
+              onClick={() => onAcao(notificacao)}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '999px',
+                border: temaEscuro
+                  ? '1px solid rgba(255, 255, 255, 0.24)'
+                  : `1px solid ${cfg.bordaTag}`,
+                background: temaEscuro ? 'rgba(255, 255, 255, 0.12)' : cfg.fundoTag,
+                color: temaEscuro ? '#ffffff' : cfg.corAcento,
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {notificacao.textoAcao || cfg.acaoPadrao}
+            </button>
+          )}
+
+          {notificacao.badgeExtra && (
+            <span
+              style={{
+                padding: '5px 12px',
+                borderRadius: '999px',
+                background: temaEscuro ? 'rgba(15, 23, 42, 0.45)' : '#f8fafc',
+                border: temaEscuro
+                  ? '1px solid rgba(255, 255, 255, 0.16)'
+                  : '1px solid #e2e8f0',
+                color: temaEscuro ? '#e2e8f0' : '#334155',
+                fontSize: '12px',
+                fontWeight: 600,
+              }}
+            >
+              {notificacao.badgeExtra}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CentralNotificacoesTaurinos({
+  notificacoes = [],
+  onAcao,
+  onDescartar,
+  temaEscuro = false,
+}) {
+  if (!Array.isArray(notificacoes) || notificacoes.length === 0) {
+    return null;
   }
 
-  return disparados;
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+      }}
+    >
+      {notificacoes.map((item) => (
+        <CartaoNotificacaoTaurinos
+          key={item.id}
+          notificacao={item}
+          onAcao={onAcao}
+          onDescartar={onDescartar}
+          temaEscuro={temaEscuro}
+        />
+      ))}
+    </div>
+  );
 }

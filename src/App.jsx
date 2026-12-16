@@ -5,6 +5,11 @@ import ModuloFrigorifico from './components/ModuloFrigorifico';
 import RelevoDiagnosticoModal from './components/RelevoDiagnosticoModal';
 import TelaAtualizacaoApp from './components/TelaAtualizacaoApp';
 import {
+  CentralNotificacoesTaurinos,
+  montarNotificacoesPadrao,
+  dispararNotificacaoCelular,
+} from './modules/notificacoesTaurinos';
+import {
   FORRAGEIRAS_MANEJO,
   RELEVO_DIAGNOSTICO,
   calcularIrrigacaoForrageira,
@@ -23,10 +28,8 @@ const AREA_MARCADA_KEY = 'taurinos:areaMarcadaHa';
 const VERSAO_ATUAL_NOME = '1.0.3';
 const VERSAO_ATUAL_CODE = 3;
 const VERSION_JSON_URLS = [
-  'https://raw.githubusercontent.com/Srgabriel6755/Taurinos-App/main/src/public/version.json',
   'https://raw.githubusercontent.com/Srgabriel6755/Taurinos-App/main/public/version.json',
-  './public/version.json',
-  '/src/public/version.json',
+  './version.json',
   '/version.json',
 ];
 
@@ -279,7 +282,7 @@ function ModuloRebanhoTelaCheia({
   const [leituraAtiva, setLeituraAtiva] = useState(true);
   const [desvioLinhasPct, setDesvioLinhasPct] = useState(0);
   const [balancoLateralPct, setBalancoLateralPct] = useState(0);
-  const [centroRastreioX, setCentroRastreioX] = useState(0.5);
+  const [, setCentroRastreioX] = useState(0.5);
   const [analiseCongelada, setAnaliseCongelada] = useState(null);
 
   const [identificacao, setIdentificacao] = useState('');
@@ -2010,6 +2013,7 @@ export default function App() {
 
   const [novaVersao, setNovaVersao] = useState(null);
   const [versaoAdiada, setVersaoAdiada] = useState(null);
+  const [notificacoesFechadas, setNotificacoesFechadas] = useState([]);
 
   const notificar = (mensagem, erro = false) => {
     if (!mensagem) return;
@@ -2051,13 +2055,30 @@ export default function App() {
     };
   }, [versaoAdiada]);
 
-  const handleAtualizarAgora = () => {
+  const handleAtualizarAgora = async () => {
     const url = String(novaVersao?.downloadUrl || novaVersao?.apkUrl || '').trim();
     if (url && !url.includes('link-do-seu-apk-ou-release')) {
       window.open(url, '_blank', 'noopener,noreferrer');
-    } else {
-      window.location.reload();
+      return;
     }
+
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg && reg.waiting) {
+          navigator.serviceWorker.addEventListener(
+            'controllerchange',
+            () => window.location.reload(),
+            { once: true }
+          );
+          reg.waiting.postMessage('ATUALIZAR');
+          return;
+        }
+      }
+    } catch {
+      // prossegue para recarregar
+    }
+    window.location.reload();
   };
 
   const handleAdiarAtualizacao = () => {
@@ -2318,6 +2339,33 @@ export default function App() {
     });
   }, [avisosPiquetes]);
 
+  const notificacoesAtivas = useMemo(() => {
+    const base = montarNotificacoesPadrao({
+      novaVersao,
+      piquetes: listaPiquetesExibicao,
+      rebanho,
+      manejos,
+    });
+    return base.filter((n) => !notificacoesFechadas.includes(n.id));
+  }, [novaVersao, listaPiquetesExibicao, rebanho, manejos, notificacoesFechadas]);
+
+  const handleAcaoNotificacao = (notif) => {
+    if (!notif) return;
+    if (notif.isAtualizacao) {
+      handleAtualizarAgora();
+      return;
+    }
+    if (notif.brinco) {
+      setBuscaBrincoPesagem(String(notif.brinco));
+    }
+    if (notif.animalId) {
+      setBrincoSelecionadoId(notif.animalId);
+    }
+    if (notif.destinoTela) {
+      zDT(notif.destinoTela);
+    }
+  };
+
   const resumoIrrigacao = useMemo(() => {
     const base = calcularIrrigacaoForrageira(
       normalizarNumero(areaIrrigacaoHa, 0),
@@ -2480,6 +2528,9 @@ export default function App() {
         setStatusPermissoes((prev) => ({ ...prev, alertas: 'Ativos no app' }));
       }
       dispararNotificacaoNativa({ id: 77, titulo: 'Taurinos · Alertas Ativados', corpo: 'Notificações de manejo e troca de piquete habilitadas.' });
+      if (notificacoesAtivas[0]) {
+        await dispararNotificacaoCelular(notificacoesAtivas[0]);
+      }
       notificar('Alertas de manejo configurados.');
     } catch {
       setStatusPermissoes((prev) => ({ ...prev, alertas: 'Ativos no app' }));
@@ -2935,6 +2986,14 @@ export default function App() {
         {telaNormalizada === 'Inicio' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '1080px' }}>
             {cabecalhoPadrao}
+
+            <CentralNotificacoesTaurinos
+              notificacoes={notificacoesAtivas}
+              onAcao={handleAcaoNotificacao}
+              onDescartar={(notif) =>
+                setNotificacoesFechadas((prev) => [...prev, notif.id])
+              }
+            />
 
             <div
               style={{
