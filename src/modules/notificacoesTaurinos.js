@@ -84,18 +84,120 @@ export function CentralNotificacoesTaurinos({
     return null;
   }
 
-  return (
-    <div
-      style={{
+  return React.createElement(
+    'div',
+    {
+      style: {
         display: 'flex',
         flexDirection: 'column',
         gap: '8px',
-      }}
-    >
-      {notificacoes.map((notif) => (
-        <div
-          key={notif.id}
-          style={{
+      },
+    },
+    notificacoes.map((notif) => {
+      const filhos = [
+        React.createElement(
+          'div',
+          { key: 'info', style: { minWidth: 0, flex: 1 } },
+          React.createElement(
+            'div',
+            {
+              style: {
+                fontSize: '13.5px',
+                fontWeight: 700,
+                color: notif.isAtualizacao ? '#14532d' : '#0f172a',
+              },
+            },
+            notif.titulo
+          ),
+          notif.mensagem
+            ? React.createElement(
+                'div',
+                {
+                  style: {
+                    fontSize: '12.5px',
+                    color: '#475569',
+                    marginTop: '2px',
+                    lineHeight: 1.4,
+                  },
+                },
+                notif.mensagem
+              )
+            : null
+        ),
+      ];
+
+      const botoes = [];
+      if (onAcao) {
+        botoes.push(
+          React.createElement(
+            'button',
+            {
+              key: 'acao',
+              type: 'button',
+              onClick: () => onAcao(notif),
+              style: {
+                background: '#15803d',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '7px 11px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              },
+            },
+            notif.isAtualizacao ? 'Atualizar' : 'Abrir'
+          )
+        );
+      }
+      if (onDescartar) {
+        botoes.push(
+          React.createElement(
+            'button',
+            {
+              key: 'fechar',
+              type: 'button',
+              'aria-label': 'Fechar notificação',
+              onClick: () => onDescartar(notif),
+              style: {
+                background: '#f8fafc',
+                color: '#475569',
+                border: '1px solid #cbd5e1',
+                borderRadius: '8px',
+                padding: '7px 9px',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              },
+            },
+            '✕'
+          )
+        );
+      }
+
+      if (botoes.length > 0) {
+        filhos.push(
+          React.createElement(
+            'div',
+            {
+              key: 'acoes',
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                flexShrink: 0,
+              },
+            },
+            botoes
+          )
+        );
+      }
+
+      return React.createElement(
+        'div',
+        {
+          key: notif.id,
+          style: {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -105,73 +207,10 @@ export function CentralNotificacoesTaurinos({
             background: notif.isAtualizacao ? '#f0fdf4' : '#ffffff',
             border: `1px solid ${notif.isAtualizacao ? '#86efac' : '#e2e8f0'}`,
             boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
-          }}
-        >
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div
-              style={{
-                fontSize: '13.5px',
-                fontWeight: 700,
-                color: notif.isAtualizacao ? '#14532d' : '#0f172a',
-              }}
-            >
-              {notif.titulo}
-            </div>
-            {notif.mensagem && (
-              <div
-                style={{
-                  fontSize: '12.5px',
-                  color: '#475569',
-                  marginTop: '2px',
-                  lineHeight: 1.4,
-                }}
-              >
-                {notif.mensagem}
-              </div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-            {onAcao && (
-              <button
-                type="button"
-                onClick={() => onAcao(notif)}
-                style={{
-                  background: '#15803d',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '7px 11px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {notif.isAtualizacao ? 'Atualizar' : 'Abrir'}
-              </button>
-            )}
-            {onDescartar && (
-              <button
-                type="button"
-                aria-label="Fechar notificação"
-                onClick={() => onDescartar(notif)}
-                style={{
-                  background: '#f8fafc',
-                  color: '#475569',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '8px',
-                  padding: '7px 9px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
+          },
+        },
+        filhos
+      );
+    })
   );
 }
