@@ -33,6 +33,44 @@ const VERSION_JSON_URLS = [
   '/version.json',
 ];
 
+async function aplicarAtualizacaoAutomatica() {
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      const nomesCache = await caches.keys();
+      await Promise.all(nomesCache.map((nome) => caches.delete(nome)));
+    }
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for (const reg of regs) {
+        await reg.update().catch(() => {});
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          reg.waiting.postMessage('ATUALIZAR');
+        }
+      }
+
+      await new Promise((resolve) => {
+        let resolvido = false;
+        const concluir = () => {
+          if (!resolvido) {
+            resolvido = true;
+            resolve();
+          }
+        };
+        navigator.serviceWorker.addEventListener('controllerchange', concluir, { once: true });
+        setTimeout(concluir, 800);
+      });
+    }
+  } catch {
+    // segue para recarregar mesmo se alguma API falhar
+  }
+
+  if (typeof window !== 'undefined') {
+    window.location.reload();
+  }
+}
+
 function lerEstadoSalvo() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -2029,11 +2067,12 @@ export default function App() {
     async function verificarAtualizacao() {
       for (const url of VERSION_JSON_URLS) {
         try {
-          const resp = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+          const sep = url.includes('?') ? '&' : '?';
+          const resp = await fetch(`${url}${sep}t=${Date.now()}`, { cache: 'no-store' });
           if (!resp.ok) continue;
           const dados = await resp.json();
           if (cancelado || !dados || typeof dados !== 'object') return;
-          const codeRemoto = Number(dados.versionCode || 0);
+          const codeRemoto = Number(dados.versionCode || dados.code || 0);
           const nomeRemoto = String(dados.versionName || dados.version || '').trim();
           const haNova =
             codeRemoto > VERSAO_ATUAL_CODE ||
@@ -2042,6 +2081,9 @@ export default function App() {
             const id = String(codeRemoto || nomeRemoto);
             if (!dados.obrigatoria && versaoAdiada === id) return;
             setNovaVersao(dados);
+            if (dados.autoReload === true || dados.obrigatoria === true) {
+              await aplicarAtualizacaoAutomatica();
+            }
           }
           return;
         } catch {
@@ -2062,23 +2104,7 @@ export default function App() {
       return;
     }
 
-    try {
-      if ('serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg && reg.waiting) {
-          navigator.serviceWorker.addEventListener(
-            'controllerchange',
-            () => window.location.reload(),
-            { once: true }
-          );
-          reg.waiting.postMessage('ATUALIZAR');
-          return;
-        }
-      }
-    } catch {
-      // prossegue para recarregar
-    }
-    window.location.reload();
+    await aplicarAtualizacaoAutomatica();
   };
 
   const handleAdiarAtualizacao = () => {
@@ -2678,7 +2704,7 @@ export default function App() {
             color: verdeAtivo,
           }}
         >
-          {poloNome} · v{VERSAO_ATUAL_NOME} · {perfilProdutor} · {especie === 'bovinos' ? 'Bovinos' : 'Ovinos'}
+          {poloNome} · v{VERSAO_ATUAL_NOME} (code {VERSAO_ATUAL_CODE}) · {perfilProdutor} · {especie === 'bovinos' ? 'Bovinos' : 'Ovinos'}
         </div>
         <h1
           style={{
