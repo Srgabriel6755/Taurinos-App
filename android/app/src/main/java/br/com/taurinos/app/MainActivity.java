@@ -6,7 +6,9 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
+        try {
+            registerPlugin(AppUpdaterPlugin.class);
+        } catch (Exception ignored) {}
     }
 }
