@@ -37,8 +37,6 @@ android {
     }
 }
 
-cd ~/taurinos && \
-cat << 'EOF' >> android/app/build.gradle
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
