@@ -1,3 +1,4 @@
+import { checkForUpdate, startInstall } from "./app-updater";
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
@@ -107,3 +108,17 @@ if (!rootElement) {
     );
   }
 }
+
+setTimeout(async () => {
+  const u = await checkForUpdate();
+  if (!u) return;
+  const querAtualizar = confirm(
+    `Nova versão ${u.versionName} disponível.\n\n${u.notes}\n\nAtualizar agora?`
+  );
+  if (querAtualizar) {
+    const iniciou = await startInstall(u);
+    if (!iniciou) {
+      alert('Permita "Instalar apps desconhecidos" para este app e toque em Atualizar novamente.');
+    }
+  }
+}, 4000);

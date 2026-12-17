@@ -1,3 +1,9 @@
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
 apply plugin: 'com.android.application'
 
 android {
@@ -7,8 +13,8 @@ android {
         applicationId "br.com.taurinos.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "1.0.6"
+        versionCode 10 + (System.getenv("GITHUB_RUN_NUMBER")?.toInteger() ?: 1)
+        versionName "1.0." + (10 + (System.getenv("GITHUB_RUN_NUMBER")?.toInteger() ?: 1))
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
@@ -16,10 +22,10 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file("taurinos.keystore")
-            storePassword System.getenv("KEYSTORE_STORE_PASSWORD") ?: ""
-            keyAlias System.getenv("KEYSTORE_KEY_ALIAS") ?: "taurinos-key"
-            keyPassword System.getenv("KEYSTORE_KEY_PASSWORD") ?: ""
+            storeFile file(System.getenv("ANDROID_KEYSTORE_PATH") ?: (keystoreProperties["storeFile"] ?: "upload-keystore.p12"))
+            storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: keystoreProperties["storePassword"]
+            keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: (keystoreProperties["keyAlias"] ?: "upload")
+            keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: keystoreProperties["keyPassword"]
         }
     }
     buildTypes {

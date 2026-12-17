@@ -1,7 +1,8 @@
 {
-  "versionName": "1.0.1",
-  "versionCode": 2,
-  "novidades": "Correção no App.jsx e integração de módulos.",
-  "downloadUrl": "https://link-do-seu-apk-ou-release",
-  "obrigatoria": false
+  "versionCode": 6,
+  "versionName": "1.0.6",
+  "obrigatoria": false,
+  "novidades": "Assinatura permanente e servidor independente",
+  "downloadUrl": "http://127.0.0.1:3333/apk/taurinos-v1.0.6.apk",
+  "publicadoEm": "2026-12-17"
 }

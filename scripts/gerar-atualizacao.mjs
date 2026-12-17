@@ -1,11 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const novaVersaoNome = (process.argv[2] || '').replace(/^v/i, '').trim();
-const novidadesTexto = (
-  process.argv[3] ||
-  'Melhorias de desempenho, estabilidade e novas ferramentas de manejo no Taurinos.'
-).trim();
+const novaVersaoNome = process.argv[2];
+const novidadesTexto = process.argv[3] || 'Melhorias de desempenho e correcoes gerais.';
 const obrigatoria = process.argv.includes('--obrigatoria');
 
 if (!novaVersaoNome) {
@@ -14,13 +11,15 @@ if (!novaVersaoNome) {
 }
 
 const raiz = process.cwd();
+const servidorUrl = (process.env.UPDATE_SERVER_URL || 'http://127.0.0.1:3333').replace(/\/$/, '');
+
 const caminhosVersion = [
   path.join(raiz, 'public', 'version.json'),
   path.join(raiz, 'src', 'public', 'version.json'),
   path.join(raiz, 'version.json'),
 ];
 
-let versionCodeAtual = 3;
+let versionCodeAtual = 5;
 for (const caminho of caminhosVersion) {
   if (fs.existsSync(caminho)) {
     try {
@@ -28,21 +27,19 @@ for (const caminho of caminhosVersion) {
       if (Number(atual.versionCode) >= versionCodeAtual) {
         versionCodeAtual = Number(atual.versionCode);
       }
-    } catch {
-      // ignora arquivo inválido
-    }
+    } catch {}
   }
 }
 
 const proximoCode = versionCodeAtual + 1;
-const repoUrl = 'https://github.com/Srgabriel6755/Taurinos-App';
+const nomeApk = `taurinos-v${novaVersaoNome}.apk`;
 
 const payload = {
   versionCode: proximoCode,
   versionName: novaVersaoNome,
   obrigatoria,
   novidades: novidadesTexto,
-  downloadUrl: `${repoUrl}/releases/download/v${novaVersaoNome}/taurinos-v${novaVersaoNome}.apk`,
+  downloadUrl: `${servidorUrl}/apk/${nomeApk}`,
   publicadoEm: new Date().toISOString().slice(0, 10),
 };
 
@@ -53,4 +50,32 @@ for (const caminho of caminhosVersion) {
   }
 }
 
-console.log('Nova versão gerada:', payload);
+const caminhoGradle = path.join(raiz, 'android', 'app', 'build.gradle');
+if (fs.existsSync(caminhoGradle)) {
+  let gradle = fs.readFileSync(caminhoGradle, 'utf8');
+  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${proximoCode}`);
+  gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${novaVersaoNome}"`);
+  fs.writeFileSync(caminhoGradle, gradle, "utf8");
+  console.log(`Atualizado: ${caminhoGradle} (versionCode ${proximoCode})`);
+}
+
+const caminhoAppJsx = path.join(raiz, 'src', 'App.jsx');
+if (fs.existsSync(caminhoAppJsx)) {
+  let appJsx = fs.readFileSync(caminhoAppJsx, 'utf8');
+  appJsx = appJsx.replace(/const VERSAO_ATUAL_NOME\s*=\s*'[^']+';/, `const VERSAO_ATUAL_NOME = '${novaVersaoNome}';`);
+  appJsx = appJsx.replace(/const VERSAO_ATUAL_CODE\s*=\s*\d+;/, `const VERSAO_ATUAL_CODE = ${proximoCode};`);
+  fs.writeFileSync(caminhoAppJsx, appJsx, "utf8");
+  console.log(`Atualizado: ${caminhoAppJsx} (VERSAO_ATUAL_CODE = ${proximoCode})`);
+}
+
+const apkGerado = path.join(raiz, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
+const pastaReleases = path.join(raiz, 'releases');
+if (!fs.existsSync(pastaReleases)) fs.mkdirSync(pastaReleases, { recursive: true });
+
+if (fs.existsSync(apkGerado)) {
+  const destinoApk = path.join(pastaReleases, nomeApk);
+  fs.copyFileSync(apkGerado, destinoApk);
+  console.log(`APK publicado no servidor: ${destinoApk}`);
+}
+
+console.log('\nNova versao pronta:', payload);
