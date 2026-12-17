@@ -31,6 +31,20 @@ public class AppUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getInstalledVersion(PluginCall call) {
+        Context context = getContext();
+        try {
+            String versionName = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionName;
+            JSObject result = new JSObject();
+            result.put("versionName", versionName);
+            call.resolve(result);
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            call.reject("Não foi possível ler a versão instalada", e);
+        }
+    }
+
+    @PluginMethod
     public void canInstall(PluginCall call) {
         JSObject ret = new JSObject();
         ret.put("allowed", podeInstalar());

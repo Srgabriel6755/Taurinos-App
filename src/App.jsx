@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import ClimaSincronizado from './components/ClimaSincronizado';
 import MapaGpsPasto from './components/MapaGpsPasto';
 import ModuloFrigorifico from './components/ModuloFrigorifico';
@@ -2063,6 +2064,8 @@ export default function App() {
   useEffect(() => () => avisoTimerRef.current && clearTimeout(avisoTimerRef.current), []);
 
   useEffect(() => {
+    // O APK usa o atualizador nativo do GitHub Releases.
+    if (Capacitor.isNativePlatform()) return;
     let cancelado = false;
     async function verificarAtualizacao() {
       for (const url of VERSION_JSON_URLS) {

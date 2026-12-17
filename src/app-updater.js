@@ -2,7 +2,6 @@ import { registerPlugin, Capacitor } from '@capacitor/core';
 
 const AppUpdater = registerPlugin('AppUpdater');
 const REPO = 'Srgabriel6755/Taurinos-App';
-const CURRENT_VERSION = "0.1.0";
 
 function isNewer(remote, local) {
   const r = remote.replace(/^v/, '').split('.').map(Number);
@@ -17,14 +16,16 @@ function isNewer(remote, local) {
 export async function checkForUpdate() {
   if (!Capacitor.isNativePlatform()) return null;
   try {
+    const { versionName } = await AppUpdater.getInstalledVersion();
+    if (!/^\d+\.\d+\.\d+$/.test(versionName)) return null;
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json' },
     });
     if (!res.ok) return null;
     const data = await res.json();
-    const apk = (data.assets || []).find((a) => a.name.endsWith('.apk'));
-    if (!apk || !data.tag_name) return null;
-    if (!isNewer(data.tag_name, CURRENT_VERSION)) return null;
+    if (!/^v\d+\.\d+\.\d+$/.test(data.tag_name)) return null;
+    const apk = (data.assets || []).find((a) => a.name === `taurinos-${data.tag_name}.apk`);
+    if (!apk || !isNewer(data.tag_name, versionName)) return null;
     return {
       versionName: data.tag_name,
       notes: data.body || 'Nova atualização disponível.',

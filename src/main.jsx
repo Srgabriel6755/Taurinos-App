@@ -116,9 +116,14 @@ setTimeout(async () => {
     `Nova versão ${u.versionName} disponível.\n\n${u.notes}\n\nAtualizar agora?`
   );
   if (querAtualizar) {
-    const iniciou = await startInstall(u);
-    if (!iniciou) {
-      alert('Permita "Instalar apps desconhecidos" para este app e toque em Atualizar novamente.');
+    try {
+      const iniciou = await startInstall(u);
+      if (!iniciou) {
+        alert('Permita "Instalar apps desconhecidos" para o Taurinos e reabra o app para tentar novamente.');
+      }
+    } catch (err) {
+      console.error('Falha na atualização do Taurinos', err);
+      alert('Não foi possível iniciar a atualização. O Taurinos continua disponível.');
     }
   }
 }, 4000);
