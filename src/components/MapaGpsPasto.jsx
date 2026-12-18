@@ -1011,22 +1011,6 @@ export default function MapaGpsPasto({
   });
   const [uaHaAlvo, setUaHaAlvo] = useState('10');
   const [cicloPiqueteInfo, setCicloPiqueteInfo] = useState(() => lerCicloPiquete());
-
-  useEffect(() => {
-    const num = parseInt(String(diasOcupacaoPiquete || "").replace(/\D/g, ""), 10);
-    if (num > 0) {
-      agendarTrocaPiquete(num, {
-        reiniciarInicio: false,
-        quantidadeGado: typeof quantidadeGadoRotacionado !== "undefined" ? quantidadeGadoRotacionado : "",
-        totalPiquetes: typeof qtdPiquetesDesejada !== "undefined" ? qtdPiquetesDesejada : ""
-      }).then((info) => {
-        if (info) setCicloPiqueteInfo(info);
-      });
-    } else {
-      agendarTrocaPiquete(0).then(() => setCicloPiqueteInfo(null));
-    }
-  }, [diasOcupacaoPiquete]);
-
   const [diasOcupacaoPiquete, setDiasOcupacaoPiquete] = useState(() =>
     String(toNum(pasto?.diasOcupacao, 3) || 3)
   );
@@ -2245,6 +2229,21 @@ export default function MapaGpsPasto({
   const handleCentralizarGps = () => {
     obterPosicaoGps({ centralizarMapa: true, notificarSucesso: true });
   };
+
+  useEffect(() => {
+    const num = parseInt(String(diasOcupacaoPiquete || "").replace(/\D/g, ""), 10);
+    if (num > 0) {
+      agendarTrocaPiquete(num, {
+        reiniciarInicio: false,
+        quantidadeGado: typeof quantidadeGadoRotacionado !== "undefined" ? quantidadeGadoRotacionado : "",
+        totalPiquetes: typeof qtdPiquetesDesejada !== "undefined" ? qtdPiquetesDesejada : ""
+      }).then((info) => {
+        if (info) setCicloPiqueteInfo(info);
+      });
+    } else {
+      agendarTrocaPiquete(0).then(() => setCicloPiqueteInfo(null));
+    }
+  }, [diasOcupacaoPiquete]);
 
   return (
     <div
