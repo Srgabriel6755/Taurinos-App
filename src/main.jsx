@@ -1,3 +1,5 @@
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { sincronizarCalendarioVacinacao } from "./services/calendarioVacinacao";
 import { checkForUpdate, startInstall } from "./app-updater";
 import React from 'react';
 import ReactDOM from 'react-dom/client';
@@ -127,3 +129,16 @@ setTimeout(async () => {
     }
   }
 }, 4000);
+
+if (typeof window !== "undefined") {
+  LocalNotifications.addListener("localNotificationActionPerformed", (evento) => {
+    const extra = evento?.notification?.extra || {};
+    if (extra.acao === "abrir_calendario_vacinacao") {
+      window.dispatchEvent(new CustomEvent("taurinos:abrir-calendario-vacinacao"));
+    }
+  }).catch(() => {});
+
+  setTimeout(() => {
+    sincronizarCalendarioVacinacao().catch(() => {});
+  }, 6500);
+}

@@ -1,3 +1,4 @@
+import { lerCalendarioLocal, sincronizarCalendarioVacinacao } from "./services/calendarioVacinacao";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import ClimaSincronizado from './components/ClimaSincronizado';
@@ -334,6 +335,26 @@ function ModuloRebanhoTelaCheia({
   );
   const [vacinou, setVacinou] = useState('nao');
   const [nomeVacina, setNomeVacina] = useState('');
+  const [menuVacinaAberto, setMenuVacinaAberto] = useState(false);
+  const [calendarioVacinaAberto, setCalendarioVacinaAberto] = useState(false);
+  const [calendarioSanitario, setCalendarioSanitario] = useState(() => lerCalendarioLocal());
+  const [atualizandoCalendario, setAtualizandoCalendario] = useState(false);
+
+  useEffect(() => {
+    const abrir = () => setCalendarioVacinaAberto(true);
+    window.addEventListener("taurinos:abrir-calendario-vacinacao", abrir);
+    return () => window.removeEventListener("taurinos:abrir-calendario-vacinacao", abrir);
+  }, []);
+
+  async function atualizarCalendarioAgora() {
+    setAtualizandoCalendario(true);
+    try {
+      const res = await sincronizarCalendarioVacinacao({ forcarAviso: false });
+      if (res && res.dados) setCalendarioSanitario(res.dados);
+    } finally {
+      setAtualizandoCalendario(false);
+    }
+  }
   const [observacoes, setObservacoes] = useState('');
   const [busca, setBusca] = useState('');
 
@@ -1186,7 +1207,64 @@ function ModuloRebanhoTelaCheia({
             </div>
 
             <div>
-              <label style={rotuloEstilo}>Vacinado:</label>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", position: "relative" }}>
+                  <label style={rotuloEstilo}>Vacinado:</label>
+                  <button
+                    type="button"
+                    onClick={() => setMenuVacinaAberto((prev) => !prev)}
+                    aria-label="Opções de vacinação"
+                    style={{
+                      background: "transparent",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "8px",
+                      padding: "2px 10px",
+                      fontSize: "18px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      color: "#0f172a"
+                    }}
+                  >
+                    ⋮
+                  </button>
+                  {menuVacinaAberto && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        right: 0,
+                        top: "32px",
+                        zIndex: 50,
+                        background: "#ffffff",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "10px",
+                        boxShadow: "0 10px 25px rgba(15,23,42,0.16)",
+                        minWidth: "225px",
+                        overflow: "hidden"
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuVacinaAberto(false);
+                          setCalendarioVacinaAberto(true);
+                          atualizarCalendarioAgora();
+                        }}
+                        style={{
+                          width: "100%",
+                          textAlign: "left",
+                          padding: "12px 14px",
+                          background: "#ffffff",
+                          border: "none",
+                          fontSize: "14px",
+                          fontWeight: 600,
+                          color: "#0f172a",
+                          cursor: "pointer"
+                        }}
+                      >
+                        📅 Calendário de vacinação
+                      </button>
+                    </div>
+                  )}
+                </div>
               <select
                 value={vacinou}
                 onChange={(e) => {
@@ -3758,6 +3836,108 @@ export default function App() {
         setRelevo={setRelevo}
         apiKeyOpenTopography={apiKeyOpenTopography}
       />
-    </div>
+    
+      {calendarioVacinaAberto && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.65)",
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px"
+          }}
+        >
+          <div
+            style={{
+              background: "#ffffff",
+              borderRadius: "16px",
+              width: "100%",
+              maxWidth: "540px",
+              maxHeight: "86vh",
+              overflowY: "auto",
+              padding: "18px",
+              boxShadow: "0 20px 40px rgba(0,0,0,0.25)"
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "18px", color: "#0f172a" }}>Calendário de Vacinação Bovina</h3>
+                <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#64748b" }}>
+                  Vacinas fixas (MAPA/OESAs) e dinâmicas (varredura mensal)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCalendarioVacinaAberto(false)}
+                style={{
+                  border: "1px solid #cbd5e1",
+                  background: "#f8fafc",
+                  borderRadius: "8px",
+                  padding: "6px 12px",
+                  fontWeight: 700,
+                  cursor: "pointer"
+                }}
+              >
+                Fechar
+              </button>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", background: "#f1f5f9", padding: "8px 12px", borderRadius: "10px" }}>
+              <span style={{ fontSize: "12px", color: "#334155" }}>
+                Atualizado: <strong>{calendarioSanitario?.versao || "Hoje"}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={atualizarCalendarioAgora}
+                disabled={atualizandoCalendario}
+                style={{
+                  background: "#15803d",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "8px",
+                  padding: "6px 12px",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                {atualizandoCalendario ? "Verificando..." : "Verificar agora"}
+              </button>
+            </div>
+
+            <h4 style={{ margin: "0 0 8px", fontSize: "14px", color: "#15803d" }}>🔒 Vacinas Fixas (Obrigatórias)</h4>
+            {(calendarioSanitario?.vacinas || []).filter((v) => v.tipo === "fixa").map((v) => (
+              <div key={v.id} style={{ border: "1px solid #bbf7d0", background: "#f0fdf4", borderRadius: "12px", padding: "12px", marginBottom: "10px" }}>
+                <div style={{ fontWeight: 700, fontSize: "15px", color: "#14532d" }}>{v.nome}</div>
+                <div style={{ fontSize: "13px", color: "#1e293b", marginTop: "6px" }}>
+                  <strong>Data / Período:</strong> {v.dataInicio}
+                </div>
+                <div style={{ fontSize: "13px", color: "#334155", marginTop: "4px" }}>
+                  <strong>Motivo:</strong> {v.motivo}
+                </div>
+                <div style={{ fontSize: "11px", color: "#64748b", marginTop: "6px" }}>Fonte: {v.fonte}</div>
+              </div>
+            ))}
+
+            <h4 style={{ margin: "14px 0 8px", fontSize: "14px", color: "#b45309" }}>🔄 Vacinas Dinâmicas & Campanhas Recentes</h4>
+            {(calendarioSanitario?.vacinas || []).filter((v) => v.tipo !== "fixa").map((v) => (
+              <div key={v.id} style={{ border: "1px solid #fde68a", background: "#fffbeb", borderRadius: "12px", padding: "12px", marginBottom: "10px" }}>
+                <div style={{ fontWeight: 700, fontSize: "15px", color: "#78350f" }}>{v.nome}</div>
+                <div style={{ fontSize: "13px", color: "#1e293b", marginTop: "6px" }}>
+                  <strong>Data de início:</strong> {v.dataInicio}
+                </div>
+                <div style={{ fontSize: "13px", color: "#334155", marginTop: "4px" }}>
+                  <strong>Motivo:</strong> {v.motivo}
+                </div>
+                <div style={{ fontSize: "11px", color: "#64748b", marginTop: "6px" }}>Fonte: {v.fonte}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+</div>
   );
 }

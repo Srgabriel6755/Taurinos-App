@@ -1,0 +1,34 @@
+name: Varredura Mensal de Vacinação Bovina
+
+on:
+  schedule:
+    - cron: '0 11 1,10,15 * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/varrer-vacinas.mjs'
+
+permissions:
+  contents: write
+
+jobs:
+  varrer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Varrer notícias e calendários de vacinação
+        run: node scripts/varrer-vacinas.mjs
+      - name: Publicar atualização se houver novidade
+        run: |
+          if [ -n "$(git status --porcelain public/calendario-vacinacao.json)" ]; then
+            git config user.name "Taurinos Bot"
+            git config user.email "bot@taurinos.app"
+            git add public/calendario-vacinacao.json
+            git commit -m "chore(sanidade): atualizar calendário de vacinação bovina"
+            git push
+          else
+            echo "Sem novidades na varredura."
+          fi

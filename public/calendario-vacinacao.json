@@ -1,0 +1,34 @@
+{
+  "versao": "2026-12-18",
+  "atualizadoEm": "2026-12-18T14:15:24.936Z",
+  "assinatura": "fixa-brucelose-1:Brucelose (B19 ou RB51):1º Semestre: 01/01 a 30/06 (comprovação até 10/07) | 2º Semestre: 01/07 a 31/12 (comprovação até 10/01)|fixa-raiva-foco:Raiva dos Herbívoros:Conforme portaria estadual da área de foco (reforço anual ou em 30 dias para primovacinados)|din-clostridiose-manejo:Clostridioses e Botulismo (Manejo Dinâmico):Recomendado na desmama / entrada das águas e seca",
+  "vacinas": [
+    {
+      "id": "fixa-brucelose-1",
+      "nome": "Brucelose (B19 ou RB51)",
+      "tipo": "fixa",
+      "motivo": "Obrigatória nacionalmente (MAPA / OESAs) para fêmeas bovinas e bubalinas de 3 a 8 meses em dose única, com comprovação semestral obrigatória junto à defesa sanitária estadual.",
+      "dataInicio": "1º Semestre: 01/01 a 30/06 (comprovação até 10/07) | 2º Semestre: 01/07 a 31/12 (comprovação até 10/01)",
+      "dataReferencia": "2026-07-01",
+      "fonte": "MAPA / OESAs (Regra Permanente)"
+    },
+    {
+      "id": "fixa-raiva-foco",
+      "nome": "Raiva dos Herbívoros",
+      "tipo": "fixa",
+      "motivo": "Obrigatória em municípios e áreas de foco/perifoco definidas pelas Agências Estaduais (IAGRO, INDEA, ADAPAR, Agrodefesa) para controle da raiva transmitida por morcegos hematófagos.",
+      "dataInicio": "Conforme portaria estadual da área de foco (reforço anual ou em 30 dias para primovacinados)",
+      "dataReferencia": "2026-05-15",
+      "fonte": "OESAs / MAPA"
+    },
+    {
+      "id": "din-clostridiose-manejo",
+      "nome": "Clostridioses e Botulismo (Manejo Dinâmico)",
+      "tipo": "dinamica",
+      "motivo": "Prevenção de mortes súbitas em bezerros e animais em recria/engorda (dose aos 3–4 meses com reforço em 30 dias e reforço anual conforme desafio da fazenda).",
+      "dataInicio": "Recomendado na desmama / entrada das águas e seca",
+      "dataReferencia": "2026-04-10",
+      "fonte": "Protocolo Técnico Pecuário"
+    }
+  ]
+}
