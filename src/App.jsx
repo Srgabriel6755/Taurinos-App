@@ -2174,7 +2174,8 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
   }
 }
 
-export default function App() {  const [telaAtiva, setTelaAtiva] = useState(() => {
+export default function App() {
+  const [onboardingConcluido,setOnboardingConcluido]=useState(()=>{try{return Boolean(JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1")||"{}").concluido);}catch{return false;}});  const [telaAtiva, setTelaAtiva] = useState(() => {
     const t = salvo?.telaAtiva;
     const validas = [
       'Inicio',
@@ -2195,56 +2196,6 @@ export default function App() {  const [telaAtiva, setTelaAtiva] = useState(() =
     ];
     return validas.includes(t) ? t : 'Inicio';
   });
-
-  // Garante início 0 km oficial na primeira abertura desta versão (preservando dados após concluir o questionário)
-  const [onboardingConcluido, setOnboardingConcluido] = useState(() => {
-    try {
-      const oficial = localStorage.getItem("taurinos_onboarding_oficial_v1");
-      if (oficial) {
-        const parsed = JSON.parse(oficial);
-        return Boolean(parsed && parsed.concluido);
-      }
-      // Limpar dados antigos de demonstração apenas na primeira inicialização 0 km
-      const chavesParaLimpar = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && !k.includes("calendario_vacinacao") && !k.includes("ciclo_piquete")) {
-          chavesParaLimpar.push(k);
-        }
-      }
-      chavesParaLimpar.forEach((k) => localStorage.removeItem(k));
-    } catch {}
-    return false;
-  });
-  const [etapaOnboarding, setEtapaOnboarding] = useState(1);
-  const [onbNome, setOnbNome] = useState("");
-  const [onbGmail, setOnbGmail] = useState("");
-  const [onbPropriedade, setOnbPropriedade] = useState("");
-  const [onbPorte, setOnbPorte] = useState("Pequena propriedade");
-  const [onbCriacao, setOnbCriacao] = useState("bovinos");
-  const [produtorGmail, setProdutorGmail] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}").gmail || "";
-    } catch { return ""; }
-  });
-  const [variaveisPropriedade, setVariaveisPropriedade] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}").variaveis || ["Corte", "Pastejo Rotacionado"];
-    } catch { return ["Corte", "Pastejo Rotacionado"]; }
-  });
-
-  const salvo = useMemo(() => lerEstadoSalvo(), []);
-  const avisoTimerRef = useRef(null);
-  const avisosEnviadosRef = useRef(new Set());
-
-  const apiKeyOpenTopography = useMemo(() => {
-    try {
-      return (import.meta && import.meta.env && import.meta.env.VITE_OPENTOPOGRAPHY_API_KEY) || '';
-    } catch {
-      return '';
-    }
-  }, []);
-
 
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : true
@@ -3016,20 +2967,7 @@ export default function App() {  const [telaAtiva, setTelaAtiva] = useState(() =
     return itens.slice(0, 4);
   }, [manejos, lancamentos]);
 
-useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "null");
-      if (saved && saved.concluido) {
-        if (saved.nome && typeof setProdutorNome === "function") setProdutorNome(saved.nome);
-        if (saved.propriedade && typeof setPoloNome === "function") setPoloNome(saved.propriedade);
-        if (saved.porte && typeof setPerfilProdutor === "function") setPerfilProdutor(saved.porte);
-        if (saved.criacao && typeof setEspecie === "function") setEspecie(saved.criacao);
-        if (saved.gmail) setProdutorGmail(saved.gmail);
-      }
-    } catch {}
-  }, []);
-
-  if (!onboardingConcluido) {
+  function TelaOnboarding(){const [etapaOnboarding,setEtapaOnboarding]=useState(1);const [onbNome,setOnbNome]=useState("");const [onbGmail,setOnbGmail]=useState("");const [onbPropriedade,setOnbPropriedade]=useState("");const [onbPorte,setOnbPorte]=useState("Pequena propriedade");const [onbCriacao,setOnbCriacao]=useState("bovinos");if (!onboardingConcluido) {
     const finalizarQuestionario = () => {
       const nomeFinal = onbNome.trim() || "Produtor";
       const gmailFinal = onbGmail.trim();
@@ -3333,6 +3271,9 @@ useEffect(() => {
       </div>
     );
   }
+
+  return null;}
+  if(!onboardingConcluido)return <TelaOnboarding/>;
 
   return (
     <div
