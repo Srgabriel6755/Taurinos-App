@@ -1,3 +1,4 @@
+import { agendarTrocaPiquete, lerCicloPiquete } from "../services/notificacaoPiquete";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const R = 6378137;
@@ -1009,6 +1010,23 @@ export default function MapaGpsPasto({
     return String(Math.round(mediaRebanho || toNum(pasto?.pesoMedioKg, 450)));
   });
   const [uaHaAlvo, setUaHaAlvo] = useState('10');
+  const [cicloPiqueteInfo, setCicloPiqueteInfo] = useState(() => lerCicloPiquete());
+
+  useEffect(() => {
+    const num = parseInt(String(diasOcupacaoPiquete || "").replace(/\D/g, ""), 10);
+    if (num > 0) {
+      agendarTrocaPiquete(num, {
+        reiniciarInicio: false,
+        quantidadeGado: typeof quantidadeGadoRotacionado !== "undefined" ? quantidadeGadoRotacionado : "",
+        totalPiquetes: typeof qtdPiquetesDesejada !== "undefined" ? qtdPiquetesDesejada : ""
+      }).then((info) => {
+        if (info) setCicloPiqueteInfo(info);
+      });
+    } else {
+      agendarTrocaPiquete(0).then(() => setCicloPiqueteInfo(null));
+    }
+  }, [diasOcupacaoPiquete]);
+
   const [diasOcupacaoPiquete, setDiasOcupacaoPiquete] = useState(() =>
     String(toNum(pasto?.diasOcupacao, 3) || 3)
   );
@@ -3628,6 +3646,55 @@ export default function MapaGpsPasto({
                       }}
                     />
                   </div>
+                {cicloPiqueteInfo && Number(diasOcupacaoPiquete) > 0 && (
+                  <div
+                    style={{
+                      gridColumn: "1 / -1",
+                      marginTop: "6px",
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      background: "#ecfdf5",
+                      border: "1px solid #a7f3d0",
+                      fontSize: "12px",
+                      color: "#065f46",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      flexWrap: "wrap"
+                    }}
+                  >
+                    <span>
+                      🔔 Alerta de troca agendado para o <strong>{cicloPiqueteInfo.dias}º dia</strong> (
+                      {new Date(cicloPiqueteInfo.proximaTrocaMs).toLocaleDateString("pt-BR")} às{" "}
+                      {new Date(cicloPiqueteInfo.proximaTrocaMs).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        agendarTrocaPiquete(diasOcupacaoPiquete, {
+                          reiniciarInicio: true,
+                          quantidadeGado: typeof quantidadeGadoRotacionado !== "undefined" ? quantidadeGadoRotacionado : "",
+                          totalPiquetes: typeof qtdPiquetesDesejada !== "undefined" ? qtdPiquetesDesejada : ""
+                        }).then((info) => {
+                          if (info) setCicloPiqueteInfo(info);
+                        });
+                      }}
+                      style={{
+                        background: "#059669",
+                        color: "#ffffff",
+                        border: "none",
+                        borderRadius: "6px",
+                        padding: "5px 9px",
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        cursor: "pointer"
+                      }}
+                    >
+                      Troquei agora (reiniciar)
+                    </button>
+                  </div>
+                )}
                 </div>
               )}
 
