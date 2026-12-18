@@ -7,7 +7,10 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
-    "release:nova": "node scripts/gerar-atualizacao.mjs"
+    "release:nova": "node scripts/gerar-atualizacao.mjs",
+    "robo": "node robo-taurinos.cjs",
+    "servidor": "node robo-taurinos.cjs && node servidor-taurinos.cjs",
+    "publicar": "node robo-taurinos.cjs && npx cap sync android && git add -A && git commit -m \"chore(taurinos): atualizacao auditada pelo robo\" && git push origin main"
   },
   "dependencies": {
     "@capacitor-community/bluetooth-le": "^8.4.0",

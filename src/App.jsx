@@ -1,3 +1,4 @@
+import MonitoramentoBrincos from "./MonitoramentoBrincos";
 import { lerCalendarioLocal, sincronizarCalendarioVacinacao } from "./services/calendarioVacinacao";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
@@ -3105,6 +3106,7 @@ export default function App() {
       titulo: 'PECUÁRIA & MANEJO',
       itens: [
         { id: 'Rebanho', label: 'Rebanho' },
+    { id: "monitoramento", rotulo: "Rastreamento", icone: "📡" },
         { id: 'Pesagem', label: 'Pesagem' },
         { id: 'Vacinação', label: 'Sanidade' },
         { id: 'Frigorífico', label: 'Frigorífico' },
@@ -3332,6 +3334,8 @@ export default function App() {
     });
     return itens.slice(0, 4);
   }, [manejos, lancamentos]);
+
+  useEffect(()=>{const t=setTimeout(()=>{try{fetch("http://localhost:8080/api/cofre/sincronizar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({onboarding:JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1")||"{}"),estado:JSON.parse(localStorage.getItem("taurinos_estado_v1")||"{}")})}).catch(()=>{});}catch{}},1200);return()=>clearTimeout(t);});
 
   return (
     <div
@@ -3909,7 +3913,11 @@ export default function App() {
           />
         )}
 
-        {telaNormalizada === 'Pesagem' && (
+        
+      {telaNormalizada === 'monitoramento' && (
+        <MonitoramentoBrincos animais={typeof rebanho !== 'undefined' ? rebanho : []} piquetes={typeof piquetes !== 'undefined' ? piquetes : []} mapa={typeof mapa !== 'undefined' ? mapa : {}} pasto={typeof pasto !== 'undefined' ? pasto : {}} coordsAtuais={typeof coordsAtuais !== 'undefined' ? coordsAtuais : []} />
+      )}
+      {telaNormalizada === 'Pesagem' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
@@ -4389,8 +4397,7 @@ export default function App() {
                   <span>Alertas ({statusPermissoes.alertas})</span>
                 </button>
               </div>
-            </div>
-          </div>
+            </div></div>
         )}
       </main>
 

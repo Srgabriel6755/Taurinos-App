@@ -26,3 +26,6 @@ dist-ssr
 *.p12
 *.b64
 android/local.properties
+
+.chave_mestra_robo
+cofre_taurinos.enc
