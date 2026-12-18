@@ -2566,7 +2566,7 @@ export default function App() {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : true
   );
-  const [menuRecolhido, setMenuRecolhido] = useState(false);
+  const [menuRecolhido, setMenuRecolhido] = useState(true);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 768);
@@ -3197,7 +3197,7 @@ export default function App() {
   };
 
   const sidebarAbertaNoMobile = isMobile && !menuRecolhido;
-  const larguraSidebar = isMobile ? (menuRecolhido ? 52 : 186) : menuRecolhido ? 64 : 232;
+  const larguraSidebar = isMobile ? (menuRecolhido ? 46 : 142) : menuRecolhido ? 64 : 210;
 
   const cabecalhoPadrao = (
     <div
