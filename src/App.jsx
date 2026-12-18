@@ -2175,7 +2175,16 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
 }
 
 export default function App() {
-    const [telaAtiva, setTelaAtiva] = useState(() => {
+    const salvo = (() => {
+    try {
+      const bruto = localStorage.getItem("taurinos_dados_v1") || localStorage.getItem("taurinos_state");
+      return bruto ? JSON.parse(bruto) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [telaAtiva, setTelaAtiva] = useState(() => {
     const t = salvo?.telaAtiva;
     const validas = [
       'Inicio',
