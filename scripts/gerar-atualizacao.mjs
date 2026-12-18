@@ -39,7 +39,7 @@ const payload = {
   versionName: novaVersaoNome,
   obrigatoria,
   novidades: novidadesTexto,
-  downloadUrl: `${servidorUrl}/apk/${nomeApk}`,
+  downloadUrl: "https://github.com/Srgabriel6755/Taurinos-App/releases/latest",
   publicadoEm: new Date().toISOString().slice(0, 10),
 };
 

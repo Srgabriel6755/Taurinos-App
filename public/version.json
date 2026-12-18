@@ -1,8 +1,8 @@
 {
-  "versionCode": 6,
-  "versionName": "1.0.6",
+  "versionCode": 7,
+  "versionName": "0.2.0",
   "obrigatoria": false,
-  "novidades": "Assinatura permanente e servidor independente",
-  "downloadUrl": "http://127.0.0.1:3333/apk/taurinos-v1.0.6.apk",
-  "publicadoEm": "2026-12-17"
+  "novidades": "Modulo de Rastreamento por piquete e cartao clinico 2x2",
+  "downloadUrl": "https://github.com/Srgabriel6755/Taurinos-App/releases/latest",
+  "publicadoEm": "2026-12-18"
 }

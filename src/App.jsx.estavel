@@ -28,8 +28,8 @@ import {
 
 const STORAGE_KEY = 'taurinos:app_state_v2';
 const AREA_MARCADA_KEY = 'taurinos:areaMarcadaHa';
-const VERSAO_ATUAL_NOME = '1.0.6';
-const VERSAO_ATUAL_CODE = 6;
+const VERSAO_ATUAL_NOME = '0.2.0';
+const VERSAO_ATUAL_CODE = 7;
 const VERSION_JSON_URLS = [
   'http://127.0.0.1:3333/version.json',
   './version.json',
