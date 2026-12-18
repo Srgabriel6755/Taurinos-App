@@ -916,6 +916,324 @@ function ModuloRebanhoTelaCheia({
     outline: 'none',
   };
 
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "null");
+      if (saved && saved.concluido) {
+        if (saved.nome && typeof setProdutorNome === "function") setProdutorNome(saved.nome);
+        if (saved.propriedade && typeof setPoloNome === "function") setPoloNome(saved.propriedade);
+        if (saved.porte && typeof setPerfilProdutor === "function") setPerfilProdutor(saved.porte);
+        if (saved.criacao && typeof setEspecie === "function") setEspecie(saved.criacao);
+        if (saved.gmail) setProdutorGmail(saved.gmail);
+      }
+    } catch {}
+  }, []);
+
+  if (!onboardingConcluido) {
+    const finalizarQuestionario = () => {
+      const nomeFinal = onbNome.trim() || "Produtor";
+      const gmailFinal = onbGmail.trim();
+      const propFinal = onbPropriedade.trim() || "Minha Propriedade";
+      const dadosOficiais = {
+        concluido: true,
+        nome: nomeFinal,
+        gmail: gmailFinal,
+        propriedade: propFinal,
+        porte: onbPorte,
+        criacao: onbCriacao,
+        variaveis: ["Corte", "Pastejo Rotacionado"],
+        criadoEm: new Date().toISOString()
+      };
+      try {
+        localStorage.setItem("taurinos_onboarding_oficial_v1", JSON.stringify(dadosOficiais));
+      } catch {}
+      if (typeof setProdutorNome === "function") setProdutorNome(nomeFinal);
+      if (typeof setPoloNome === "function") setPoloNome(propFinal);
+      if (typeof setPerfilProdutor === "function") setPerfilProdutor(onbPorte);
+      if (typeof setEspecie === "function") setEspecie(onbCriacao);
+      setProdutorGmail(gmailFinal);
+      setOnboardingConcluido(true);
+    };
+
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          background: "linear-gradient(180deg, #f0fdf4 0%, #f8fafc 100%)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "20px",
+          fontFamily: "system-ui, -apple-system, sans-serif"
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            maxWidth: "440px",
+            background: "#ffffff",
+            borderRadius: "20px",
+            padding: "24px",
+            boxShadow: "0 16px 36px rgba(15, 23, 42, 0.10)",
+            border: "1px solid #dcfce7"
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+            <span style={{ fontSize: "12px", fontWeight: 800, color: "#15803d", letterSpacing: "0.06em" }}>
+              TAURINOS • CONFIGURAÇÃO INICIAL
+            </span>
+            <span style={{ fontSize: "12px", fontWeight: 700, color: "#64748b" }}>
+              Etapa {etapaOnboarding} de 3
+            </span>
+          </div>
+
+          <div style={{ display: "flex", gap: "6px", marginBottom: "22px" }}>
+            {[1, 2, 3].map((n) => (
+              <div
+                key={n}
+                style={{
+                  flex: 1,
+                  height: "6px",
+                  borderRadius: "999px",
+                  background: n <= etapaOnboarding ? "#15803d" : "#e2e8f0"
+                }}
+              />
+            ))}
+          </div>
+
+          {etapaOnboarding === 1 && (
+            <div>
+              <h2 style={{ margin: "0 0 6px", fontSize: "22px", color: "#0f172a" }}>Bem-vindo ao Taurinos</h2>
+              <p style={{ margin: "0 0 18px", fontSize: "13px", color: "#64748b" }}>
+                Informe seus dados para personalizar o sistema de gestão da sua fazenda.
+              </p>
+
+              <label style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#1e293b", marginBottom: "6px" }}>
+                Seu Nome
+              </label>
+              <input
+                type="text"
+                value={onbNome}
+                onChange={(e) => setOnbNome(e.target.value)}
+                placeholder=""
+                style={{
+                  width: "100%",
+                  padding: "12px",
+                  borderRadius: "10px",
+                  border: "1px solid #cbd5e1",
+                  fontSize: "15px",
+                  marginBottom: "14px",
+                  boxSizing: "border-box"
+                }}
+              />
+
+              <label style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#1e293b", marginBottom: "6px" }}>
+                Seu Gmail
+              </label>
+              <input
+                type="email"
+                value={onbGmail}
+                onChange={(e) => setOnbGmail(e.target.value)}
+                placeholder=""
+                style={{
+                  width: "100%",
+                  padding: "12px",
+                  borderRadius: "10px",
+                  border: "1px solid #cbd5e1",
+                  fontSize: "15px",
+                  marginBottom: "22px",
+                  boxSizing: "border-box"
+                }}
+              />
+
+              <button
+                type="button"
+                disabled={!onbNome.trim()}
+                onClick={() => setEtapaOnboarding(2)}
+                style={{
+                  width: "100%",
+                  padding: "14px",
+                  borderRadius: "12px",
+                  border: "none",
+                  background: onbNome.trim() ? "#15803d" : "#94a3b8",
+                  color: "#ffffff",
+                  fontSize: "16px",
+                  fontWeight: 700,
+                  cursor: onbNome.trim() ? "pointer" : "not-allowed"
+                }}
+              >
+                Próximo →
+              </button>
+            </div>
+          )}
+
+          {etapaOnboarding === 2 && (
+            <div>
+              <h2 style={{ margin: "0 0 6px", fontSize: "22px", color: "#0f172a" }}>Sua Propriedade</h2>
+              <p style={{ margin: "0 0 18px", fontSize: "13px", color: "#64748b" }}>
+                Qual o nome da propriedade e o porte atual da operação?
+              </p>
+
+              <label style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#1e293b", marginBottom: "6px" }}>
+                Nome da Propriedade
+              </label>
+              <input
+                type="text"
+                value={onbPropriedade}
+                onChange={(e) => setOnbPropriedade(e.target.value)}
+                placeholder=""
+                style={{
+                  width: "100%",
+                  padding: "12px",
+                  borderRadius: "10px",
+                  border: "1px solid #cbd5e1",
+                  fontSize: "15px",
+                  marginBottom: "16px",
+                  boxSizing: "border-box"
+                }}
+              />
+
+              <label style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#1e293b", marginBottom: "8px" }}>
+                Porte da Propriedade
+              </label>
+              <div style={{ display: "grid", gap: "8px", marginBottom: "22px" }}>
+                {[
+                  { valor: "Pequena propriedade", desc: "Operação familiar ou área compacta" },
+                  { valor: "Média propriedade", desc: "Múltiplos lotes e divisões de pasto" },
+                  { valor: "Grande propriedade", desc: "Alta escala, retiros e gestão intensiva" }
+                ].map((item) => (
+                  <button
+                    key={item.valor}
+                    type="button"
+                    onClick={() => setOnbPorte(item.valor)}
+                    style={{
+                      textAlign: "left",
+                      padding: "12px 14px",
+                      borderRadius: "12px",
+                      border: onbPorte === item.valor ? "2px solid #15803d" : "1px solid #cbd5e1",
+                      background: onbPorte === item.valor ? "#f0fdf4" : "#ffffff",
+                      cursor: "pointer"
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a" }}>{item.valor}</div>
+                    <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>{item.desc}</div>
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: "flex", gap: "10px" }}>
+                <button
+                  type="button"
+                  onClick={() => setEtapaOnboarding(1)}
+                  style={{
+                    padding: "14px 16px",
+                    borderRadius: "12px",
+                    border: "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#334155",
+                    fontSize: "15px",
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  disabled={!onbPropriedade.trim()}
+                  onClick={() => setEtapaOnboarding(3)}
+                  style={{
+                    flex: 1,
+                    padding: "14px",
+                    borderRadius: "12px",
+                    border: "none",
+                    background: onbPropriedade.trim() ? "#15803d" : "#94a3b8",
+                    color: "#ffffff",
+                    fontSize: "16px",
+                    fontWeight: 700,
+                    cursor: onbPropriedade.trim() ? "pointer" : "not-allowed"
+                  }}
+                >
+                  Próximo →
+                </button>
+              </div>
+            </div>
+          )}
+
+          {etapaOnboarding === 3 && (
+            <div>
+              <h2 style={{ margin: "0 0 6px", fontSize: "22px", color: "#0f172a" }}>Atividade Pecuária</h2>
+              <p style={{ margin: "0 0 18px", fontSize: "13px", color: "#64748b" }}>
+                Com qual criação você trabalha atualmente? (Você poderá evoluir depois no Perfil)
+              </p>
+
+              <div style={{ display: "grid", gap: "10px", marginBottom: "22px" }}>
+                {[
+                  { id: "bovinos", titulo: "Bovinos", desc: "Gestão de gado de corte ou leite, arroba, UA e piquetes" },
+                  { id: "ovinos", titulo: "Ovinos", desc: "Gestão de rebanho ovino, lotes, sanidade e pastagem" },
+                  { id: "ambos", titulo: "Ambos (Bovinos e Ovinos)", desc: "Gestão integrada das duas criações na propriedade" }
+                ].map((op) => (
+                  <button
+                    key={op.id}
+                    type="button"
+                    onClick={() => setOnbCriacao(op.id)}
+                    style={{
+                      textAlign: "left",
+                      padding: "14px",
+                      borderRadius: "12px",
+                      border: onbCriacao === op.id ? "2px solid #15803d" : "1px solid #cbd5e1",
+                      background: onbCriacao === op.id ? "#f0fdf4" : "#ffffff",
+                      cursor: "pointer"
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: "15px", color: "#0f172a" }}>{op.titulo}</div>
+                    <div style={{ fontSize: "12px", color: "#64748b", marginTop: "3px" }}>{op.desc}</div>
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: "flex", gap: "10px" }}>
+                <button
+                  type="button"
+                  onClick={() => setEtapaOnboarding(2)}
+                  style={{
+                    padding: "14px 16px",
+                    borderRadius: "12px",
+                    border: "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#334155",
+                    fontSize: "15px",
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  onClick={finalizarQuestionario}
+                  style={{
+                    flex: 1,
+                    padding: "14px",
+                    borderRadius: "12px",
+                    border: "none",
+                    background: "#15803d",
+                    color: "#ffffff",
+                    fontSize: "16px",
+                    fontWeight: 700,
+                    cursor: "pointer"
+                  }}
+                >
+                  Próximo (Concluir) ✓
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
@@ -1126,7 +1444,7 @@ function ModuloRebanhoTelaCheia({
                 type="text"
                 value={identificacao}
                 onChange={(e) => setIdentificacao(e.target.value)}
-                placeholder="Ex: BR-104"
+                placeholder=""
                 style={campoEstilo}
               />
             </div>
@@ -1149,7 +1467,7 @@ function ModuloRebanhoTelaCheia({
                 type="text"
                 value={raca}
                 onChange={(e) => setRaca(e.target.value)}
-                placeholder="Ex: Nelore"
+                placeholder=""
                 style={campoEstilo}
               />
             </div>
@@ -1176,7 +1494,7 @@ function ModuloRebanhoTelaCheia({
                 min="0"
                 value={pesoKg}
                 onChange={(e) => setPesoKg(e.target.value)}
-                placeholder="Ex: 415"
+                placeholder=""
                 style={campoEstilo}
               />
             </div>
@@ -1200,7 +1518,7 @@ function ModuloRebanhoTelaCheia({
                   type="text"
                   value={lotePiquete}
                   onChange={(e) => setLotePiquete(e.target.value)}
-                  placeholder="Ex: Lote 1"
+                  placeholder=""
                   style={campoEstilo}
                 />
               )}
@@ -1387,7 +1705,7 @@ function ModuloRebanhoTelaCheia({
                   type="text"
                   value={nomeVacina}
                   onChange={(e) => setNomeVacina(e.target.value)}
-                  placeholder="Ex: Aftosa, Raiva, Clostridiose..."
+                  placeholder=""
                   style={campoEstilo}
                 />
               </div>
@@ -1399,7 +1717,7 @@ function ModuloRebanhoTelaCheia({
                 type="text"
                 value={observacoes}
                 onChange={(e) => setObservacoes(e.target.value)}
-                placeholder="Ex: Calmo"
+                placeholder=""
                 style={campoEstilo}
               />
             </div>
@@ -2174,6 +2492,43 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
 }
 
 export default function App() {
+  // Garante início 0 km oficial na primeira abertura desta versão (preservando dados após concluir o questionário)
+  const [onboardingConcluido, setOnboardingConcluido] = useState(() => {
+    try {
+      const oficial = localStorage.getItem("taurinos_onboarding_oficial_v1");
+      if (oficial) {
+        const parsed = JSON.parse(oficial);
+        return Boolean(parsed && parsed.concluido);
+      }
+      // Limpar dados antigos de demonstração apenas na primeira inicialização 0 km
+      const chavesParaLimpar = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && !k.includes("calendario_vacinacao") && !k.includes("ciclo_piquete")) {
+          chavesParaLimpar.push(k);
+        }
+      }
+      chavesParaLimpar.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+    return false;
+  });
+  const [etapaOnboarding, setEtapaOnboarding] = useState(1);
+  const [onbNome, setOnbNome] = useState("");
+  const [onbGmail, setOnbGmail] = useState("");
+  const [onbPropriedade, setOnbPropriedade] = useState("");
+  const [onbPorte, setOnbPorte] = useState("Pequena propriedade");
+  const [onbCriacao, setOnbCriacao] = useState("bovinos");
+  const [produtorGmail, setProdutorGmail] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}").gmail || "";
+    } catch { return ""; }
+  });
+  const [variaveisPropriedade, setVariaveisPropriedade] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}").variaveis || ["Corte", "Pastejo Rotacionado"];
+    } catch { return ["Corte", "Pastejo Rotacionado"]; }
+  });
+
   const salvo = useMemo(() => lerEstadoSalvo(), []);
   const avisoTimerRef = useRef(null);
   const avisosEnviadosRef = useRef(new Set());
@@ -2349,26 +2704,10 @@ export default function App() {
 
   const [rebanho, setRebanho] = useState(() => {
     if (Array.isArray(salvo?.rebanho) && salvo.rebanho.length > 0) return salvo.rebanho;
-    return [
-      {
-        id: 'ani-1',
-        brinco: 'BR-3030',
-        especie: 'bovinos',
-        pesoKg: 450,
-        pesoEntradaKg: 450,
-        dataEntrada: '2026-03-01',
-        raca: 'Nelore',
-        sexo: 'Macho',
-        lote: 'Lote 1',
-        categoria: 'Garrote',
-        vacinado: 'Não',
-        observacoes: '',
-        historicoPesagens: [{ data: '2026-03-01', pesoKg: 450 }],
-      },
-    ];
+    return [];
   });
 
-  const [buscaBrincoPesagem, setBuscaBrincoPesagem] = useState('BR-3030');
+  const [buscaBrincoPesagem, setBuscaBrincoPesagem] = useState('');
   const [brincoSelecionadoId, setBrincoSelecionadoId] = useState(() =>
     Array.isArray(salvo?.rebanho) && salvo.rebanho[0]?.id ? salvo.rebanho[0].id : 'ani-1'
   );
@@ -2411,7 +2750,7 @@ export default function App() {
   const [manejos, setManejos] = useState(
     Array.isArray(salvo?.manejos)
       ? salvo.manejos
-      : [{ id: 'man-1', data: hojeIso, tipo: 'Pesagem / Sanidade', descricao: 'Conferência de lote e suplementação mineral no cocho.', lote: 'Lote 1' }]
+      : []
   );
   const [tipoManejo, setTipoManejo] = useState('Pesagem / Sanidade');
   const [descricaoManejo, setDescricaoManejo] = useState('');
@@ -2420,10 +2759,7 @@ export default function App() {
   const [lancamentos, setLancamentos] = useState(
     Array.isArray(salvo?.lancamentos)
       ? salvo.lancamentos
-      : [
-          { id: 'fin-1', tipo: 'despesa', categoria: 'Suplementação Mineral', valor: 2450, data: hojeIso },
-          { id: 'fin-2', tipo: 'receita', categoria: 'Venda de Animais', valor: 18500, data: hojeIso },
-        ]
+      : []
   );
   const [tipoLancamento, setTipoLancamento] = useState('despesa');
   const [categoriaLancamento, setCategoriaLancamento] = useState('Manejo de Pastagem');
@@ -2886,7 +3222,7 @@ export default function App() {
             color: verdeAtivo,
           }}
         >
-          {poloNome} · v{VERSAO_ATUAL_NOME} (code {VERSAO_ATUAL_CODE}) · {perfilProdutor} · {especie === 'bovinos' ? 'Bovinos' : 'Ovinos'}
+          {poloNome} · v{VERSAO_ATUAL_NOME} (code {VERSAO_ATUAL_CODE}) · {perfilProdutor} · {especie === 'ambos' ? 'Bovinos e Ovinos' : especie === 'ovinos' ? 'Ovinos' : 'Bovinos'}
         </div>
         <h1
           style={{
@@ -3286,7 +3622,7 @@ export default function App() {
                       DESEMPENHO POR ANIMAL
                     </div>
                     <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
-                      Peso individual ({especie === 'bovinos' ? 'Bovinos' : 'Ovinos'})
+                      Peso individual ({especie === 'ambos' ? 'Bovinos e Ovinos' : especie === 'ovinos' ? 'Ovinos' : 'Bovinos'})
                     </div>
                   </div>
                   <button type="button" onClick={() => zDT('Pesagem')} style={btnSecundarioStyle}>
@@ -3707,7 +4043,7 @@ export default function App() {
                     </div>
                     <div>
                       <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Peso (kg):</label>
-                      <input type="number" step="0.5" min="1" placeholder="Ex: 465" value={valorNovaPesagem} onChange={(e) => setValorNovaPesagem(e.target.value)} style={inputStyle} />
+                      <input type="number" step="0.5" min="1" placeholder="" value={valorNovaPesagem} onChange={(e) => setValorNovaPesagem(e.target.value)} style={inputStyle} />
                     </div>
                   </div>
                   <button type="submit" style={{ ...btnVerdeStyle, width: '100%' }}>Salvar pesagem</button>
@@ -3879,6 +4215,140 @@ export default function App() {
                     <option value="Médio produtor">Médio produtor</option>
                     <option value="Pecuária intensiva">Pecuária intensiva</option>
                   </select>
+              <div style={{ marginTop: "14px", padding: "14px", borderRadius: "12px", background: "#f0fdf4", border: "1px solid #bbf7d0" }}>
+                <div style={{ fontWeight: 700, fontSize: "14px", color: "#14532d", marginBottom: "6px" }}>
+                  🚀 Evolução da Propriedade e Criação
+                </div>
+                <p style={{ fontSize: "12px", color: "#166534", margin: "0 0 10px" }}>
+                  Atualize o porte da propriedade ou expanda as espécies e variáveis trabalhadas conforme sua fazenda cresce.
+                </p>
+                <div style={{ display: "grid", gap: "10px" }}>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#1e293b", marginBottom: "4px" }}>
+                      Gmail do Produtor
+                    </label>
+                    <input
+                      type="email"
+                      value={produtorGmail}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setProdutorGmail(val);
+                        try {
+                          const atual = JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}");
+                          localStorage.setItem("taurinos_onboarding_oficial_v1", JSON.stringify({ ...atual, concluido: true, gmail: val }));
+                        } catch {}
+                      }}
+                      style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#1e293b", marginBottom: "4px" }}>
+                      Porte Atual da Propriedade (Evolução)
+                    </label>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px" }}>
+                      {["Pequena propriedade", "Média propriedade", "Grande propriedade"].map((porteOp) => (
+                        <button
+                          key={porteOp}
+                          type="button"
+                          onClick={() => {
+                            setPerfilProdutor(porteOp);
+                            try {
+                              const atual = JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}");
+                              localStorage.setItem("taurinos_onboarding_oficial_v1", JSON.stringify({ ...atual, concluido: true, porte: porteOp }));
+                            } catch {}
+                          }}
+                          style={{
+                            padding: "8px 6px",
+                            borderRadius: "8px",
+                            border: perfilProdutor === porteOp ? "2px solid #15803d" : "1px solid #cbd5e1",
+                            background: perfilProdutor === porteOp ? "#dcfce7" : "#ffffff",
+                            color: perfilProdutor === porteOp ? "#14532d" : "#334155",
+                            fontWeight: 700,
+                            fontSize: "11px",
+                            cursor: "pointer"
+                          }}
+                        >
+                          {porteOp.replace(" propriedade", "")}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#1e293b", marginBottom: "4px" }}>
+                      Criação / Espécies Trabalhadas
+                    </label>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px" }}>
+                      {[
+                        { id: "bovinos", label: "Bovinos" },
+                        { id: "ovinos", label: "Ovinos" },
+                        { id: "ambos", label: "Ambos" }
+                      ].map((espOp) => (
+                        <button
+                          key={espOp.id}
+                          type="button"
+                          onClick={() => {
+                            if (typeof setEspecie === "function") setEspecie(espOp.id);
+                            try {
+                              const atual = JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}");
+                              localStorage.setItem("taurinos_onboarding_oficial_v1", JSON.stringify({ ...atual, concluido: true, criacao: espOp.id }));
+                            } catch {}
+                          }}
+                          style={{
+                            padding: "8px 6px",
+                            borderRadius: "8px",
+                            border: especie === espOp.id ? "2px solid #15803d" : "1px solid #cbd5e1",
+                            background: especie === espOp.id ? "#dcfce7" : "#ffffff",
+                            color: especie === espOp.id ? "#14532d" : "#334155",
+                            fontWeight: 700,
+                            fontSize: "12px",
+                            cursor: "pointer"
+                          }}
+                        >
+                          {espOp.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#1e293b", marginBottom: "4px" }}>
+                      Variáveis e Sistemas de Produção
+                    </label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {["Corte", "Leite", "Cria / Recria / Engorda", "Pastejo Rotacionado", "Confinamento", "Genética / PO"].map((varItem) => {
+                        const ativo = variaveisPropriedade.includes(varItem);
+                        return (
+                          <button
+                            key={varItem}
+                            type="button"
+                            onClick={() => {
+                              const novaLista = ativo
+                                ? variaveisPropriedade.filter((v) => v !== varItem)
+                                : [...variaveisPropriedade, varItem];
+                              setVariaveisPropriedade(novaLista);
+                              try {
+                                const atual = JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}");
+                                localStorage.setItem("taurinos_onboarding_oficial_v1", JSON.stringify({ ...atual, concluido: true, variaveis: novaLista }));
+                              } catch {}
+                            }}
+                            style={{
+                              padding: "5px 10px",
+                              borderRadius: "999px",
+                              border: ativo ? "1px solid #15803d" : "1px solid #cbd5e1",
+                              background: ativo ? "#15803d" : "#ffffff",
+                              color: ativo ? "#ffffff" : "#475569",
+                              fontSize: "11px",
+                              fontWeight: 600,
+                              cursor: "pointer"
+                            }}
+                          >
+                            {ativo ? "✓ " : "+ "}{varItem}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Ramo ativo:</label>

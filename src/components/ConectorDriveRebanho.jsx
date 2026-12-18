@@ -476,7 +476,7 @@ export default function ConectorDriveRebanho({
             <input
               value={novoNomePasta}
               onChange={(e) => setNovoNomePasta(e.target.value)}
-              placeholder="Nome da pasta (Ex: Fazenda Campo Grande)"
+              placeholder="Nome da pasta"
             />
             <button type="button" className="btn sm green" onClick={criarPastaNoApp}>
               Criar pasta

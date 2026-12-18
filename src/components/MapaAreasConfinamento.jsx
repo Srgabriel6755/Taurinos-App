@@ -267,7 +267,7 @@ export default function MapaAreasConfinamento({
           <input
             id="nome-area-propriedade"
             type="text"
-            placeholder={`Ex: ${configTipo.label} Principal`}
+            placeholder=""
             value={nomeArea}
             onChange={(e) => setNomeArea(e.target.value)}
             style={{
@@ -331,7 +331,7 @@ export default function MapaAreasConfinamento({
             id="area-manual-ha"
             type="text"
             inputMode="decimal"
-            placeholder={areaCalculadaHa > 0 ? String(areaCalculadaHa).replace('.', ',') : 'Ex: 2,50'}
+            placeholder={areaCalculadaHa > 0 ? String(areaCalculadaHa).replace('.', ',') : ""}
             value={areaManualHa}
             onChange={(e) => setAreaManualHa(e.target.value)}
             style={{

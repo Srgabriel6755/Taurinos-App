@@ -327,7 +327,7 @@ export default function ClimaSincronizado({
               id="input-chuva-mm"
               type="text"
               inputMode="decimal"
-              placeholder="Ex: 25"
+              placeholder=""
               value={chuvaMm}
               onChange={(e) => setChuvaMm(e.target.value)}
               style={{

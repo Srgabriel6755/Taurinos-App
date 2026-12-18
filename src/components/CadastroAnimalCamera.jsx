@@ -692,7 +692,7 @@ export default function CadastroAnimalCamera({
               type="text"
               value={identificacao}
               onChange={(e) => setIdentificacao(e.target.value)}
-              placeholder="Ex: BR-104"
+              placeholder=""
               style={campoEstilo}
             />
           </div>
@@ -715,7 +715,7 @@ export default function CadastroAnimalCamera({
               type="text"
               value={raca}
               onChange={(e) => setRaca(e.target.value)}
-              placeholder="Ex: Nelore"
+              placeholder=""
               style={campoEstilo}
             />
           </div>
@@ -742,7 +742,7 @@ export default function CadastroAnimalCamera({
               min="0"
               value={pesoKg}
               onChange={(e) => setPesoKg(e.target.value)}
-              placeholder="Ex: 415"
+              placeholder=""
               style={campoEstilo}
             />
           </div>
@@ -766,7 +766,7 @@ export default function CadastroAnimalCamera({
                 type="text"
                 value={lotePiquete}
                 onChange={(e) => setLotePiquete(e.target.value)}
-                placeholder="Ex: Lote 1"
+                placeholder=""
                 style={campoEstilo}
               />
             )}
@@ -795,7 +795,7 @@ export default function CadastroAnimalCamera({
                 type="text"
                 value={nomeVacina}
                 onChange={(e) => setNomeVacina(e.target.value)}
-                placeholder="Ex: Aftosa, Raiva, Clostridiose..."
+                placeholder=""
                 style={campoEstilo}
               />
             </div>
@@ -807,7 +807,7 @@ export default function CadastroAnimalCamera({
               type="text"
               value={observacoes}
               onChange={(e) => setObservacoes(e.target.value)}
-              placeholder="Ex: Calmo"
+              placeholder=""
               style={campoEstilo}
             />
           </div>

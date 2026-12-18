@@ -244,7 +244,7 @@ export default function CalculadoraCarcacaBrinco({
             id="input-valor-arroba-mes"
             type="text"
             inputMode="decimal"
-            placeholder="Ex: 310,00"
+            placeholder=""
             value={valorArrobaInput}
             onChange={(e) => setValorArrobaInput(e.target.value)}
             style={{
@@ -272,7 +272,7 @@ export default function CalculadoraCarcacaBrinco({
             id="input-rendimento-carcaca"
             type="text"
             inputMode="decimal"
-            placeholder="Ex: 52"
+            placeholder=""
             value={rendimentoCarcacaInput}
             onChange={(e) => setRendimentoCarcacaInput(e.target.value)}
             style={{
@@ -309,7 +309,7 @@ export default function CalculadoraCarcacaBrinco({
           <input
             id="input-numero-brinco"
             type="text"
-            placeholder="Ex: 1042"
+            placeholder=""
             value={brincoBusca}
             onChange={(e) => setBrincoBusca(e.target.value)}
             style={{
@@ -337,7 +337,7 @@ export default function CalculadoraCarcacaBrinco({
             id="input-ultimo-peso-kg"
             type="text"
             inputMode="decimal"
-            placeholder="Ex: 480"
+            placeholder=""
             value={pesoManualInput}
             onChange={(e) => setPesoManualInput(e.target.value)}
             style={{

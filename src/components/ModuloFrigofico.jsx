@@ -315,7 +315,7 @@ export default function ModuloFrigorifico({
               id="janela1-valor-arroba"
               type="text"
               inputMode="decimal"
-              placeholder="Ex: 310,00"
+              placeholder=""
               value={valorArrobaEstadoInput}
               onChange={(e) => alterarValorArrobaEstado(e.target.value)}
               style={{
@@ -390,7 +390,7 @@ export default function ModuloFrigorifico({
             <input
               id="janela2-brinco"
               type="text"
-              placeholder="Ex: 001"
+              placeholder=""
               value={brincoInput}
               onChange={(e) => setBrincoInput(e.target.value)}
               style={{
@@ -418,7 +418,7 @@ export default function ModuloFrigorifico({
               id="janela2-ultimo-peso"
               type="text"
               inputMode="decimal"
-              placeholder="Ex: 450"
+              placeholder=""
               value={pesoManualInput}
               onChange={(e) => setPesoManualInput(e.target.value)}
               style={{
