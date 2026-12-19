@@ -1160,7 +1160,7 @@ export default function MapaGpsPasto({
     const map = L.map(ref.current, {
       zoomControl: true,
       attributionControl: true,
-      maxZoom: 19,
+      maxNativeZoom: 18, maxZoom: 22,
       zoomSnap: 1,
       zoomDelta: 1,
       wheelPxPerZoomLevel: 110,
@@ -1170,10 +1170,10 @@ export default function MapaGpsPasto({
 
     const fontesMosaico = [
       {
-        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        url: 'http://localhost:8080/tiles/{z}/{x}/{y}.jpg',
         opts: {
-          maxZoom: 19,
           maxNativeZoom: 18,
+      maxZoom: 22,
           updateWhenZooming: false,
           updateWhenIdle: false,
           keepBuffer: 5,
@@ -1181,10 +1181,10 @@ export default function MapaGpsPasto({
         },
       },
       {
-        url: 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+        url: 'http://localhost:8080/tiles/{z}/{x}/{y}.jpg',
         opts: {
-          maxZoom: 19,
-          maxNativeZoom: 19,
+          maxNativeZoom: 18,
+      maxZoom: 22,
           updateWhenZooming: false,
           updateWhenIdle: false,
           keepBuffer: 4,
@@ -1194,8 +1194,8 @@ export default function MapaGpsPasto({
       {
         url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
         opts: {
-          maxZoom: 19,
-          maxNativeZoom: 19,
+          maxNativeZoom: 18,
+      maxZoom: 22,
           updateWhenZooming: false,
           updateWhenIdle: false,
           keepBuffer: 4,

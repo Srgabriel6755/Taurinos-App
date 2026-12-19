@@ -126,14 +126,14 @@ export default function MonitoramentoBrincos({ animais = [], piquetes = [], mapa
     const L = window.L;
     if (!mapObj.current) {
       mapObj.current = L.map(mapEl.current, { zoomControl: false, attributionControl: false }).setView([poligonoPiq[0][0], poligonoPiq[0][1]], 19);
-      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 21 }).addTo(mapObj.current);
+      L.tileLayer("http://localhost:8080/tiles/{z}/{x}/{y}.jpg", { maxNativeZoom: 18, maxZoom: 22 }).addTo(mapObj.current);
     }
     const map = mapObj.current;
     map.eachLayer(layer => { if (!layer._url) map.removeLayer(layer); });
 
     if (poligonoPiq.length >= 3) {
       const poly = L.polygon(poligonoPiq, { color: "#facc15", weight: 3.5, fillColor: "#facc15", fillOpacity: 0.14 }).addTo(map);
-      map.fitBounds(poly.getBounds(), { padding: [18, 18], maxZoom: 20 });
+      map.fitBounds(poly.getBounds(), { padding: [18, 18], maxNativeZoom: 18, maxZoom: 22 });
     }
 
     pontosAnimais.forEach(pt => {

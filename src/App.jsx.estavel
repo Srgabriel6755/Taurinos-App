@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import ClimaSincronizado from './components/ClimaSincronizado';
 import MapaGpsPasto from './components/MapaGpsPasto';
+import MonitoramentoPastoNdvi from "./components/MonitoramentoPastoNdvi.jsx";
 import ModuloFrigorifico from './components/ModuloFrigorifico';
 import RelevoDiagnosticoModal from './components/RelevoDiagnosticoModal';
 import TelaAtualizacaoApp from './components/TelaAtualizacaoApp';
@@ -1270,7 +1271,7 @@ function ModuloRebanhoTelaCheia({
                   type="button"
                   aria-label="Sair do módulo"
                   title="Voltar ao painel"
-                  onClick={() => {
+                  onClick={() => { if (typeof window !== "undefined" && window.event?.target?.textContent?.toLowerCase().includes("rotacionado")) { localStorage.setItem("taurinos_confinamento_rotacionado", "1"); setConfinamentoRotacionadoAtivo(true); } 
                     pararCamera();
                     onVoltar();
                   }}
@@ -1341,7 +1342,7 @@ function ModuloRebanhoTelaCheia({
                 >
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={() => { if (typeof window !== "undefined" && window.event?.target?.textContent?.toLowerCase().includes("rotacionado")) { localStorage.setItem("taurinos_confinamento_rotacionado", "1"); setConfinamentoRotacionadoAtivo(true); } 
                       setMenuRebanhoAberto(false);
                       setJanelaCameraAberta(true);
                       setRelatorioExpandido(true);
@@ -1381,7 +1382,7 @@ function ModuloRebanhoTelaCheia({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={() => { if (typeof window !== "undefined" && window.event?.target?.textContent?.toLowerCase().includes("rotacionado")) { localStorage.setItem("taurinos_confinamento_rotacionado", "1"); setConfinamentoRotacionadoAtivo(true); } 
                       setMenuRebanhoAberto(false);
                       iniciarCameraAoVivo();
                     }}
@@ -1562,7 +1563,7 @@ function ModuloRebanhoTelaCheia({
                     >
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={() => { if (typeof window !== "undefined" && window.event?.target?.textContent?.toLowerCase().includes("rotacionado")) { localStorage.setItem("taurinos_confinamento_rotacionado", "1"); setConfinamentoRotacionadoAtivo(true); } 
                           setMenuVacinaAberto(false);
                           setCalendarioVacinaAberto(true);
                           atualizarCalendarioAgora();
@@ -1919,7 +1920,7 @@ function ModuloRebanhoTelaCheia({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={() => { if (typeof window !== "undefined" && window.event?.target?.textContent?.toLowerCase().includes("rotacionado")) { localStorage.setItem("taurinos_confinamento_rotacionado", "1"); setConfinamentoRotacionadoAtivo(true); } 
                         pararCamera();
                         setJanelaCameraAberta(false);
                       }}
@@ -2348,6 +2349,15 @@ function IconeAgro({ tipo, size = 18, color = 'currentColor' }) {
           <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
           <line x1="9" y1="3" x2="9" y2="18" />
           <line x1="15" y1="6" x2="15" y2="21" />
+        </svg>
+      );
+    case 'MonitoramentoPastoNdvi':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
         </svg>
       );
     case 'ManejoClima':
@@ -3093,6 +3103,16 @@ export default function App() {
     ],
   };
 
+  const isConfinamentoRotacionado = Boolean(
+    /rotacionado/i.test(JSON.stringify({
+      mapa: typeof mapa !== "undefined" ? mapa : null,
+      pasto: typeof pasto !== "undefined" ? pasto : null,
+      perfil: typeof perfil !== "undefined" ? perfil : null,
+      fazenda: typeof fazenda !== "undefined" ? fazenda : null
+    })) ||
+    (typeof mapa !== "undefined" && Array.isArray(mapa?.confinamentos) && mapa.confinamentos.length > 0)
+  );
+
   const secoesMenu = [
     {
       titulo: 'OPERACIONAL',
@@ -3100,6 +3120,7 @@ export default function App() {
         { id: 'Inicio', label: 'Painel' },
         { id: 'MapaGpsPasto', label: 'Pastos & GPS' },
         { id: 'ManejoClima', label: 'Clima & Água' },
+        ...(isConfinamentoRotacionado ? [{ id: 'MonitoramentoPastoNdvi', label: 'Monitoramento Pasto' }] : []),
       ],
     },
     {
@@ -3793,7 +3814,11 @@ export default function App() {
           </div>
         )}
 
-        {telaNormalizada === 'ManejoClima' && (
+        {telaNormalizada === 'MonitoramentoPastoNdvi' && isConfinamentoRotacionado && (
+        <MonitoramentoPastoNdvi mapa={mapa} pasto={pasto} animais={animaisFiltrados} />
+      )}
+
+      {telaNormalizada === 'ManejoClima' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 
@@ -4258,7 +4283,7 @@ export default function App() {
                         <button
                           key={porteOp}
                           type="button"
-                          onClick={() => {
+                          onClick={() => { if (typeof window !== "undefined" && window.event?.target?.textContent?.toLowerCase().includes("rotacionado")) { localStorage.setItem("taurinos_confinamento_rotacionado", "1"); setConfinamentoRotacionadoAtivo(true); } 
                             setPerfilProdutor(porteOp);
                             try {
                               const atual = JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}");
@@ -4294,7 +4319,7 @@ export default function App() {
                         <button
                           key={espOp.id}
                           type="button"
-                          onClick={() => {
+                          onClick={() => { if (typeof window !== "undefined" && window.event?.target?.textContent?.toLowerCase().includes("rotacionado")) { localStorage.setItem("taurinos_confinamento_rotacionado", "1"); setConfinamentoRotacionadoAtivo(true); } 
                             if (typeof setEspecie === "function") setEspecie(espOp.id);
                             try {
                               const atual = JSON.parse(localStorage.getItem("taurinos_onboarding_oficial_v1") || "{}");
@@ -4328,7 +4353,7 @@ export default function App() {
                           <button
                             key={varItem}
                             type="button"
-                            onClick={() => {
+                            onClick={() => { if (typeof window !== "undefined" && window.event?.target?.textContent?.toLowerCase().includes("rotacionado")) { localStorage.setItem("taurinos_confinamento_rotacionado", "1"); setConfinamentoRotacionadoAtivo(true); } 
                               const novaLista = ativo
                                 ? variaveisPropriedade.filter((v) => v !== varItem)
                                 : [...variaveisPropriedade, varItem];

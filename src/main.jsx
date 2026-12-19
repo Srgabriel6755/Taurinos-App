@@ -1,3 +1,4 @@
+import "leaflet/dist/leaflet.css";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { sincronizarCalendarioVacinacao } from "./services/calendarioVacinacao";
 import { checkForUpdate, startInstall } from "./app-updater";
