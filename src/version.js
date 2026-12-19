@@ -1,6 +1,6 @@
 export const VERSION_INFO = {
   versionCode: 4,
-  versionName: '1.0.4',
+  versionName: '1.0.35',
   obrigatoria: false,
   novidades:
     'Novas notificações visuais do Taurinos, leitura dorsal na câmera e ajustes de rotação de piquetes.',
