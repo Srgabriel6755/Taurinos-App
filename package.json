@@ -20,6 +20,7 @@
     "@capacitor/core": "^8.6.3",
     "@capacitor/geolocation": "^8.2.6",
     "@capacitor/local-notifications": "^8.3.1",
+    "@capgo/capacitor-updater": "^8.54.7",
     "@turf/turf": "^7.4.0",
     "exceljs": "^4.4.0",
     "leaflet": "^1.9.4",

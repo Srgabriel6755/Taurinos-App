@@ -1,8 +1,8 @@
 {
-  "versionCode": 9,
-  "versionName": "0.2.2",
+  "versionCode": 10,
+  "versionName": "0.2.3",
   "obrigatoria": false,
-  "novidades": "Atualizacao OTA automatica sem APK ativada",
+  "novidades": "Plugin OTA Capacitor 8 instalado",
   "downloadUrl": "https://github.com/Srgabriel6755/Taurinos-App/releases/latest",
   "publicadoEm": "2026-12-21"
 }
