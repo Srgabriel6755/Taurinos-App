@@ -56,6 +56,7 @@ jobs:
           VER="1.0.$((10 + ${{ github.run_number }}))"
           mkdir -p release-assets
           cp android/app/build/outputs/apk/release/app-release.apk "release-assets/taurinos-v${VER}.apk"
+          (cd dist && zip -qr "../release-assets/taurinos-ota-v${VER}.zip" .)
           echo "TAG_NAME=v${VER}" >> $GITHUB_ENV
 
       - name: Publish GitHub Release
@@ -64,4 +65,4 @@ jobs:
           tag_name: ${{ env.TAG_NAME }}
           name: "Taurinos ${{ env.TAG_NAME }}"
           body: "Atualização automática gerada via GitHub Actions."
-          files: release-assets/*.apk
+          files: release-assets/*
