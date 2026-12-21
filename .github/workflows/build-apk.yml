@@ -48,6 +48,16 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
+      - name: Preparar APK Puro para Release Direto
+        run: cp android/app/build/outputs/apk/release/app-release.apk taurinos.apk
+
+      - name: Publicar Release Direto (Sem ZIP)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Taurinos Android v1.0.${{ github.run_number }}
+          files: taurinos.apk
+
       - name: Publicar APK Assinado para Download Direto
         uses: actions/upload-artifact@v4
         with:
