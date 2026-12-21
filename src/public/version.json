@@ -1,8 +1,8 @@
 {
-  "versionCode": 11,
-  "versionName": "0.2.4",
+  "versionCode": 12,
+  "versionName": "0.2.5",
   "obrigatoria": false,
-  "novidades": "Workflow OTA ZIP automatico ativado",
+  "novidades": "Permissao Release e pacote OTA ZIP ativados",
   "downloadUrl": "https://github.com/Srgabriel6755/Taurinos-App/releases/latest",
   "publicadoEm": "2026-12-21"
 }
