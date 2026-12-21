@@ -20,15 +20,6 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    signingConfigs {
-        release {
-            signingConfig signingConfigs.release
-            storeFile file(System.getenv("ANDROID_KEYSTORE_PATH") ?: (keystoreProperties["storeFile"] ?: "upload-keystore.p12"))
-            storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: keystoreProperties["storePassword"]
-            keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: (keystoreProperties["keyAlias"] ?: "upload")
-            keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: keystoreProperties["keyPassword"]
-        }
-    }
     
     signingConfigs {
         release {
@@ -40,9 +31,9 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
             signingConfig signingConfigs.release
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled false
+                        proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
 }
