@@ -1,0 +1,55 @@
+name: Compilar Taurinos APK Assinado
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Gerar Keystore de Assinatura no Ambiente de Build
+        run: |
+          mkdir -p keystore
+          if [ ! -f keystore/taurinos-release.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore keystore/taurinos-release.keystore \
+              -alias taurinos_key \
+              -keyalg RSA -keysize 2048 -validity 10950 \
+              -storepass TaurinosAgro2026! \
+              -keypass TaurinosAgro2026! \
+              -dname "CN=Taurinos Agrotech, OU=Engenharia, O=Taurinos, L=Campo Grande, ST=MS, C=BR"
+          fi
+
+      - name: Instalar dependências e gerar build Web
+        run: |
+          npm install
+          npm run build
+          npx cap sync android
+
+      - name: Compilar APK Oficial Assinado (Release)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Publicar APK Assinado para Download Direto
+        uses: actions/upload-artifact@v4
+        with:
+          name: taurinos-apk-oficial
+          path: android/app/build/outputs/apk/release/app-release.apk

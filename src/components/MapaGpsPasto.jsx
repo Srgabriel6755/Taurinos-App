@@ -2238,7 +2238,7 @@ export default function MapaGpsPasto({
         quantidadeGado: typeof quantidadeGadoRotacionado !== "undefined" ? quantidadeGadoRotacionado : "",
         totalPiquetes: typeof qtdPiquetesDesejada !== "undefined" ? qtdPiquetesDesejada : ""
       }).then((info) => {
-        if (info) setCicloPiqueteInfo(info);
+        if (info) { setCicloPiqueteInfo(info); try { localStorage.setItem('taurinos_dias_piquete', String(diasOcupacaoPiquete || 3)); localStorage.setItem('taurinos_troca_forcada_ms', String(Date.now())); window.dispatchEvent(new Event('taurinos:ciclo-atualizado')); } catch {} }
       });
     } else {
       agendarTrocaPiquete(0).then(() => setCicloPiqueteInfo(null));
@@ -3633,6 +3633,7 @@ export default function MapaGpsPasto({
                       type="text"
                       inputMode="numeric"
                       value={diasOcupacaoPiquete}
+                  onChange={(e) => { const v = e.target.value; if (typeof setDiasOcupacaoPiquete === "function") setDiasOcupacaoPiquete(v); try { localStorage.setItem("taurinos_dias_piquete", String(v || 3)); window.dispatchEvent(new Event("taurinos:ciclo-atualizado")); } catch {} }}
                       onChange={(e) => setDiasOcupacaoPiquete(e.target.value)}
                       style={{
                         width: '100%',

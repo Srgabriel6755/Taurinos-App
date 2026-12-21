@@ -66,9 +66,9 @@ export async function dispararNotificacaoCelular(notif) {
   if (!notif || typeof window === 'undefined') return false;
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(notif.titulo || 'Taurinos', {
+      (navigator.serviceWorker && navigator.serviceWorker.ready.then(r => r.showNotification(notif.titulo || 'Taurinos', {
         body: notif.mensagem || '',
-      });
+      })).catch(() => {}));
       return true;
     }
   } catch {}

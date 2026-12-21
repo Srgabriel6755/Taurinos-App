@@ -1,3 +1,29 @@
+// Blindagem global contra Illegal constructor no Chrome Android (Capacitor LocalNotifications)
+if (typeof window !== "undefined" && "Notification" in window && "serviceWorker" in navigator) {
+  const OrigNotification = window.Notification;
+  function SafeNotification(title, options) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.ready
+      .then((reg) => {
+        if (reg && reg.showNotification) {
+          return reg.showNotification(title, options || {});
+        }
+      })
+      .catch(() => {});
+    return {
+      title,
+      close: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    };
+  }
+  SafeNotification.requestPermission = OrigNotification.requestPermission.bind(OrigNotification);
+  Object.defineProperty(SafeNotification, "permission", {
+    get: () => OrigNotification.permission
+  });
+  window.Notification = SafeNotification;
+}
+
 import "leaflet/dist/leaflet.css";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { sincronizarCalendarioVacinacao } from "./services/calendarioVacinacao";

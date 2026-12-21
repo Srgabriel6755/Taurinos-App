@@ -22,10 +22,20 @@ android {
     }
     signingConfigs {
         release {
+            signingConfig signingConfigs.release
             storeFile file(System.getenv("ANDROID_KEYSTORE_PATH") ?: (keystoreProperties["storeFile"] ?: "upload-keystore.p12"))
             storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: keystoreProperties["storePassword"]
             keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: (keystoreProperties["keyAlias"] ?: "upload")
             keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: keystoreProperties["keyPassword"]
+        }
+    }
+    
+    signingConfigs {
+        release {
+            storeFile file("../../keystore/taurinos-release.keystore")
+            storePassword "TaurinosAgro2026!"
+            keyAlias "taurinos_key"
+            keyPassword "TaurinosAgro2026!"
         }
     }
     buildTypes {
