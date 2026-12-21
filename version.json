@@ -1,8 +1,8 @@
 {
-  "versionCode": 7,
-  "versionName": "0.2.0",
+  "versionCode": 8,
+  "versionName": "0.2.1",
   "obrigatoria": false,
-  "novidades": "Modulo de Rastreamento por piquete e cartao clinico 2x2",
+  "novidades": "Painel limpo sem cartao duplicado e widget nativo ativo",
   "downloadUrl": "https://github.com/Srgabriel6755/Taurinos-App/releases/latest",
-  "publicadoEm": "2026-12-18"
+  "publicadoEm": "2026-12-21"
 }

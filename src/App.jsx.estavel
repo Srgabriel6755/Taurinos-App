@@ -1,3 +1,4 @@
+import { baixarPlanilhaTaurinosXlsx } from './exportarPlanilhaExcel.js';
 import MonitoramentoBrincos from "./MonitoramentoBrincos";
 import { lerCalendarioLocal, sincronizarCalendarioVacinacao } from "./services/calendarioVacinacao";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -29,8 +30,8 @@ import {
 
 const STORAGE_KEY = 'taurinos:app_state_v2';
 const AREA_MARCADA_KEY = 'taurinos:areaMarcadaHa';
-const VERSAO_ATUAL_NOME = '0.2.0';
-const VERSAO_ATUAL_CODE = 7;
+const VERSAO_ATUAL_NOME = '0.2.1';
+const VERSAO_ATUAL_CODE = 8;
 const VERSION_JSON_URLS = [
   'http://127.0.0.1:3333/version.json',
   './version.json',
@@ -3074,7 +3075,33 @@ export default function App() {
     }
   };
 
-  const handleAutorizarAlertas = async () => {
+  
+async function enviarNotificacaoRealAndroid({ titulo, corpo, tag = "taurinos-brinco-10m", persistente = false }) {
+  try {
+    if (typeof window === "undefined" || !("Notification" in window)) return false;
+    if (Notification.permission !== "granted") return false;
+    if (!("serviceWorker" in navigator)) return false;
+    await navigator.serviceWorker.register("/sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    if (reg && reg.showNotification) {
+      await reg.showNotification(titulo, {
+        body: corpo,
+        tag,
+        renotify: true,
+        requireInteraction: persistente,
+        badge: "/favicon.ico",
+        icon: "/favicon.ico"
+      });
+      return true;
+    }
+    return false;
+  } catch (e) {
+    console.warn("Aviso notificação SW:", e);
+    return false;
+  }
+}
+
+const handleAutorizarAlertas = async () => {
     try {
       if (typeof Notification !== 'undefined' && Notification.requestPermission) {
         const perm = await Notification.requestPermission();
@@ -3082,7 +3109,12 @@ export default function App() {
       } else {
         setStatusPermissoes((prev) => ({ ...prev, alertas: 'Ativos no app' }));
       }
-      dispararNotificacaoNativa({ id: 77, titulo: 'Taurinos · Alertas Ativados', corpo: 'Notificações de manejo e troca de piquete habilitadas.' });
+      if ("serviceWorker" in navigator) {
+        try { await navigator.serviceWorker.register("/sw.js"); } catch {}
+      }
+      localStorage.setItem("taurinos_notif_10m_ativo", "1");
+      window.dispatchEvent(new Event("taurinos:disparar-boletim-brincos"));
+      dispararNotificacaoNativa({ id: 77, titulo: '🐂 Taurinos · Brincos Inteligentes Ativos', corpo: 'Boletim automático ativado a cada 10 minutos na barra do celular.' });
       if (notificacoesAtivas[0]) {
         await dispararNotificacaoCelular(notificacoesAtivas[0]);
       }
@@ -4171,54 +4203,587 @@ export default function App() {
           </div>
         )}
 
-        {telaNormalizada === 'Relatório' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
+        {telaNormalizada === 'Relatório' && (() => {
+        const listaAnimais = Array.isArray(rebanho) ? rebanho : [];
+        const piquetesMapa = Array.isArray(mapa?.confinamentos) && mapa.confinamentos.length > 0
+          ? mapa.confinamentos
+          : (Array.isArray(piquetes) ? piquetes : []);
+
+        const totalPiquetesAtivos = piquetesMapa.length;
+        const diasSalvosLocal = Number(localStorage.getItem("taurinos_dias_piquete") || 0);
+        const diasPorPiquete = diasSalvosLocal > 0
+          ? diasSalvosLocal
+          : (Number(mapa?.diasOcupacaoPiquete || pasto?.diasOcupacao || cicloOcupacaoDias) || 3);
+
+        const areaConfinamentoTotal = Number(mapa?.areaConfinamentoHa) > 0
+          ? Number(mapa.areaConfinamentoHa)
+          : piquetesMapa.reduce((acc, p) => acc + Number(p.areaHa || p.area || p.hectares || 0), 0);
+
+        const hojeStr = new Date().toISOString().slice(0, 10);
+        const hojeDate = new Date(hojeStr + "T12:00:00");
+        const trocaForcadaMs = Number(localStorage.getItem("taurinos_troca_forcada_ms") || 0);
+
+        const parseDataSegura = (dtStr) => {
+          if (!dtStr) return null;
+          const s = String(dtStr).trim();
+          if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
+            const [d, m, y] = s.split("/");
+            return new Date(y + "-" + m + "-" + d + "T12:00:00");
+          }
+          const dObj = new Date(s.length === 10 ? s + "T12:00:00" : s);
+          return isNaN(dObj.getTime()) ? null : dObj;
+        };
+
+        const fmtDataBR = (dtStr) => {
+          const d = parseDataSegura(dtStr);
+          if (!d) return "—";
+          return d.toLocaleDateString("pt-BR");
+        };
+
+        const normalizarAnimal = (a, idx) => {
+          const brinco = String(a.brinco || a.identificacao || a.nome || a.id || ("BR-" + String(idx + 1).padStart(3, "0")));
+          const dataChegadaRaw = a.dataEntrada || a.dataChegada || a.dataCadastro || a.data || hojeStr;
+          const dtChegada = parseDataSegura(dataChegadaRaw) || hojeDate;
+          const diasNaFazenda = Math.max(1, Math.round((hojeDate - dtChegada) / (1000 * 60 * 60 * 24)));
+
+          const sexo = a.sexo || a.genero || "—";
+          const raca = a.raca || a.genetica || "—";
+          const categoria = a.categoria || a.lote || a.lotePiquete || "Geral";
+
+          const pesoChegada = Number(a.pesoEntrada || a.pesoInicial || a.pesoChegada || a.peso || 0);
+          const histRaw = Array.isArray(a.historicoPesagens) && a.historicoPesagens.length > 0
+            ? a.historicoPesagens
+            : Array.isArray(a.pesagens) && a.pesagens.length > 0
+              ? a.pesagens
+              : [
+                  ...(pesoChegada > 0 ? [{ data: dataChegadaRaw, peso: pesoChegada }] : []),
+                  ...(Number(a.pesoAtual || a.peso || 0) > 0 && Number(a.pesoAtual || a.peso) !== pesoChegada
+                    ? [{ data: a.dataUltimaPesagem || a.dataNovaPesagem || hojeStr, peso: Number(a.pesoAtual || a.peso) }]
+                    : [])
+                ];
+
+          const serie = histRaw
+            .map((p, i) => ({
+              data: p.data || p.date || ("P" + (i + 1)),
+              peso: Number(p.peso || p.valor || p.weight || 0)
+            }))
+            .filter((p) => p.peso > 0);
+
+          const pIni = serie.length > 0 ? serie[0].peso : pesoChegada;
+          const pAnt = serie.length > 1 ? serie[serie.length - 2].peso : pIni;
+          const dataAntRaw = serie.length > 1 ? serie[serie.length - 2].data : dataChegadaRaw;
+          const pAtual = serie.length > 0 ? serie[serie.length - 1].peso : Number(a.pesoAtual || a.peso || pIni);
+          const dataNovaRaw = serie.length > 0 ? serie[serie.length - 1].data : (a.dataUltimaPesagem || dataChegadaRaw);
+
+          const dtUltima = parseDataSegura(dataNovaRaw) || dtChegada;
+          const diasSemPesar = Math.max(0, Math.round((hojeDate - dtUltima) / (1000 * 60 * 60 * 24)));
+
+          const ganhoTotal = pAtual - pIni;
+          const gmd = pIni > 0 && pAtual !== pIni ? (ganhoTotal / diasNaFazenda) : 0;
+          const arrobas = pAtual / 30;
+
+          const nomeVacStr = String(a.nomeVacina || a.vacinacao || a.vacina || a.protocoloSanitario || (Array.isArray(a.vacinas) ? a.vacinas.join(", ") : "")).trim();
+          const vacinacao = nomeVacStr
+            ? nomeVacStr
+            : (a.vacinou === true || a.vacinou === "sim" || a.vacinou === "Sim"
+                ? "Vacinado na entrada (Protocolo padrão)"
+                : "Sem vacina informada");
+
+          const proximaVacinaRaw = a.proximaVacina || a.dataReforco || "";
+          const dtProxVacina = parseDataSegura(proximaVacinaRaw);
+          const diasParaVacina = dtProxVacina ? Math.round((dtProxVacina - hojeDate) / (1000 * 60 * 60 * 24)) : null;
+
+          const diagObj = a.diagnosticoDorsal || a.analiseCongelada || null;
+          const diagTextoDireto = String(a.diagnosticoCamera || a.diagnostico || a.observacaoCamera || a.parecerCamera || "").trim();
+          const diagCamera = diagTextoDireto
+            ? diagTextoDireto
+            : diagObj
+              ? (diagObj.resumo || diagObj.parecer || diagObj.status || "Avaliado na câmera (Aprumo e linha dorsal OK)")
+              : (Number(a.desvioLinhasPct) > 0 || Number(a.balancoLateralPct) > 0
+                  ? ("Leitura câmera: Desvio " + Number(a.desvioLinhasPct || 0).toFixed(1) + "% • Balanço " + Number(a.balancoLateralPct || 0).toFixed(1) + "%")
+                  : "Cadastro direto (Pronto para leitura na câmera)");
+
+          const ecc = Number(a.ecc || a.escoreCorporal || 0);
+
+          const baseRotacaoMs = trocaForcadaMs > dtChegada.getTime() ? trocaForcadaMs : dtChegada.getTime();
+          const diasDecorridos = Math.max(0, Math.floor((Date.now() - baseRotacaoMs) / (1000 * 60 * 60 * 24)));
+          const saltoTrocaManual = trocaForcadaMs > 0 ? 1 : 0;
+          const piqueteIndex = totalPiquetesAtivos > 0
+            ? ((Math.floor(diasDecorridos / diasPorPiquete) + saltoTrocaManual) % totalPiquetesAtivos) + 1
+            : 0;
+          const diaNoPiqueteAtual = (diasDecorridos % diasPorPiquete) + 1;
+          const piqueteAtualNome = piqueteIndex > 0 ? ("Piquete " + piqueteIndex) : "Sem piquete no mapa";
+
+          const avisosRobo = [];
+          if (piqueteIndex > 0) {
+            if (diaNoPiqueteAtual >= diasPorPiquete) {
+              const proxPiq = (piqueteIndex % totalPiquetesAtivos) + 1;
+              avisosRobo.push("🔄 TROCAR HOJE -> Piquete " + proxPiq);
+            } else {
+              avisosRobo.push("✅ Dia " + diaNoPiqueteAtual + " de " + diasPorPiquete + " no " + piqueteAtualNome);
+            }
+          } else {
+            avisosRobo.push("🗺️ Gere os piquetes no mapa");
+          }
+          if (vacinacao !== "Sem vacina informada") {
+            avisosRobo.push("💉 Vacina OK (" + vacinacao + ")");
+          }
+          if (diasParaVacina !== null && diasParaVacina <= 5) {
+            avisosRobo.push(diasParaVacina < 0 ? "⚠️ Reforço atrasado!" : "⚠️ Reforço em " + diasParaVacina + "d");
+          }
+          if (diasSemPesar >= 15 && pAtual > 0) {
+            avisosRobo.push("⚖️ Pesar gado (" + diasSemPesar + "d)");
+          }
+
+          return {
+            id: a.id || brinco,
+            brinco,
+            dataChegada: fmtDataBR(dataChegadaRaw),
+            diasNaFazenda,
+            sexo,
+            raca,
+            categoria,
+            pesoChegada: pIni,
+            dataAnterior: fmtDataBR(dataAntRaw),
+            pesoAnterior: pAnt,
+            dataNovaPesagem: fmtDataBR(dataNovaRaw),
+            pesoAtual: pAtual,
+            ganhoTotal,
+            gmd,
+            arrobas,
+            diasSemPesar,
+            vacinacao,
+            proximaVacina: proximaVacinaRaw ? fmtDataBR(proximaVacinaRaw) : "—",
+            diagCamera,
+            ecc,
+            piqueteIndex,
+            piqueteAtualNome,
+            diaNoPiqueteAtual,
+            avisosRobo,
+            serie
+          };
+        };
+
+        const animaisBase = listaAnimais.map(normalizarAnimal);
+
+        const totalAnimais = animaisBase.length;
+        const animaisComPesoChegada = animaisBase.filter((a) => a.pesoChegada > 0);
+        const animaisComPesoAtual = animaisBase.filter((a) => a.pesoAtual > 0);
+
+        const mediaChegadaLote = animaisComPesoChegada.length > 0
+          ? animaisComPesoChegada.reduce((acc, a) => acc + a.pesoChegada, 0) / animaisComPesoChegada.length
+          : 0;
+        const mediaAtualLote = animaisComPesoAtual.length > 0
+          ? animaisComPesoAtual.reduce((acc, a) => acc + a.pesoAtual, 0) / animaisComPesoAtual.length
+          : 0;
+        const gmdMedioLote = totalAnimais > 0
+          ? animaisBase.reduce((acc, a) => acc + a.gmd, 0) / totalAnimais
+          : 0;
+        const totalArrobasLote = animaisBase.reduce((acc, a) => acc + a.arrobas, 0);
+
+        const animaisProc = animaisBase.map((a) => {
+          let situacao = "⚪ Sem pesagem";
+          let corSemaforo = "neutro";
+          if (a.pesoAtual > 0 && mediaAtualLote > 0) {
+            if (a.pesoAtual >= mediaAtualLote) {
+              situacao = "🟢 Normal (Na Média)";
+              corSemaforo = "verde";
+            } else if (a.gmd >= 0.75) {
+              situacao = "🟡 Evoluindo (Em Ganho)";
+              corSemaforo = "amarelo";
+            } else {
+              situacao = "🔴 Abaixo da Média";
+              corSemaforo = "vermelho";
+            }
+          }
+          return { ...a, situacao, corSemaforo };
+        });
+
+        const piquetesStatus = piquetesMapa.map((p, idx) => {
+          const num = idx + 1;
+          const nome = p.nome || p.titulo || ("Piquete " + num);
+          const areaHa = Number(p.areaHa || p.area || p.hectares || (areaConfinamentoTotal > 0 && totalPiquetesAtivos > 0 ? areaConfinamentoTotal / totalPiquetesAtivos : 0));
+          const animaisNoPiq = animaisProc.filter((a) => a.piqueteIndex === num);
+          const ocupado = animaisNoPiq.length > 0;
+          return {
+            num,
+            nome,
+            areaHa,
+            diasPermanencia: diasPorPiquete,
+            ocupado,
+            qtdAnimais: animaisNoPiq.length,
+            brincos: animaisNoPiq.map((a) => a.brinco).join(", ")
+          };
+        });
+
+        const qtdVerdes = animaisProc.filter((a) => a.corSemaforo === "verde").length;
+        const qtdAmarelos = animaisProc.filter((a) => a.corSemaforo === "amarelo").length;
+        const qtdVermelhos = animaisProc.filter((a) => a.corSemaforo === "vermelho").length;
+        const qtdTrocarHoje = animaisProc.filter((a) => a.avisosRobo.some((av) => av.includes("TROCAR HOJE"))).length;
+        const piquetesOcupados = piquetesStatus.filter((p) => p.ocupado).length;
+        const piquetesDescansando = piquetesStatus.filter((p) => !p.ocupado).length;
+
+        const handleBaixarExcelEstilizado = () => {
+          baixarPlanilhaTaurinosXlsx({
+            animaisProc,
+            piquetesStatus,
+            totalPiquetesAtivos,
+            diasPorPiquete,
+            areaConfinamentoTotal,
+            mediaChegadaLote,
+            mediaAtualLote,
+            gmdMedioLote,
+            totalArrobasLote,
+            hojeStr
+          });
+        };
+
+        const estiloSemaforo = (cor) => {
+          if (cor === "verde") return { background: "#dcfce7", color: "#15803d", border: "1px solid #86efac" };
+          if (cor === "amarelo") return { background: "#fef3c7", color: "#b45309", border: "1px solid #fcd34d" };
+          if (cor === "vermelho") return { background: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5" };
+          return { background: "#f1f5f9", color: "#475569", border: "1px solid #cbd5e1" };
+        };
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '1080px' }}>
             {cabecalhoPadrao}
 
+            {(() => {
+              const piqueteAtivoObj = piquetesStatus.find((p) => p.ocupado) || piquetesStatus[0] || null;
+              const animaisNoPiqAtual = piqueteAtivoObj
+                ? animaisProc.filter((a) => a.piqueteIndex === piqueteAtivoObj.num)
+                : animaisProc;
+
+              const animaisComNovoPeso = animaisNoPiqAtual.filter(
+                (a) => (Array.isArray(a.serie) && a.serie.length > 1) || (a.pesoAtual > 0 && a.pesoChegada > 0 && Math.abs(a.pesoAtual - a.pesoChegada) >= 0.05)
+              );
+              const temNovoPesoNoPiquete = animaisComNovoPeso.length > 0;
+              const gmdMedioPiquete = temNovoPesoNoPiquete
+                ? animaisComNovoPeso.reduce((acc, a) => acc + a.gmd, 0) / animaisComNovoPeso.length
+                : 0;
+
+              const diaAtualPiq = animaisNoPiqAtual[0]?.diaNoPiqueteAtual || 1;
+              const brincosLista = animaisNoPiqAtual.map((a) => a.brinco).join(", ") || "Nenhum brinco vinculado";
+
+              try {
+                localStorage.setItem("CapacitorStorage.taurinos_widget_piquete", piqueteAtivoObj ? (piqueteAtivoObj.nome + " • Dia " + diaAtualPiq + "/" + diasPorPiquete) : "Sem piquete ativo");
+                localStorage.setItem("CapacitorStorage.taurinos_widget_brincos", "📡 " + animaisNoPiqAtual.length + " cab. (" + brincosLista + ")");
+                localStorage.setItem("CapacitorStorage.taurinos_widget_gmd", temNovoPesoNoPiquete ? ("⚡ GMD Lote: " + (gmdMedioPiquete >= 0 ? "+" : "") + gmdMedioPiquete.toFixed(3) + " kg/dia") : "⚖️ GMD: aguardando novo peso");
+              } catch {}
+
+
+              const dispararBoletimBrincosAgora = async (manual = false) => {
+                const titulo = piqueteAtivoObj
+                  ? ("🐂 Taurinos • " + piqueteAtivoObj.nome + " (Dia " + diaAtualPiq + " de " + diasPorPiquete + ")")
+                  : "🐂 Taurinos • Monitoramento Brincos Inteligentes";
+
+                const linhaAnimais = "📡 Brincos no piquete (" + animaisNoPiqAtual.length + " cab.): " + brincosLista;
+                const linhaGmd = temNovoPesoNoPiquete
+                  ? ("⚡ GMD do lote no piquete: " + (gmdMedioPiquete >= 0 ? "+" : "") + gmdMedioPiquete.toFixed(3) + " kg/dia (" + animaisComNovoPeso.length + " pesada(s))")
+                  : "⚖️ GMD oculto (aguardando novo peso do lote)";
+                const linhaTroca = diaAtualPiq >= diasPorPiquete
+                  ? "🔄 ALERTA: Último dia! Trocar lote de piquete hoje."
+                  : ("🌾 Permanência: " + diasPorPiquete + " dias/piquete (" + totalPiquetesAtivos + " piquetes)");
+
+                const corpo = linhaAnimais + "\n" + linhaGmd + "\n" + linhaTroca;
+
+                if (typeof Notification !== "undefined" && Notification.permission !== "granted") {
+                  await Notification.requestPermission();
+                }
+                if ("serviceWorker" in navigator) {
+                  try { await navigator.serviceWorker.register("/sw.js"); } catch {}
+                }
+                const ok = await enviarNotificacaoRealAndroid({
+                  titulo,
+                  corpo,
+                  tag: "taurinos-brincos-live",
+                  persistente: true
+                });
+                if (manual) {
+                  notificar(ok ? "📲 Notificação dos brincos enviada para a barra do celular!" : "⚠️ Permita as notificações do Chrome para receber na barra.");
+                }
+              };
+
+              if (typeof window !== "undefined" && !window.__taurinosTimer10mInstalado) {
+                window.__taurinosTimer10mInstalado = true;
+                setInterval(() => {
+                  if (localStorage.getItem("taurinos_notif_10m_ativo") === "1") {
+                    window.dispatchEvent(new Event("taurinos:disparar-boletim-brincos"));
+                  }
+                }, 10 * 60 * 1000);
+              }
+
+              if (typeof window !== "undefined") {
+                window.__taurinosUltimoDisparoFn = () => dispararBoletimBrincosAgora(false);
+                if (!window.__taurinosListenerInstalado) {
+                  window.__taurinosListenerInstalado = true;
+                  window.addEventListener("taurinos:disparar-boletim-brincos", () => {
+                    if (typeof window.__taurinosUltimoDisparoFn === "function") {
+                      window.__taurinosUltimoDisparoFn();
+                    }
+                  });
+                }
+              }
+
+              return null;
+})()}
+
+            <div style={{ background: "linear-gradient(135deg, #062c1e 0%, #134e3a 100%)", borderRadius: "14px", padding: "16px", color: "#ffffff", boxShadow: "0 4px 14px rgba(6, 44, 30, 0.16)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "16px", fontWeight: 800 }}>🐂 Planilha Inteligente do Rebanho</span>
+                    <span style={{ background: "#22c55e", color: "#052e16", fontSize: "10.5px", fontWeight: 800, padding: "2px 8px", borderRadius: "999px" }}>
+                      🤖 ROBÔ 24H ATIVO
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "12px", color: "#a7f3d0", marginTop: "3px" }}>
+                    Sincronizada automaticamente • {totalPiquetesAtivos} piquetes ({diasPorPiquete} dias/piq.) • Vacinas, Câmera e Pesagens
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    style={{ background: "#ffffff", color: "#062c1e", border: "none", borderRadius: "8px", padding: "8px 12px", fontSize: "12px", fontWeight: 800, cursor: "pointer" }}
+                  >
+                    🖨️ Exportar Laudo (PDF)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { const el = document.getElementById("tabela-planilha-rebanho"); if (el) el.scrollIntoView({ behavior: "smooth" }); }}
+                    style={{ background: "#dcfce7", color: "#062c1e", border: "none", borderRadius: "8px", padding: "8px 12px", fontSize: "12px", fontWeight: 800, cursor: "pointer" }}
+                  >
+                    📊 Abrir Planilha
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBaixarExcelEstilizado}
+                    style={{ background: "#fbbf24", color: "#1e293b", border: "none", borderRadius: "8px", padding: "8px 12px", fontSize: "12px", fontWeight: 800, cursor: "pointer" }}
+                  >
+                    📥 Baixar Excel (.xlsx)
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <div style={cardBrancoStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>
-                <IconeAgro tipo="Relatório" size={18} color={verdeAtivo} />
-                <span>Relatório e Controle Financeiro</span>
+              <div style={{ background: "#14532d", color: "#ffffff", padding: "7px 12px", borderRadius: "8px", fontSize: "12px", fontWeight: 800, textAlign: "center", marginBottom: "10px" }}>
+                ⚖️ HISTÓRICO DE PESAGENS, DATAS & EVOLUÇÕES (MÉDIAS CONSOLIDADAS DO LOTE)
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '10px', marginBottom: '14px' }}>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Receitas</div>
-                  <div style={{ fontSize: '20px', fontWeight: 700, color: verdeAtivo, marginTop: '4px' }}>
-                    R$ {resumoFinanceiro.receitas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : "repeat(4, 1fr)", gap: "10px" }}>
+                <div style={{ border: "2px solid #cbd5e1", borderRadius: "10px", overflow: "hidden", background: "#ffffff" }}>
+                  <div style={{ background: "#e2e8f0", padding: "5px 8px", fontSize: "10.5px", fontWeight: 800, color: "#1e293b", textAlign: "center" }}>
+                    📥 MÉDIA DE CHEGADA
+                  </div>
+                  <div style={{ padding: "10px 8px", textAlign: "center" }}>
+                    <div style={{ fontSize: "20px", fontWeight: 800, color: "#0f172a" }}>{mediaChegadaLote.toFixed(1)} kg</div>
+                    <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>{animaisComPesoChegada.length} animal(is)</div>
                   </div>
                 </div>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Despesas</div>
-                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#dc2626', marginTop: '4px' }}>
-                    R$ {resumoFinanceiro.despesas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+
+                <div style={{ border: "2px solid #16a34a", borderRadius: "10px", overflow: "hidden", background: "#f0fdf4" }}>
+                  <div style={{ background: "#dcfce7", padding: "5px 8px", fontSize: "10.5px", fontWeight: 800, color: "#14532d", textAlign: "center" }}>
+                    📈 MÉDIA ATUAL DO LOTE
+                  </div>
+                  <div style={{ padding: "10px 8px", textAlign: "center" }}>
+                    <div style={{ fontSize: "20px", fontWeight: 800, color: "#15803d" }}>{mediaAtualLote.toFixed(1)} kg</div>
+                    <div style={{ fontSize: "11px", color: "#166534", marginTop: "2px" }}>GMD: {gmdMedioLote >= 0 ? "+" : ""}{gmdMedioLote.toFixed(3)} kg/d</div>
                   </div>
                 </div>
-                <div style={subCardStyle}>
-                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Saldo líquido</div>
-                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
-                    R$ {resumoFinanceiro.saldo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+
+                <div style={{ border: "2px solid #d97706", borderRadius: "10px", overflow: "hidden", background: "#fffbeb" }}>
+                  <div style={{ background: "#fef3c7", padding: "5px 8px", fontSize: "10.5px", fontWeight: 800, color: "#78350f", textAlign: "center" }}>
+                    🌾 ROTAÇÃO ({diasPorPiquete} DIAS/PIQ.)
+                  </div>
+                  <div style={{ padding: "10px 8px", textAlign: "center" }}>
+                    <div style={{ fontSize: "20px", fontWeight: 800, color: "#b45309" }}>{totalPiquetesAtivos} piquetes</div>
+                    <div style={{ fontSize: "11px", color: "#92400e", marginTop: "2px" }}>{areaConfinamentoTotal.toFixed(2)} ha • Ciclo {totalPiquetesAtivos * diasPorPiquete}d</div>
+                  </div>
+                </div>
+
+                <div style={{ border: "2px solid #3730a3", borderRadius: "10px", overflow: "hidden", background: "#eef2ff" }}>
+                  <div style={{ background: "#e0e7ff", padding: "5px 8px", fontSize: "10.5px", fontWeight: 800, color: "#312e81", textAlign: "center" }}>
+                    🤖 ROBÔ MONITOR 24H
+                  </div>
+                  <div style={{ padding: "10px 8px", textAlign: "center" }}>
+                    <div style={{ fontSize: "20px", fontWeight: 800, color: "#3730a3" }}>{totalAnimais} cab.</div>
+                    <div style={{ fontSize: "11px", color: "#4338ca", marginTop: "2px" }}>
+                      {qtdTrocarHoje > 0 ? ("🔄 " + qtdTrocarHoje + " troca(s) hoje") : ("🟢 " + qtdVerdes + " | 🟡 " + qtdAmarelos + " | 🔴 " + qtdVermelhos)}
+                    </div>
                   </div>
                 </div>
               </div>
+            </div>
 
-              <form onSubmit={handleAdicionarLancamento} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr)) auto', gap: '10px' }}>
-                <select value={tipoLancamento} onChange={(e) => setTipoLancamento(e.target.value)} style={inputStyle}>
-                  <option value="despesa">Despesa</option>
-                  <option value="receita">Receita</option>
-                </select>
-                <input type="text" placeholder="Categoria" value={categoriaLancamento} onChange={(e) => setCategoriaLancamento(e.target.value)} style={inputStyle} />
-                <input type="number" step="0.01" min="0.01" placeholder="Valor (R$)" value={valorLancamento} onChange={(e) => setValorLancamento(e.target.value)} style={inputStyle} />
-                <button type="submit" style={btnVerdeStyle}>
-                  <IconeAgro tipo="mais" size={16} color="#ffffff" />
-                  <span>Lançar</span>
-                </button>
-              </form>
+            <div id="tabela-planilha-rebanho" style={cardBrancoStyle}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                <div>
+                  <span style={{ fontSize: "15px", fontWeight: 800, color: "#0f172a" }}>📋 Planilha de Controle Individual (Chegada, Pesagens, Vacinas & Câmera)</span>
+                  <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                    Semáforo automático: 🔴 Abaixo da média → 🟡 Evoluindo (≥ 0,75 kg/d) → 🟢 Normal / Na média
+                  </div>
+                </div>
+                <span style={{ fontSize: "11px", fontWeight: 700, padding: "4px 10px", borderRadius: "999px", background: "#f1f5f9", color: "#334155" }}>
+                  {totalAnimais === 0 ? "Planilha zerada — aguardando 1º cadastro" : (totalAnimais + " animal(is) • " + totalArrobasLote.toFixed(2) + " @")}
+                </span>
+              </div>
+
+              <div style={{ overflowX: "auto", border: "1px solid #cbd5e1", borderRadius: "10px" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11.5px", minWidth: "1180px" }}>
+                  <thead>
+                    <tr style={{ background: "#0f172a", color: "#ffffff", textAlign: "left" }}>
+                      <th style={{ padding: "9px 8px" }}>Brinco</th>
+                      <th style={{ padding: "9px 8px" }}>Chegada</th>
+                      <th style={{ padding: "9px 8px" }}>Sexo / Raça</th>
+                      <th style={{ padding: "9px 8px" }}>Peso Chegada</th>
+                      <th style={{ padding: "9px 8px" }}>Pesagem Anterior</th>
+                      <th style={{ padding: "9px 8px" }}>Nova Pesagem / Atual</th>
+                      <th style={{ padding: "9px 8px" }}>Ganho / GMD</th>
+                      <th style={{ padding: "9px 8px" }}>Semáforo de Peso</th>
+                      <th style={{ padding: "9px 8px" }}>Vacinação & Câmera</th>
+                      <th style={{ padding: "9px 8px" }}>Piquete ({diasPorPiquete}d)</th>
+                      <th style={{ padding: "9px 8px" }}>🤖 Robô Monitor 24h</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {animaisProc.length === 0 ? (
+                      <tr>
+                        <td colSpan={11} style={{ padding: "24px 14px", textAlign: "center", background: "#f8fafc", color: "#475569" }}>
+                          <div style={{ fontSize: "14px", fontWeight: 800, color: "#0f172a", marginBottom: "4px" }}>
+                            📭 Planilha limpa e pronta para os primeiros testes!
+                          </div>
+                          <div style={{ fontSize: "12px" }}>
+                            Cadastre o primeiro animal no módulo de <strong>Rebanho</strong> ou passe na <strong>Câmera</strong> para preencher automaticamente.
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      animaisProc.map((an, idx) => {
+                        const stSem = estiloSemaforo(an.corSemaforo);
+                        return (
+                          <tr
+                            key={an.id}
+                            onClick={() => setBuscaBrincoPesagem(String(idx))}
+                            style={{
+                              borderBottom: "1px solid #e2e8f0",
+                              background: idx % 2 === 1 ? "#f8fafc" : "#ffffff",
+                              cursor: "pointer"
+                            }}
+                          >
+                            <td style={{ padding: "8px", fontWeight: 800, color: "#0f172a" }}>{an.brinco}</td>
+                            <td style={{ padding: "8px" }}>
+                              <div>{an.dataChegada}</div>
+                              <div style={{ fontSize: "10.5px", color: "#64748b" }}>{an.diasNaFazenda}d na fazenda</div>
+                            </td>
+                            <td style={{ padding: "8px" }}>
+                              <div style={{ fontWeight: 700 }}>{an.sexo}</div>
+                              <div style={{ fontSize: "10.5px", color: "#475569" }}>{an.raca}</div>
+                            </td>
+                            <td style={{ padding: "8px", fontWeight: 700 }}>
+                              {an.pesoChegada > 0 ? (an.pesoChegada.toFixed(1) + " kg") : "—"}
+                            </td>
+                            <td style={{ padding: "8px" }}>
+                              <div>{an.pesoAnterior > 0 ? (an.pesoAnterior.toFixed(1) + " kg") : "—"}</div>
+                              <div style={{ fontSize: "10.5px", color: "#64748b" }}>{an.dataAnterior}</div>
+                            </td>
+                            <td style={{ padding: "8px" }}>
+                              <div style={{ fontWeight: 800, color: "#15803d" }}>{an.pesoAtual > 0 ? (an.pesoAtual.toFixed(1) + " kg") : "—"}</div>
+                              <div style={{ fontSize: "10.5px", color: "#64748b" }}>📅 {an.dataNovaPesagem}</div>
+                            </td>
+                            <td style={{ padding: "8px" }}>
+                              <div style={{ fontWeight: 700 }}>{an.ganhoTotal >= 0 ? "+" : ""}{an.ganhoTotal.toFixed(1)} kg</div>
+                              <div style={{ fontSize: "10.5px", color: "#1e40af", fontWeight: 700 }}>{an.gmd.toFixed(3)} kg/d</div>
+                            </td>
+                            <td style={{ padding: "8px" }}>
+                              <span style={{ ...stSem, padding: "3px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800, display: "inline-block" }}>
+                                {an.situacao}
+                              </span>
+                            </td>
+                            <td style={{ padding: "8px", maxWidth: "230px" }}>
+                              <div style={{ fontWeight: 700, color: "#1e3a8a" }}>💉 {an.vacinacao}</div>
+                              <div style={{ fontSize: "10.5px", color: "#334155", marginTop: "2px" }}>📷 {an.diagCamera}</div>
+                            </td>
+                            <td style={{ padding: "8px" }}>
+                              <div style={{ fontWeight: 800, color: "#78350f" }}>{an.piqueteAtualNome}</div>
+                              {an.piqueteIndex > 0 && (
+                                <div style={{ fontSize: "10.5px", color: "#92400e" }}>Dia {an.diaNoPiqueteAtual} de {diasPorPiquete}</div>
+                              )}
+                            </td>
+                            <td style={{ padding: "8px", maxWidth: "230px" }}>
+                              {an.avisosRobo.map((av, iAv) => (
+                                <div key={iAv} style={{ fontSize: "11px", fontWeight: 700, color: av.includes("TROCAR") ? "#b45309" : "#312e81" }}>
+                                  {av}
+                                </div>
+                              ))}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div style={cardBrancoStyle}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+                <div>
+                  <span style={{ fontSize: "15px", fontWeight: 800, color: "#0f172a" }}>
+                    🌾 Mapa Dinâmico dos Piquetes ({totalPiquetesAtivos} piquetes • {diasPorPiquete} dias por piquete)
+                  </span>
+                  <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                    Quando o lote avança após {diasPorPiquete} dias (ou ao clicar em "Troquei agora"), os piquetes anteriores ficam como <strong>🌱 Descansando</strong>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, padding: "3px 9px", borderRadius: "999px", background: "#dcfce7", color: "#15803d" }}>
+                    🐂 {piquetesOcupados} em pastejo
+                  </span>
+                  <span style={{ fontSize: "11px", fontWeight: 700, padding: "3px 9px", borderRadius: "999px", background: "#dbeafe", color: "#1e40af" }}>
+                    🌱 {piquetesDescansando} descansando
+                  </span>
+                </div>
+              </div>
+
+              {piquetesStatus.length === 0 ? (
+                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "10px", border: "1px dashed #cbd5e1", fontSize: "12.5px", color: "#475569" }}>
+                  Nenhum piquete gerado no mapa ainda. Abra o <strong>Mapa GPS</strong> e gere os piquetes para sincronizar aqui automaticamente.
+                </div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : "repeat(4, 1fr)", gap: "8px" }}>
+                  {piquetesStatus.map((pq) => (
+                    <div
+                      key={pq.num}
+                      style={{
+                        border: pq.ocupado ? "1.5px solid #16a34a" : "1px solid #bfdbfe",
+                        background: pq.ocupado ? "#f0fdf4" : "#eff6ff",
+                        borderRadius: "10px",
+                        padding: "10px"
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                        <strong style={{ fontSize: "13px", color: "#0f172a" }}>{pq.nome}</strong>
+                        <span style={{ fontSize: "10.5px", fontWeight: 700, color: "#475569" }}>{pq.diasPermanencia}d</span>
+                      </div>
+                      <div style={{ fontSize: "11px", fontWeight: 800, color: pq.ocupado ? "#15803d" : "#1e40af" }}>
+                        {pq.ocupado ? ("🐂 Em pastejo (" + pq.qtdAnimais + " cab.)") : "🌱 Descansando"}
+                      </div>
+                      <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "3px" }}>
+                        📐 {pq.areaHa.toFixed(2)} ha {pq.brincos ? ("• " + pq.brincos) : "• Rebrote"}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
-        )}
+        );
+      })()}
 
-        {telaNormalizada === 'Perfil' && (
+      {telaNormalizada === 'Perfil' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '920px' }}>
             {cabecalhoPadrao}
 

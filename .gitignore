@@ -22,7 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-*.keystore
 *.p12
 *.b64
 android/local.properties

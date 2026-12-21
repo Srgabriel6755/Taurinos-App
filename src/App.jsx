@@ -30,8 +30,8 @@ import {
 
 const STORAGE_KEY = 'taurinos:app_state_v2';
 const AREA_MARCADA_KEY = 'taurinos:areaMarcadaHa';
-const VERSAO_ATUAL_NOME = '0.2.0';
-const VERSAO_ATUAL_CODE = 7;
+const VERSAO_ATUAL_NOME = '0.2.1';
+const VERSAO_ATUAL_CODE = 8;
 const VERSION_JSON_URLS = [
   'http://127.0.0.1:3333/version.json',
   './version.json',
@@ -4526,84 +4526,8 @@ const handleAutorizarAlertas = async () => {
                 }
               }
 
-              return (
-                <div style={{ background: "#090d16", color: "#f8fafc", borderRadius: "16px", padding: "16px", border: "1px solid #1e293b", boxShadow: "0 10px 25px rgba(0,0,0,0.35)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <span style={{ fontSize: "14px", fontWeight: 800, color: "#ffffff" }}>📡 Cartão Ao Vivo • Brincos Inteligentes</span>
-                      <span style={{ background: "#16a34a", color: "#ffffff", fontSize: "10px", fontWeight: 800, padding: "2px 8px", borderRadius: "999px" }}>
-                        A CADA 10 MIN
-                      </span>
-                    </div>
-                    <span style={{ fontSize: "11px", color: "#94a3b8", fontWeight: 700 }}>
-                      Permanência: {diasPorPiquete} dias/piquete
-                    </span>
-                  </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)", gap: "10px", marginBottom: "12px" }}>
-                    <div style={{ background: "#111827", border: "1px solid #1f2937", borderRadius: "10px", padding: "10px" }}>
-                      <div style={{ fontSize: "10.5px", color: "#9ca3af", fontWeight: 700 }}>PIQUETE ATIVO & DIAS</div>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#34d399", marginTop: "3px" }}>
-                        {piqueteAtivoObj ? piqueteAtivoObj.nome : "Sem piquete"} • Dia {diaAtualPiq}/{diasPorPiquete}
-                      </div>
-                      <div style={{ fontSize: "11px", color: "#d1d5db", marginTop: "2px" }}>
-                        {totalPiquetesAtivos} piquetes no ciclo ({diasPorPiquete}d cada)
-                      </div>
-                    </div>
-
-                    <div style={{ background: "#111827", border: "1px solid #1f2937", borderRadius: "10px", padding: "10px" }}>
-                      <div style={{ fontSize: "10.5px", color: "#9ca3af", fontWeight: 700 }}>ANIMAIS NO PIQUETE (BRINCOS)</div>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#60a5fa", marginTop: "3px" }}>
-                        {animaisNoPiqAtual.length} cabeça(s) monitorada(s)
-                      </div>
-                      <div style={{ fontSize: "11px", color: "#d1d5db", marginTop: "2px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {brincosLista}
-                      </div>
-                    </div>
-
-                    <div style={{ background: "#111827", border: "1px solid #1f2937", borderRadius: "10px", padding: "10px" }}>
-                      <div style={{ fontSize: "10.5px", color: "#9ca3af", fontWeight: 700 }}>GMD DO LOTE NO PIQUETE</div>
-                      {temNovoPesoNoPiquete ? (
-                        <>
-                          <div style={{ fontSize: "16px", fontWeight: 800, color: "#fbbf24", marginTop: "3px" }}>
-                            {gmdMedioPiquete >= 0 ? "+" : ""}{gmdMedioPiquete.toFixed(3)} kg/dia
-                          </div>
-                          <div style={{ fontSize: "11px", color: "#d1d5db", marginTop: "2px" }}>
-                            Baseado na última pesagem ({animaisComNovoPeso.length} cab.)
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div style={{ fontSize: "13px", fontWeight: 800, color: "#94a3b8", marginTop: "4px" }}>
-                            Aguardando novo peso
-                          </div>
-                          <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
-                            Aparece após lançar 2ª pesagem
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      onClick={() => { localStorage.setItem("taurinos_notif_10m_ativo", "1"); dispararBoletimBrincosAgora(true); }}
-                      style={{ background: "#16a34a", color: "#ffffff", border: "none", borderRadius: "8px", padding: "8px 12px", fontSize: "12px", fontWeight: 800, cursor: "pointer" }}
-                    >
-                      🔔 Ativar Boletim 10 min + Enviar Agora
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => dispararBoletimBrincosAgora(true)}
-                      style={{ background: "#1f2937", color: "#f8fafc", border: "1px solid #374151", borderRadius: "8px", padding: "8px 12px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
-                    >
-                      📲 Testar Notificação na Barra
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
+              return null;
+})()}
 
             <div style={{ background: "linear-gradient(135deg, #062c1e 0%, #134e3a 100%)", borderRadius: "14px", padding: "16px", color: "#ffffff", boxShadow: "0 4px 14px rgba(6, 44, 30, 0.16)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
