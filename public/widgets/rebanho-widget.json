@@ -1,0 +1,42 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "body": [
+    {
+      "type": "TextBlock",
+      "text": "Taurinos · Resumo do Rebanho",
+      "weight": "Bolder",
+      "size": "Medium",
+      "color": "Good"
+    },
+    {
+      "type": "ColumnSet",
+      "columns": [
+        {
+          "type": "Column",
+          "width": "stretch",
+          "items": [
+            { "type": "TextBlock", "text": "Bovinos Ativos", "isSubtle": true, "size": "Small" },
+            { "type": "TextBlock", "text": "${bovinosAtivos}", "weight": "Bolder", "size": "Large" }
+          ]
+        },
+        {
+          "type": "Column",
+          "width": "stretch",
+          "items": [
+            { "type": "TextBlock", "text": "Carga Animal", "isSubtle": true, "size": "Small" },
+            { "type": "TextBlock", "text": "${cargaAnimal} UA", "weight": "Bolder", "size": "Large" }
+          ]
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "type": "Action.OpenUrl",
+      "title": "+ Novo Registro",
+      "url": "https://srgabriel6755.github.io/Taurinos-App/?acao=novo"
+    }
+  ]
+}
