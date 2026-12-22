@@ -659,7 +659,7 @@ export default function MonitoramentoPastoNdvi({ mapa, pasto, animais = [] }) {
     const centroInicial = piquetes[0]?.centro || [-20.4512, -54.6210];
     const m = L.map(mapDivRef.current, { zoomControl: true, attributionControl: false }).setView(centroInicial, 17);
     if (!m.getPane("paneCurvasRelevo")) { const p = m.createPane("paneCurvasRelevo"); p.style.zIndex = 650; p.style.pointerEvents = "none"; }
-    L.tileLayer("http://localhost:8080/tiles/{z}/{x}/{y}.jpg", {
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
       maxNativeZoom: 18, maxZoom: 22
     }).addTo(m);
 

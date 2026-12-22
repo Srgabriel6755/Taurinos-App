@@ -1170,36 +1170,36 @@ export default function MapaGpsPasto({
 
     const fontesMosaico = [
       {
-        url: 'http://localhost:8080/tiles/{z}/{x}/{y}.jpg',
+        url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         opts: {
           maxNativeZoom: 18,
-      maxZoom: 22,
+          maxZoom: 22,
           updateWhenZooming: false,
-          updateWhenIdle: false,
-          keepBuffer: 5,
-          attribution: 'Satélite',
+          updateWhenIdle: true,
+          keepBuffer: 4,
+          attribution: "Esri Satélite HD",
         },
       },
       {
-        url: 'http://localhost:8080/tiles/{z}/{x}/{y}.jpg',
+        url: "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
         opts: {
-          maxNativeZoom: 18,
-      maxZoom: 22,
+          maxNativeZoom: 19,
+          maxZoom: 22,
           updateWhenZooming: false,
-          updateWhenIdle: false,
+          updateWhenIdle: true,
           keepBuffer: 4,
-          attribution: 'Satélite',
+          attribution: "Satélite Híbrido",
         },
       },
       {
-        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         opts: {
           maxNativeZoom: 18,
-      maxZoom: 22,
+          maxZoom: 22,
           updateWhenZooming: false,
-          updateWhenIdle: false,
+          updateWhenIdle: true,
           keepBuffer: 4,
-          attribution: 'OSM',
+          attribution: "OSM",
         },
       },
     ];

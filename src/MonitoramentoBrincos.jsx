@@ -126,7 +126,7 @@ export default function MonitoramentoBrincos({ animais = [], piquetes = [], mapa
     const L = window.L;
     if (!mapObj.current) {
       mapObj.current = L.map(mapEl.current, { zoomControl: false, attributionControl: false }).setView([poligonoPiq[0][0], poligonoPiq[0][1]], 19);
-      L.tileLayer("http://localhost:8080/tiles/{z}/{x}/{y}.jpg", { maxNativeZoom: 18, maxZoom: 22 }).addTo(mapObj.current);
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 18, maxZoom: 22 }).addTo(mapObj.current);
     }
     const map = mapObj.current;
     map.eachLayer(layer => { if (!layer._url) map.removeLayer(layer); });
