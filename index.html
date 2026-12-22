@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#15803d" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/png" href="./logo-taurinos.png" />
+    <title>Taurinos App</title>
+    <script type="module" crossorigin src="/Taurinos-App/assets/index-ClHOBd8t.js"></script>
+    <link rel="stylesheet" crossorigin href="/Taurinos-App/assets/index-CIGW-MKW.css">
+  <link rel="manifest" href="/Taurinos-App/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/Taurinos-App/registerSW.js"></script></head>
+  <body>
+    <div id="root"></div>
+
+    <script>
+      let registro;
+
+      function mostrarAviso() {
+        if (document.getElementById('aviso-update')) return;
+        const div = document.createElement('div');
+        div.id = 'aviso-update';
+        div.style.cssText =
+          'position:fixed;bottom:16px;left:16px;right:16px;background:#166534;color:#fff;padding:14px 16px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:9999;box-shadow:0 8px 24px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;font-size:14px;font-weight:600';
+        div.innerHTML =
+          '<span>Nova versão disponível</span><button type="button" style="padding:8px 14px;border:0;border-radius:8px;background:#ffffff;color:#166534;font-weight:700;cursor:pointer">Atualizar</button>';
+        div.querySelector('button').onclick = () => {
+          if (registro && registro.waiting) {
+            registro.waiting.postMessage('ATUALIZAR');
+          } else {
+            location.reload();
+          }
+        };
+        document.body.appendChild(div);
+      }
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', async () => {
+          try {
+            registro = await navigator.serviceWorker.register('./sw.js');
+            if (registro.waiting) mostrarAviso();
+
+            registro.addEventListener('updatefound', () => {
+              const novo = registro.installing;
+              if (!novo) return;
+              novo.addEventListener('statechange', () => {
+                if (novo.state === 'installed' && navigator.serviceWorker.controller) {
+                  mostrarAviso();
+                }
+              });
+            });
+
+            document.addEventListener('visibilitychange', () => {
+              if (!document.hidden && registro) registro.update();
+            });
+          } catch (err) {
+            console.warn('Service Worker não registrado:', err);
+          }
+        });
+
+        let recarregou = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (recarregou) return;
+          recarregou = true;
+          location.reload();
+        });
+      }
+    </script>
+  </body>
+</html>
