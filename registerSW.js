@@ -1,1 +1,0 @@
-if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/Taurinos-App/sw.js', { scope: '/Taurinos-App/' })})}
